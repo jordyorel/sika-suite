@@ -33,3 +33,6 @@ Thumbs.db
 # Claude Code (réglages locaux)
 .claude/settings.local.json
 .claude/.cc-writes/
+
+# Netlify (local)
+.netlify/

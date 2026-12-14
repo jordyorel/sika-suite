@@ -231,6 +231,40 @@ test/api.test.js          tests d’API de bout en bout
 - Pour une forte charge multi-instances : passer le magasin de données sur PostgreSQL (même API) et
   stocker les fichiers joints dans un stockage objet.
 
+## Hébergement gratuit : Netlify + Turso
+
+Netlify sert les pages (`public/`) et fait tourner l’API dans une fonction
+(`netlify/functions/api.mjs`). Netlify ne garde aucun fichier : la base de données est donc chez
+**Turso** (SQLite hébergé, offre gratuite). Le code choisit tout seul : avec `TURSO_DATABASE_URL`
+il utilise Turso, sans il utilise le fichier local `data/sika-suite.db`.
+
+1. **Turso** : créer un compte gratuit sur turso.tech, puis une base (choisir une région proche
+   des États-Unis, côté est, là où tournent les fonctions Netlify). Récupérer son adresse
+   (`libsql://….turso.io`) et créer un jeton d’accès (*Create token*).
+2. **Netlify** : *Add new site → Import an existing project* → le dépôt GitHub. Les réglages
+   viennent de `netlify.toml` (rien à remplir). Dans *Site configuration → Environment variables*,
+   ajouter :
+
+   | Variable | Valeur |
+   |---|---|
+   | `TURSO_DATABASE_URL` | l’adresse `libsql://….turso.io` |
+   | `TURSO_AUTH_TOKEN` | le jeton Turso |
+   | `SIKA_SUPERADMINS` | (facultatif) e-mails de l’équipe Sika, séparés par des virgules |
+
+   Puis *Deploys → Trigger deploy*.
+3. **Données** (depuis votre ordinateur, avec les deux mêmes variables) :
+
+   ```bash
+   export TURSO_DATABASE_URL="libsql://….turso.io" TURSO_AUTH_TOKEN="…"
+   npm run turso:import    # copie la base locale data/sika-suite.db dans Turso
+   npm run demo:turso      # ou : construit seulement la démo « La Terrasse du Fleuve »
+   npm run superadmin -- vous@exemple.com   # marche aussi sur Turso
+   ```
+
+Sur Netlify, la démo publique n’est pas reconstruite chaque jour : relancez `npm run demo:turso`
+de temps en temps. Le suivi de commande du client se met à jour toutes les 8 secondes (au lieu
+d’un flux continu). Les tests peuvent viser une base Turso : `TEST_TURSO_URL=… TEST_TURSO_TOKEN=… npm test`.
+
 ## Limites connues (version actuelle)
 
 - Un utilisateur appartient à une seule entreprise (pas de comptes partagés entre entreprises).

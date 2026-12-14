@@ -32,7 +32,8 @@ let other; // owner of another company (tenant isolation)
 const ids = {};
 
 before(async () => {
-  store = new Store(':memory:');
+  // TEST_TURSO_URL runs the same tests against a Turso (libSQL HTTP) database instead.
+  store = process.env.TEST_TURSO_URL ? new Store({ url: process.env.TEST_TURSO_URL, authToken: process.env.TEST_TURSO_TOKEN }) : new Store(':memory:');
   const app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname,
     demo: { ensure: () => buildDemo(store, { imgDir: new URL('../scripts/demo-img', import.meta.url).pathname }) } });
   server = http.createServer(app);

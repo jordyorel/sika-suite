@@ -95,7 +95,7 @@ const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.g
 
 /** Remove every record of a company (catalog, orders, reviews…) but keep the company and its users. */
 function purgeRecords(store, cid) {
-  store.db.prepare("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = ?").run(cid);
+  store.run("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = ?", [cid]);
 }
 
 /**
@@ -114,8 +114,8 @@ export function buildDemo(store, { imgDir }) {
     return `data:image/${n.endsWith('png') ? 'png' : 'jpeg'};base64,${fs.readFileSync(file).toString('base64')}`;
   };
 
-  store.db.exec('BEGIN');
-  try {
+  // Thousands of documents: written in one transaction (a few requests on Turso).
+  store.transaction(() => {
     if (!company) {
       company = store.insertCompany({
         name: 'La Terrasse du Fleuve', demo: true, internal: true, currency: 'XAF', taxRate: 0, language: 'fr',
@@ -315,11 +315,7 @@ export function buildDemo(store, { imgDir }) {
     company.demoBuiltFor = today;
     company.createdAt = new Date(now.getTime() - DAYS * 864e5).toISOString();
     store.saveCompany(company);
-    store.db.exec('COMMIT');
-  } catch (err) {
-    store.db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   console.log(`Démo « La Terrasse du Fleuve » prête (${Math.round((Date.now() - started) / 100) / 10} s).`);
   return company.id;
 }

@@ -5,14 +5,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Store } from '../src/db.js';
+import { openStore } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DB = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
 const IMG = path.join(root, 'scripts', 'demo-img');
-fs.mkdirSync(path.dirname(DB), { recursive: true });
-const store = new Store(DB);
+const store = openStore(DB); // Turso if TURSO_DATABASE_URL is set
 if (store.getUserByEmail('proprietaire@lembongui.test')) {
   console.log('Le Mbongui existe déjà dans cette base : connectez-vous avec proprietaire@lembongui.test / Mbongui2026');
   store.close();

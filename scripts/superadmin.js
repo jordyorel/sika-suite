@@ -4,11 +4,11 @@
 //   npm run superadmin -- --remove email@exemple.com         take the access away
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Store } from '../src/db.js';
+import { openStore } from '../src/db.js';
 import { hashPassword } from '../src/security.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const store = new Store(process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db'));
+const store = openStore(path.join(root, 'data', 'sika-suite.db')); // Turso if TURSO_DATABASE_URL is set
 const args = process.argv.slice(2);
 const remove = args[0] === '--remove';
 if (remove) args.shift();

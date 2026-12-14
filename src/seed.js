@@ -2,7 +2,7 @@
 // Usage: npm run seed   (env: SIKA_DB, SEED_EMAIL, SEED_PASSWORD)
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Store } from './db.js';
+import { openStore } from './db.js';
 import { hashPassword } from './security.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -10,7 +10,7 @@ const dbFile = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
 const email = (process.env.SEED_EMAIL || 'franckadams206@gmail.com').toLowerCase();
 const password = process.env.SEED_PASSWORD || 'Demo12345';
 
-const store = new Store(dbFile);
+const store = openStore(dbFile); // Turso if TURSO_DATABASE_URL is set
 if (store.getUserByEmail(email)) {
   console.log(`Demo account already exists: ${email}`);
   store.close();

@@ -12,6 +12,8 @@
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js",
     "superadmin": "node --disable-warning=ExperimentalWarning scripts/superadmin.js",
-    "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js"
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js",
+    "turso:import": "node --disable-warning=ExperimentalWarning scripts/turso-import.js",
+    "demo:turso": "node --disable-warning=ExperimentalWarning scripts/demo-turso.js"
   }
 }

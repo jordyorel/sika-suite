@@ -1,0 +1,23 @@
+# Netlify: the pages come from public/, the API (/api/*) is the function netlify/functions/api.mjs.
+# The database is on Turso: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in the site's
+# environment variables (and optionally SIKA_SUPERADMINS).
+[build]
+  publish = "public"
+  command = "echo 'Pas de build : site statique + fonction API'"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Cache-Control = "no-cache"
