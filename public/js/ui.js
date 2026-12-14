@@ -1,0 +1,354 @@
+// UI toolkit: DOM builder, icons, modals, toasts, form controls and tables.
+// All user-provided text is inserted with textContent (never innerHTML), so the app is XSS-safe.
+import { lbl, t, state, fieldErrorText } from './core.js';
+
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, String(v));
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+}
+
+/**
+ * Empty an element, then return a safe appender: null / undefined / false children are
+ * dropped (a native append(null) would print the text "null").
+ */
+export const clear = (el) => {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return {
+    append(...children) {
+      const nodes = children.flat(Infinity)
+        .filter((c) => c !== null && c !== undefined && c !== false)
+        .map((c) => (c instanceof Node ? c : document.createTextNode(String(c))));
+      el.append(...nodes);
+      return el;
+    },
+  };
+};
+
+/* ---------- Icons (static SVG markup, stroke-based) ---------- */
+const ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
+  table: '<rect x="3" y="4" width="18" height="6" rx="2"/><path d="M6 10v10M18 10v10M3 14h18"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.5L21 8H6.2"/>',
+  kitchen: '<path d="M6 13a4 4 0 0 1 1-7.8A5 5 0 0 1 17 6a4 4 0 0 1 1 7.9V19H6z"/><path d="M6 19h12"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v.01M18 14.5v.01"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.6c2 .6 3.4 2.5 3.5 5.4"/>',
+  truck: '<path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  invoice: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  bar: '<path d="M4 3h16l-2 9a6 6 0 0 1-12 0z"/><path d="M12 12v9M8 21h8"/>',
+  cocktail: '<path d="M4 4h16l-8 9z"/><path d="M12 13v7M8 21h8M14 6l4-3"/>',
+  bottle: '<path d="M10 2h4v4l2 3v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9l2-3z"/><path d="M10 12h4"/>',
+  enterprise: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="16.5" cy="13.5" r="1.3"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/>',
+  check: '<path d="M4 12l5 5L20 6"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
+  receipt: '<path d="M5 3h14v18l-2.5-1.7L14 21l-2-1.7L10 21l-2.5-1.7L5 21z"/><path d="M9 8h6M9 12h6"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21a2 2 0 0 0 4 0"/>',
+  play: '<path d="M7 5v14l12-7z"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  cake: '<path d="M4 21V12h16v9M4 16c2 1 4 1 4 0s2-1 4 0 2 1 4 0 2-1 4 0M12 8V5M12 3h.01"/>',
+};
+
+export function icon(name, cls = '') {
+  const span = document.createElement('span');
+  span.className = `ico ${cls}`.trim();
+  span.setAttribute('aria-hidden', 'true');
+  span.style.display = 'inline-grid';
+  span.style.lineHeight = '0';
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.box}</svg>`;
+  return span;
+}
+
+/* ---------- Toasts ---------- */
+export function toast(message, kind = 'ok') {
+  const box = document.getElementById('toasts');
+  const el = h('div', { class: `toast ${kind}`, role: 'status' }, message);
+  box.append(el);
+  setTimeout(() => el.remove(), kind === 'err' ? 5200 : 2800);
+}
+export const toastError = (err) => toast(err?.message || t('Erreur', 'Error'), 'err');
+
+/* ---------- Modals ---------- */
+export function openModal({ title, body, actions = [], wide = false, onClose }) {
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const overlay = h('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'modal-head' },
+        h('h3', {}, title),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Fermer', 'Close'), onclick: () => close() }, icon('close'))),
+      h('div', { class: 'modal-body' }, body),
+      actions.length ? h('div', { class: 'modal-foot' }, ...actions) : null));
+  // Leaving the page (menu link, back button) closes the window too.
+  const onNav = () => close();
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('hashchange', onNav);
+    overlay.remove();
+    onClose?.();
+  }
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', onNav);
+  document.body.append(overlay);
+  const first = overlay.querySelector('input, select, textarea, button.btn-primary');
+  first?.focus();
+  return { close, el: overlay };
+}
+
+export function confirmDialog(message, { okLabel, danger = true } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; modal.close(); resolve(v); } };
+    const modal = openModal({
+      title: t('Confirmation', 'Confirm'),
+      body: h('p', {}, message),
+      actions: [
+        h('button', { class: 'btn', type: 'button', onclick: () => finish(false) }, t('Annuler', 'Cancel')),
+        h('button', { class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, type: 'button', onclick: () => finish(true) }, okLabel || t('Confirmer', 'Confirm')),
+      ],
+      onClose: () => finish(false),
+    });
+  });
+}
+
+/* ---------- Layout helpers ---------- */
+export function pageHead(title, subtitle, ...actions) {
+  return h('div', { class: 'page-head' },
+    h('div', {}, h('h2', {}, title), subtitle ? h('p', {}, subtitle) : null),
+    h('div', { class: 'gap' }, ...actions));
+}
+
+export function kpi({ label, value, alert = false, iconName }) {
+  // Long amounts ("6 207 244 FCFA") get a smaller size instead of being cut off.
+  const long = typeof value === 'string' && value.length > 12;
+  return h('div', { class: `kpi${alert ? ' alert' : ''}${long ? ' kpi-long' : ''}` },
+    iconName ? icon(iconName, 'kpi-icon') : null,
+    h('div', { class: 'label' }, label),
+    h('div', { class: 'value' }, value));
+}
+
+export function badge(text, tone = '') {
+  return h('span', { class: `badge ${tone}`.trim() }, text);
+}
+
+export function empty(message, iconName = 'box') {
+  return h('div', { class: 'empty' }, icon(iconName), h('div', {}, message));
+}
+
+export function loading() {
+  return h('div', { class: 'empty', role: 'status' }, t('Chargement…', 'Loading…'));
+}
+
+/** Generic table. columns: [{ label, render(row) -> node|string, className }] */
+export function table(columns, rows, { rowClass, rowKey } = {}) {
+  const head = h('tr', {}, ...columns.map((c) => h('th', { class: c.className || '' }, c.label)));
+  const body = rows.map((r) => h('tr', { class: rowClass ? rowClass(r) : '', 'data-id': rowKey ? rowKey(r) : undefined },
+    ...columns.map((c) => h('td', { class: c.className || '' }, c.render ? c.render(r) : (r[c.key] ?? '')))));
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, head), h('tbody', {}, ...body)));
+}
+
+/* ---------- Forms ---------- */
+const TEXT_TYPES = { email: 'email', phone: 'tel', date: 'date' };
+
+/** Build the control for one field definition. refOptions: [{id,name}] for ref fields. */
+export function fieldControl(field, value, refOptions) {
+  const name = field.name;
+  const common = { name, id: `f-${name}-${Math.random().toString(36).slice(2, 7)}` };
+  let el;
+  switch (field.type) {
+    case 'textarea':
+      el = h('textarea', { ...common, rows: 3 });
+      el.value = value ?? '';
+      break;
+    case 'bool':
+      el = h('input', { ...common, type: 'checkbox' });
+      el.checked = !!value;
+      break;
+    case 'select':
+      el = h('select', common, h('option', { value: '' }, '—'),
+        ...(field.options || []).map((o) => h('option', { value: o.v }, lbl(o))));
+      el.value = value ?? '';
+      break;
+    case 'ref':
+      if (refOptions) {
+        el = h('select', common, h('option', { value: '' }, '—'), ...refOptions.map((o) => h('option', { value: o.id }, o.name)));
+        el.value = value ?? '';
+      } else {
+        el = h('input', { ...common, type: 'text' });
+        el.value = value ?? '';
+      }
+      break;
+    case 'number':
+      el = h('input', { ...common, type: 'number', step: 'any', inputmode: 'decimal' });
+      el.value = value ?? '';
+      break;
+    case 'file':
+      el = h('input', { ...common, type: 'file', accept: field.accept || '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt' });
+      break;
+    default:
+      el = h('input', { ...common, type: TEXT_TYPES[field.type] || 'text', maxlength: 300 });
+      el.value = value ?? '';
+  }
+  if (field.required) el.required = true;
+  return el;
+}
+
+/** Form with labelled fields. Returns { node, collect(), setError(fields) }. */
+export function formFor(fields, values = {}, refs = {}) {
+  const controls = {};
+  const errors = {};
+  const grid = h('div', { class: 'form-grid' });
+  for (const field of fields) {
+    const control = fieldControl(field, values[field.name], refs[field.name]);
+    controls[field.name] = control;
+    const errNode = h('span', { class: 'err', 'data-err': field.name });
+    const wide = ['textarea', 'file'].includes(field.type) ? ' wide' : '';
+    let shown = control;
+    if (field.type === 'bool') shown = h('span', { class: 'check switch' }, control, h('span', {}, lbl(field.label)));
+    else if (field.type === 'file') {
+      // Styled drop zone instead of the browser's raw "Choose file" button.
+      const text = h('span', { class: 'file-text' }, h('b', {}, t('Choisir un fichier', 'Choose a file')), h('small', {}, field.image ? t('PNG, JPG ou WebP', 'PNG, JPG or WebP') : t('Ou glissez-le ici', 'Or drop it here')));
+      control.addEventListener('change', () => {
+        const f = control.files?.[0];
+        text.firstChild.textContent = f ? f.name : t('Choisir un fichier', 'Choose a file');
+      });
+      shown = h('span', { class: 'file-drop' }, icon(field.image ? 'image' : 'doc'), text, control);
+    }
+    const label = h('label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
+      h('span', { class: 'lbl' }, `${lbl(field.label)}${field.required ? ' *' : ''}`),
+      shown,
+      errNode);
+    if (field.type === 'bool') label.querySelector('.lbl').remove();
+    grid.append(label);
+    errors[field.name] = errNode;
+  }
+  return {
+    node: grid,
+    controls,
+    collect() {
+      const out = {};
+      for (const f of fields) {
+        const el = controls[f.name];
+        if (f.type === 'bool') out[f.name] = el.checked;
+        else if (f.type === 'file') continue; // handled by readFileField
+        else if (f.type === 'number') out[f.name] = el.value === '' ? null : Number(el.value);
+        else out[f.name] = el.value.trim();
+      }
+      return out;
+    },
+    setError(fieldErrors) {
+      const text = fieldErrorText()(fieldErrors);
+      for (const [k, node] of Object.entries(errors)) node.textContent = text[k] || '';
+    },
+    clearErrors() { for (const node of Object.values(errors)) node.textContent = ''; },
+  };
+}
+
+/** Read a chosen file into {name,type,data} (data URL). Enforces the 1.5 MB limit. */
+export function readFileField(input) {
+  const file = input?.files?.[0];
+  if (!file) return Promise.resolve(null);
+  if (file.size > 1.5 * 1024 * 1024) {
+    return Promise.reject(new Error(t('Fichier trop lourd (max 1,5 Mo)', 'File too large (max 1.5 MB)')));
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, type: file.type || 'application/octet-stream', data: reader.result });
+    reader.onerror = () => reject(new Error(t('Lecture du fichier impossible', 'Cannot read file')));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Read a chosen picture and shrink it in the browser (phones take 4000 px photos):
+ * returns {name,type,data} with a data URL no larger than maxSide pixels.
+ */
+export async function readImageField(input, { maxSide = 1000, keepPng = false } = {}) {
+  const file = input?.files?.[0];
+  if (!file) return null;
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+    throw new Error(t('Formats acceptés : JPG, PNG ou WebP', 'Accepted formats: JPG, PNG or WebP'));
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error(t('Image illisible', 'Unreadable image')));
+      i.src = url;
+    });
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const png = keepPng && file.type === 'image/png';
+    const g = canvas.getContext('2d');
+    if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); }
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const type = png ? 'image/png' : 'image/jpeg';
+    return { name: file.name.replace(/\.[^.]+$/, '') + (png ? '.png' : '.jpg'), type, data: canvas.toDataURL(type, 0.82) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export const langSwitch = (onChange) => {
+  const make = (code, text) => h('button', {
+    type: 'button', class: state.lang === code ? 'on' : '', 'aria-pressed': state.lang === code ? 'true' : 'false',
+    onclick: () => onChange(code),
+  }, text);
+  return h('div', { class: 'lang-toggle', role: 'group', 'aria-label': 'Language' }, make('fr', 'FR'), make('en', 'EN'));
+};
+
+export const download = (name, blob) => {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+
+export const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;

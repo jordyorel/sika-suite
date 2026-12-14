@@ -1,0 +1,322 @@
+// SIKA SUITE — client bootstrap, hash router and application shell.
+import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.js';
+import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
+import { renderLanding } from './views/landing.js';
+import { renderAuth } from './views/auth.js';
+import { renderPublicQr } from './views/qr-public.js';
+import { NAV, canUse, firstPage, canOpen } from './views/nav.js';
+import { crudPage } from './views/crud.js';
+import { hospitalityPage } from './views/hospitality.js';
+import { growthPage, GROWTH_PAGES } from './views/growth.js';
+import { supervisionPage, membersPage, settingsPage } from './views/admin.js';
+import { appearancePage } from './views/appearance.js';
+import { sitesPage } from './views/sites.js';
+import { platformPage } from './views/platform.js';
+import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
+
+const root = document.getElementById('app');
+let cleanups = [];
+
+export const go = (hash) => { location.hash = hash; };
+export const refreshMeta = async () => { state.meta = await get('/api/meta'); return state.meta; };
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, '') || '/';
+  const [path, query = ''] = raw.split('?');
+  const parts = path.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+  return { parts, query: Object.fromEntries(new URLSearchParams(query)) };
+}
+
+function runCleanups() {
+  for (const fn of cleanups) { try { fn(); } catch { /* ignore */ } }
+  cleanups = [];
+}
+
+/** Lifecycle helper passed to views: polling intervals are cleared on navigation. */
+function lifecycle() {
+  return {
+    every(fn, ms) { const id = setInterval(fn, ms); cleanups.push(() => clearInterval(id)); return id; },
+    onLeave(fn) { cleanups.push(fn); },
+  };
+}
+
+function moduleById(id) { return state.meta?.modules.find((m) => m.id === id) || null; }
+
+/* ---------- Application shell ---------- */
+function shell(activeMod, activePage) {
+  const meta = state.meta;
+  const user = meta.user;
+  const company = meta.company;
+  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar', 'aria-label': t('Navigation', 'Navigation') });
+  const navItems = [];
+
+  for (const m of meta.modules) {
+    navItems.push(h('div', { class: 'side-section' }, lbl(m.name) || m.name.fr));
+    let pendingSection = null; // a section title is shown only if one of its screens is
+    for (const item of NAV[m.id] || []) {
+      if (item.section) { pendingSection = h('div', { class: 'side-section', style: { paddingTop: '.5rem', textTransform: 'none', letterSpacing: '0', fontSize: '.78rem' } }, lbl(item.section)); continue; }
+      if (item.need && !canUse(user.perms, item.need)) continue;
+      const key = item.coll || item.page;
+      if (item.coll) {
+        const def = m.collections[item.coll];
+        if (!def || !def.canRead) continue;
+      }
+      if (pendingSection) { navItems.push(pendingSection); pendingSection = null; }
+      const isActive = activeMod === m.id && activePage === key;
+      const lockedFeature = item.coll ? m.collections[item.coll].locked?.feature : (item.feature && !hasFeature(item.feature) ? item.feature : null);
+      navItems.push(h('a', {
+        class: `side-link${isActive ? ' active' : ''}${lockedFeature ? ' locked' : ''}`,
+        href: `#/app/${m.id}/${key}`,
+        'aria-current': isActive ? 'page' : null,
+        onclick: () => sidebar.classList.remove('open'),
+      }, icon(item.icon), item.coll ? lbl(m.collections[item.coll].label) : lbl(item), lockedFeature ? planTag(lockedFeature) : null));
+    }
+  }
+
+  const adminLinks = [];
+  if (user.perms.includes('*') || user.perms.includes('core.supervise')) {
+    adminLinks.push(navLink('admin', 'supervision', { fr: 'Supervision à distance', en: 'Remote supervision' }, 'eye', activeMod, activePage, 'supervision'));
+  }
+  if (user.perms.includes('*') || user.perms.includes('core.users')) {
+    adminLinks.push(navLink('admin', 'members', { fr: 'Équipe & rôles', en: 'Team & roles' }, 'users', activeMod, activePage));
+  }
+  if (user.perms.includes('*') || user.perms.includes('core.settings')) {
+    adminLinks.push(navLink('admin', 'settings', { fr: 'Mon établissement', en: 'My venue' }, 'gear', activeMod, activePage));
+    adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
+    adminLinks.push(navLink('admin', 'subscription', { fr: 'Mon abonnement', en: 'My subscription' }, 'sparkle', activeMod, activePage));
+  }
+  if (user.superAdmin) {
+    adminLinks.push(navLink('admin', 'platform', { fr: 'Espace plateforme', en: 'Platform space' }, 'shield', activeMod, activePage));
+  }
+  if (user.role === 'owner') {
+    adminLinks.push(navLink('admin', 'sites', { fr: 'Mes établissements', en: 'My venues' }, 'building', activeMod, activePage, 'multi_site'));
+  }
+  if (adminLinks.length) {
+    navItems.push(h('div', { class: 'side-section' }, t('Administration', 'Administration')));
+    navItems.push(...adminLinks);
+  }
+
+  clear(sidebar).append(
+    h('a', { class: 'brand', href: '#/app' }, brandMark(), h('span', {}, 'SIKA SUITE')),
+    h('div', { class: 'side-company' }, h('b', {}, company.name), h('small', {}, `${lbl(ROLE_LABEL[user.role]) || user.role} · ${company.currency}`),
+      (meta.sites || []).length > 1 ? siteSwitch(meta.sites) : null),
+    h('nav', { 'aria-label': t('Modules', 'Modules') }, ...navItems),
+    h('div', { class: 'side-foot' },
+      h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
+
+  const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
+  const toggleSidebar = (open) => { sidebar.classList.toggle('open', open); overlay.classList.toggle('hidden', !open); };
+
+  const title = pageTitle(activeMod, activePage);
+  const content = h('div', { class: 'content', id: 'content' });
+  const main = h('div', { class: 'main' },
+    h('header', { class: 'topbar' },
+      h('div', { class: 'title' },
+        h('button', { class: 'icon-btn burger', type: 'button', 'aria-label': t('Menu', 'Menu'), onclick: () => toggleSidebar(!sidebar.classList.contains('open')) }, icon('menu')),
+        h('h1', {}, title)),
+      h('div', { class: 'gap' },
+        langSwitch((code) => { setLang(code); rerender(); }),
+        h('div', { class: 'user-chip', title: user.email }, h('span', { class: 'avatar' }, initials(user.name)), h('span', { class: 'name' }, user.name)))),
+    content);
+
+  root.dataset.view = 'app';
+  clear(root).append(h('div', { class: 'shell' }, sidebar, main), overlay);
+  // The menu is rebuilt on every page: keep where it was scrolled, and keep the active entry in view.
+  sidebar.scrollTop = sideScroll;
+  sidebar.querySelector('.side-link.active')?.scrollIntoView({ block: 'nearest' });
+  sidebar.addEventListener('scroll', () => { sideScroll = sidebar.scrollTop; }, { passive: true });
+  const banner = state.meta.company?.demo ? demoBanner() : activePage === 'subscription' ? null : subscriptionBanner();
+  if (banner) content.before(banner);
+  return content;
+}
+
+/** Public demo: say it is a fictional, read-only venue and offer the way out to a real account. */
+function demoBanner() {
+  const leave = (to) => (e) => {
+    e.preventDefault();
+    const token = state.token;
+    if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    setToken(null);
+    state.meta = null;
+    go(to);
+  };
+  return h('div', { class: 'plan-banner demo-banner' },
+    icon('eye'),
+    h('span', {}, h('b', {}, t('Mode démo', 'Demo mode')), ' · ', t(
+      `${state.meta.company.name}, restaurant fictif ouvert depuis 18 mois. Tout est consultable, rien n’est modifiable.`,
+      `${state.meta.company.name}, a fictional restaurant open for 18 months. Everything can be viewed, nothing can be changed.`)),
+    h('a', { href: '#/register', onclick: leave('/register') }, t('Créer mon compte gratuit', 'Create my free account')),
+    h('a', { href: '#/', onclick: leave('/') }, t('Quitter', 'Leave')));
+}
+
+/** Owner with several venues: switch the whole app to another site. */
+function siteSwitch(sites) {
+  const sel = h('select', { class: 'site-switch', 'aria-label': t('Changer d’établissement', 'Switch venue'), onchange: async () => {
+    try {
+      await post(`/api/sites/${sel.value}/switch`);
+      await refreshMeta();
+      toast(t('Établissement changé', 'Venue switched'));
+      go('/app');
+    } catch (err) { toast(err.message, 'err'); }
+  } }, ...sites.map((s) => h('option', { value: s.id, selected: s.current }, s.name)));
+  return sel;
+}
+
+function navLink(mod, page, label, iconName, activeMod, activePage, feature) {
+  const isActive = activeMod === mod && activePage === page;
+  const locked = feature && !hasFeature(feature);
+  return h('a', { class: `side-link${isActive ? ' active' : ''}${locked ? ' locked' : ''}`, href: `#/admin/${page}`, 'aria-current': isActive ? 'page' : null }, icon(iconName), lbl(label), locked ? planTag(feature) : null);
+}
+
+/** Small "Pro" / "Premium" tag next to a menu entry the current offer does not include. */
+const planTag = (feature) => h('span', { class: 'plan-tag', title: t('Non inclus dans votre offre', 'Not in your plan') }, icon('lock'), planLabel(planNeeded(feature)));
+
+function pageTitle(mod, page) {
+  if (mod === 'admin') return { supervision: t('Supervision à distance', 'Remote supervision'), members: t('Équipe & rôles', 'Team & roles'), settings: t('Mon établissement', 'My venue'), appearance: t('Apparence', 'Appearance'), subscription: t('Mon abonnement', 'My subscription'), sites: t('Mes établissements', 'My venues'), platform: t('Espace plateforme', 'Platform space') }[page] || '';
+  const m = moduleById(mod);
+  const nav = (NAV[mod] || []).find((i) => (i.coll || i.page) === page);
+  if (nav?.coll && m?.collections[nav.coll]) return lbl(m.collections[nav.coll].label);
+  if (nav) return lbl(nav);
+  return m ? lbl(m.name) : 'SIKA SUITE';
+}
+
+let sideScroll = 0;
+const brandMark = () => h('span', { class: 'brand-mark' }, icon('sparkle'));
+const initials = (name) => (name || '?').replace(/\(.*?\)/g, ' ').split(/\s+/).filter((p) => /^\p{L}/u.test(p)).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
+
+function logout() {
+  const token = state.token;
+  if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  setToken(null);
+  state.meta = null;
+  go('/');
+}
+
+// Re-render the current page (e.g. after a language change), keeping the URL.
+function rerender() { route(); }
+
+/* ---------- Router ---------- */
+/** A temporary password (set by the Sika team) must be replaced at first sign-in. */
+function forcePasswordChange() {
+  if (document.querySelector('.pw-change')) return;
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 8, placeholder: t('Au moins 8 caractères', 'At least 8 characters') });
+  const pw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: t('Répétez le mot de passe', 'Repeat the password') });
+  const err = h('p', { class: 'small', style: { color: 'var(--danger)', margin: 0 } });
+  const m = openModal({
+    title: t('Choisissez votre mot de passe', 'Choose your password'),
+    body: h('div', { class: 'stack pw-change' },
+      h('p', { class: 'small muted', style: { margin: 0 } }, t('Vous vous êtes connecté avec un mot de passe provisoire envoyé par l’équipe Sika. Choisissez le vôtre pour continuer.',
+        'You signed in with a temporary password from the Sika team. Choose your own to continue.')),
+      h('label', { class: 'field' }, t('Nouveau mot de passe', 'New password'), pw), h('label', { class: 'field' }, t('Confirmation', 'Confirm'), pw2), err),
+    actions: [h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      err.textContent = '';
+      if (pw.value.length < 8) { err.textContent = t('Au moins 8 caractères.', 'At least 8 characters.'); return; }
+      if (pw.value !== pw2.value) { err.textContent = t('Les deux mots de passe ne sont pas identiques.', 'Passwords do not match.'); return; }
+      try {
+        await post('/api/auth/password', { password: pw.value });
+        state.meta.user.mustChangePassword = false;
+        m.close();
+        toast(t('Mot de passe enregistré', 'Password saved'));
+      } catch (e) { err.textContent = e.message; }
+    } }, t('Enregistrer', 'Save'))],
+    onClose: () => { if (state.token && state.meta?.user?.mustChangePassword && location.hash.startsWith('#/a')) setTimeout(forcePasswordChange, 300); },
+  });
+}
+
+async function route() {
+  runCleanups();
+  const { parts, query } = parseHash();
+  const [first] = parts;
+  const ctl = lifecycle();
+
+  if (first === 'qr') {
+    root.dataset.view = 'public';
+    return renderPublicQr(root, parts.slice(1), query, ctl);
+  }
+
+  if (!first) {
+    if (state.token) return go('/app');
+    root.dataset.view = 'landing';
+    return renderLanding(root, { changeLang: (code) => { setLang(code); rerender(); }, go });
+  }
+
+  if (first === 'login' || first === 'register') {
+    if (state.token) return go('/app');
+    root.dataset.view = 'auth';
+    return renderAuth(root, first, { go, rerender });
+  }
+
+  if (first !== 'app' && first !== 'admin') return go('/');
+  if (!state.token) return go('/login');
+
+  if (!state.meta) {
+    try { await refreshMeta(); } catch (err) {
+      if (err.status === 401) return;
+      clear(root).append(h('div', { class: 'empty' }, err.message));
+      return;
+    }
+  }
+  if (state.meta.user.mustChangePassword) setTimeout(forcePasswordChange, 50);
+
+  // /app → first module; /app/:mod → dashboard
+  if (first === 'app') {
+    const [, modId, page] = parts;
+    if (!modId) {
+      const firstMod = state.meta.modules[0];
+      if (!firstMod) return go('/admin/settings');
+      return go(`/app/${firstMod.id}/${firstPage(firstMod, state.meta.user.perms) || 'dashboard'}`);
+    }
+    const mod = moduleById(modId);
+    if (!mod) {
+      clear(root).append(h('div', { class: 'empty' }, icon('lock'), t('Cette page n’existe pas pour votre type d’établissement.', 'This page does not exist for your kind of venue.')));
+      return;
+    }
+    // Each role lands on its own first screen and cannot open the others by typing the address.
+    const allowed = page && canOpen(mod, page, state.meta.user.perms);
+    if (!allowed) {
+      const home = firstPage(mod, state.meta.user.perms);
+      if (home && home !== page) return go(`/app/${modId}/${home}`);
+      if (!home) {
+        clear(shell(modId, '')).append(h('div', { class: 'empty' }, icon('lock'), t('Aucun écran n’est ouvert à votre rôle. Demandez au responsable.', 'No screen is open to your role. Ask your manager.')));
+        return;
+      }
+    }
+    const content = shell(modId, page);
+    return renderModulePage(content, mod, page, query, ctl);
+  }
+
+  // admin pages
+  const page = parts[1] || 'supervision';
+  const content = shell('admin', page);
+  const ctxBase = { content, ctl, query, rerender, go, user: state.meta.user, company: state.meta.company };
+  if (page === 'supervision') return hasFeature('supervision') ? supervisionPage({ ...ctxBase }) : lockedPage(content, 'supervision');
+  if (page === 'subscription') return subscriptionPage({ ...ctxBase, refreshMeta });
+  if (page === 'members') return membersPage({ ...ctxBase });
+  if (page === 'sites') return sitesPage({ ...ctxBase, refreshMeta });
+  if (page === 'platform') return platformPage({ ...ctxBase });
+  if (page === 'settings') return settingsPage({ ...ctxBase, refreshMeta });
+  if (page === 'appearance') return appearancePage({ ...ctxBase, refreshMeta });
+  return content.append(h('div', { class: 'empty' }, t('Page introuvable', 'Page not found')));
+}
+
+async function renderModulePage(content, mod, page, query, ctl) {
+  const ctx = { content, mod, page, query, ctl, meta: state.meta, rerender, go, refreshMeta };
+  // Screens outside the venue's offer show what unlocks them instead.
+  const navItem = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
+  const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
+  if (locked) return lockedPage(content, locked);
+  const hasCustom = ['dashboard', 'plan', 'pos', 'kitchen', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
+  if (hasCustom) return hospitalityPage(ctx);
+  if (GROWTH_PAGES.includes(page)) return growthPage(ctx);
+  if (mod.collections[page]) return crudPage(ctx);
+  content.append(h('div', { class: 'empty' }, t('Page introuvable', 'Page not found')));
+}
+
+// Global error surface for unexpected promise rejections.
+window.addEventListener('unhandledrejection', (e) => {
+  if (e.reason?.status === 401) return;
+  console.error(e.reason);
+});
+
+window.addEventListener('hashchange', () => route());
+route();

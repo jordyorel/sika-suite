@@ -1,0 +1,358 @@
+// Administration: remote supervision, team & roles, company settings and modules.
+import { get, post, put, state, t, lbl, fmtMoney, fmtDateTime, fmtTime, ROLE_LABEL } from '../core.js';
+import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, readImageField } from '../ui.js';
+import { printReceipt, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+
+const PERM_AREAS = {
+  read: { fr: 'Consultation du back-office', en: 'Back-office view' }, pos: { fr: 'Prise de commande', en: 'Order taking' },
+  serve: { fr: 'Service des plats prêts', en: 'Serving ready items' }, cash: { fr: 'Encaissement, annulation, clôture', en: 'Payments, cancellations, closing' },
+  kitchen: { fr: 'Écran cuisine / bar', en: 'Kitchen / bar screen' }, reports: { fr: 'Rapports & factures', en: 'Reports & invoices' },
+  manage: { fr: 'Gestion du catalogue', en: 'Catalogue management' }, finance: { fr: 'Finance', en: 'Finance' },
+  hr: { fr: 'Ressources humaines', en: 'Human resources' }, supervise: { fr: 'Supervision', en: 'Supervision' },
+  settings: { fr: 'Paramètres de l’établissement', en: 'Venue settings' }, users: { fr: 'Équipe & accès', en: 'Team & access' },
+};
+const MODULE_NAMES = { restaurant: { fr: 'Restaurant', en: 'Restaurant' }, bar: { fr: 'Bar', en: 'Bar' } };
+
+export function permLabel(p) {
+  if (p === '*') return t('Accès total', 'Full access');
+  const [mod, area] = p.split('.');
+  const modName = lbl(MODULE_NAMES[mod]) || mod;
+  if (area === '*') return `${t('Tous les droits', 'All rights')} · ${modName}`;
+  return `${lbl(PERM_AREAS[area]) || area} · ${modName}`;
+}
+
+/* ============================================================================
+   Remote supervision
+   ============================================================================ */
+export async function supervisionPage({ content, ctl }) {
+  const stamp = h('span', { class: 'muted small' });
+  const live = h('span', { class: 'badge ok' }, h('span', { class: 'dot on' }), t('En direct', 'Live'));
+  const modulesHost = h('div', { class: 'stack' }, loading());
+  const membersHost = h('div', {}, loading());
+  const activityHost = h('div', { class: 'stack' }, loading());
+  const onlineKpi = h('div', { class: 'kpis' });
+
+  content.append(
+    pageHead(t('Supervision à distance', 'Remote supervision'),
+      t('Suivez votre établissement en temps réel, où que vous soyez.', 'Follow your venue in real time, wherever you are.'),
+      live, stamp),
+    onlineKpi,
+    h('div', { class: 'grid-2' },
+      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Indicateurs par module', 'KPIs by module'))), modulesHost),
+      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Activité récente', 'Recent activity'))), activityHost)),
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Équipe', 'Team'))), membersHost));
+
+  async function refresh() {
+    try {
+      const s = await get('/api/supervision');
+      stamp.textContent = `${t('Mis à jour', 'Updated')} ${fmtTime(s.generatedAt)}`;
+      clear(onlineKpi).append(
+        kpi({ label: t('Membres en ligne', 'Members online'), value: `${s.onlineCount}/${s.members.filter((m) => m.active).length}`, iconName: 'users' }),
+        ...s.modules.map((m) => {
+          const rev = m.kpis.find((k) => k.key === 'revenueToday' || k.key === 'revenueMonth');
+          return rev ? kpi({
+            label: `${lbl(m.name)} · ${lbl(rev.label)}`, value: fmtMoney(rev.value),
+            iconName: m.id === 'bar' ? 'cocktail' : 'cake',
+          }) : null;
+        }));
+      clear(modulesHost).append(...s.modules.map((m) => h('div', { style: { padding: '.8rem', borderRadius: '14px', background: 'var(--p-50)', border: '1px solid var(--p-100)' } },
+        h('b', {}, lbl(m.name)),
+        h('div', { class: 'grid-auto', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '.6rem', marginTop: '.5rem' } },
+          ...m.kpis.map((k) => h('div', {},
+            h('div', { class: 'small muted' }, lbl(k.label)),
+            h('div', { style: { fontWeight: 800, fontSize: '1.15rem', color: k.alert ? 'var(--danger)' : 'var(--ink)' } }, k.money ? fmtMoney(k.value) : String(k.value))))))));
+      clear(membersHost).append(table([
+        { label: t('Nom', 'Name'), render: (u) => h('span', { class: 'gap' }, h('span', { class: `dot${u.online && u.active ? ' on' : ''}` }), u.name) },
+        { label: t('Rôle', 'Role'), render: (u) => lbl(ROLE_LABEL[u.role]) || u.role },
+        { label: t('Statut', 'Status'), render: (u) => u.active ? badge(u.online ? t('En ligne', 'Online') : t('Hors ligne', 'Offline'), u.online ? 'ok' : 'grey') : badge(t('Désactivé', 'Disabled'), 'danger') },
+        { label: t('Dernière activité', 'Last seen'), render: (u) => fmtDateTime(u.lastSeenAt) },
+      ], s.members));
+      clear(activityHost).append(s.activity.length ? h('ol', { style: { listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '.5rem', maxHeight: '420px', overflow: 'auto' } },
+        ...s.activity.map((a) => h('li', { style: { display: 'grid', gridTemplateColumns: '64px 1fr', gap: '.6rem', fontSize: '.9rem', borderBottom: '1px dashed var(--line)', paddingBottom: '.45rem' } },
+          h('span', { class: 'muted small' }, fmtTime(a.at)),
+          h('span', {}, h('b', {}, a.userName || '—'), ' · ', actionLabel(a.action), a.detail ? h('span', { class: 'muted' }, ` — ${a.detail}`) : null))))
+        : empty(t('Aucune activité pour l’instant.', 'No activity yet.'), 'eye'));
+    } catch (err) {
+      toastError(err);
+    }
+  }
+  await refresh();
+  ctl.every(refresh, 10000);
+}
+
+function actionLabel(a) {
+  const map = {
+    'order.created': t('a ouvert une commande', 'opened an order'), 'order.items_added': t('a ajouté des articles', 'added items'),
+    'order.cancelled': t('a annulé une commande', 'cancelled an order'), 'invoice.issued': t('a émis une facture', 'issued an invoice'),
+    'order.partial_payment': t('a encaissé un acompte', 'took a partial payment'), 'auth.login': t('s’est connecté', 'signed in'),
+    'record.created': t('a créé', 'created'), 'record.updated': t('a modifié', 'updated'), 'record.deleted': t('a supprimé', 'deleted'),
+    'member.created': t('a ajouté un membre', 'added a member'), 'member.updated': t('a modifié un membre', 'updated a member'),
+    'company.updated': t('a modifié l’établissement', 'updated the venue'), 'company.created': t('a créé l’établissement', 'created the venue'),
+  };
+  if (map[a]) return map[a];
+  if (a.startsWith('order.item_')) return t(`a mis à jour un article (${a.slice(11)})`, `updated an item (${a.slice(11)})`);
+  return a;
+}
+
+/* ============================================================================
+   Team, roles and access
+   ============================================================================ */
+export async function membersPage({ content, user }) {
+  const meta = state.meta;
+  const assignable = meta.roles.filter((r) => r.assignable && (r.id !== 'admin' || user.role === 'owner'));
+  const host = h('div', {}, loading());
+  content.append(pageHead(t('Équipe & rôles', 'Team & roles'),
+    t('Chaque membre accède uniquement aux modules et actions de son rôle.', 'Each member only accesses the modules and actions of their role.'),
+    h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openEdit(null) }, icon('plus'), t('Ajouter un membre', 'Add a member'))),
+    host,
+    h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h3', {}, t('Rôles et autorisations', 'Roles & permissions'))),
+      h('div', { class: 'grid-auto', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' } },
+        ...meta.roles.map((r) => h('div', { style: { border: '1px solid var(--line)', borderRadius: '14px', padding: '.9rem' } },
+          h('b', {}, lbl(r.label)),
+          h('div', { class: 'stack', style: { marginTop: '.45rem' } }, ...(ROLE_PERMS[r.id] || []).map((p) => h('div', { class: 'small' }, '✓ ', permLabel(p)))))))));
+
+  async function refresh() {
+    try {
+      const members = await get('/api/members');
+      clear(host).append(table([
+        { label: t('Membre', 'Member'), render: (m) => h('span', { class: 'gap' }, h('span', { class: `dot${m.online && m.active ? ' on' : ''}` }), h('span', {}, m.name), m.id === user.id ? badge(t('Vous', 'You'), '') : null) },
+        { label: 'E-mail', render: (m) => m.email },
+        { label: t('Rôle', 'Role'), render: (m) => badge(lbl(ROLE_LABEL[m.role]) || m.role, m.role === 'owner' ? 'ok' : '') },
+        { label: t('Statut', 'Status'), render: (m) => m.active ? t('Actif', 'Active') : badge(t('Désactivé', 'Disabled'), 'danger') },
+        { label: '', className: 'right', render: (m) => h('div', { class: 'row-actions' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEdit(m) }, icon('edit'), t('Modifier', 'Edit'))) },
+      ], members, { rowKey: (m) => m.id }));
+    } catch (err) { clear(host).append(empty(err.message)); }
+  }
+
+  function openEdit(m) {
+    const isNew = !m;
+    const fields = [
+      { name: 'name', type: 'text', required: true, label: { fr: 'Nom complet', en: 'Full name' } },
+      { name: 'email', type: 'email', required: isNew, label: { fr: 'E-mail (identifiant)', en: 'Email (login)' } },
+      { name: 'role', type: 'select', required: true, label: { fr: 'Rôle', en: 'Role' }, options: assignable.map((r) => ({ v: r.id, fr: lbl(r.label), en: lbl(r.label) })) },
+      { name: 'password', type: 'text', required: isNew, label: { fr: isNew ? 'Mot de passe initial (8 caractères min.)' : 'Nouveau mot de passe (facultatif)', en: isNew ? 'Initial password (8 characters min.)' : 'New password (optional)' } },
+      { name: 'active', type: 'bool', label: { fr: 'Compte actif', en: 'Account active' } },
+    ];
+    const form = formFor(isNew ? fields.filter((f) => f.name !== 'active') : fields, m ? { name: m.name, email: m.email, role: m.role, active: m.active, password: '' } : { role: 'waiter' });
+    if (!isNew) {
+      const email = form.controls.email;
+      email.disabled = true;
+      if (m.role === 'owner' || m.id === user.id) form.controls.role.disabled = true;
+      if (m.id === user.id) form.controls.active.disabled = true;
+    }
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, isNew ? t('Créer le membre', 'Create member') : t('Enregistrer', 'Save'));
+    const modal = openModal({ title: isNew ? t('Nouveau membre', 'New member') : m.name, body: form.node, actions: [h('button', { class: 'btn', type: 'button', onclick: () => modal.close() }, t('Annuler', 'Cancel')), save] });
+    save.onclick = async () => {
+      form.clearErrors();
+      const data = form.collect();
+      if (!data.password) delete data.password;
+      if (!isNew) { delete data.email; if (m.role === 'owner' || m.id === user.id) delete data.role; if (m.id === user.id) delete data.active; }
+      save.disabled = true;
+      try {
+        if (isNew) await post('/api/members', data);
+        else await put(`/api/members/${m.id}`, data);
+        modal.close();
+        toast(t('Membre enregistré', 'Member saved'));
+        refresh();
+      } catch (err) {
+        if (err.details?.fields) form.setError(err.details.fields);
+        toastError(err);
+      } finally { save.disabled = false; }
+    };
+  }
+
+  await refresh();
+}
+
+// Default permission lists shown in the roles reference (mirrors server/src/roles.js).
+const ROLE_PERMS = {
+  owner: ['*'], admin: ['*'],
+  manager: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise'],
+  cashier: ['restaurant.pos', 'restaurant.cash', 'bar.pos', 'bar.cash'],
+  waiter: ['restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve'],
+  kitchen: ['restaurant.kitchen'],
+  barman: ['bar.pos', 'bar.serve', 'bar.kitchen', 'bar.cash'],
+  accountant: ['restaurant.reports', 'bar.reports'],
+  employee: ['restaurant.read', 'bar.read'],
+};
+
+/* ============================================================================
+   Company settings & modules
+   ============================================================================ */
+export async function settingsPage({ content, company, refreshMeta, rerender, user }) {
+  const canEdit = user.perms.includes('*') || user.perms.includes('core.settings');
+  const f = [
+    { name: 'name', type: 'text', required: true, label: { fr: 'Nom de l’établissement', en: 'Venue name' } },
+    { name: 'establishmentType', type: 'select', required: true, label: { fr: 'Type d’établissement', en: 'Kind of venue' }, options: [
+      { v: 'restaurant', fr: 'Restaurant', en: 'Restaurant' }, { v: 'bar', fr: 'Bar', en: 'Bar' },
+      { v: 'lounge', fr: 'Lounge bar', en: 'Lounge bar' }, { v: 'nightclub', fr: 'Boîte de nuit', en: 'Nightclub' }] },
+    { name: 'currency', type: 'select', required: true, label: { fr: 'Devise', en: 'Currency' }, options: ['XOF', 'XAF', 'GNF', 'CDF', 'MAD', 'NGN', 'GHS', 'KES', 'ZAR', 'EUR', 'USD'].map((c) => ({ v: c, fr: c, en: c })) },
+    { name: 'taxRate', type: 'number', label: { fr: 'TVA appliquée aux ventes (%)', en: 'Sales tax rate (%)' } },
+    { name: 'language', type: 'select', required: true, label: { fr: 'Langue par défaut', en: 'Default language' }, options: [{ v: 'fr', fr: 'Français', en: 'French' }, { v: 'en', fr: 'Anglais', en: 'English' }] },
+    { name: 'phone', type: 'phone', label: { fr: 'Téléphone', en: 'Phone' } },
+    { name: 'address', type: 'textarea', label: { fr: 'Adresse (affichée sur les factures)', en: 'Address (shown on invoices)' } },
+  ];
+  const form = formFor(f, company);
+  const guest = guestPageSettings(company, canEdit);
+  const momo = mobileMoneySettings(company, canEdit);
+  const receipt = receiptSettingsCard(company, canEdit);
+  const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !canEdit }, icon('check'), t('Enregistrer', 'Save'));
+  save.onclick = async () => {
+    form.clearErrors();
+    guest.form.clearErrors();
+    momo.form.clearErrors();
+    save.disabled = true;
+    try {
+      const data = { ...form.collect(), ...(await guest.collect()), mobileMoney: momo.collect(), receipt: receipt.collect() };
+      data.taxRate = Number(data.taxRate) || 0;
+      await put('/api/company', data);
+      await refreshMeta();
+      toast(t('Paramètres enregistrés', 'Settings saved'));
+      rerender();
+    } catch (err) {
+      if (err.details?.fields) { form.setError(err.details.fields); guest.form.setError(err.details.fields); momo.form.setError(err.details.fields); }
+      toastError(err);
+      save.disabled = false;
+    }
+  };
+
+  const settingsForm = h('form', { onsubmit: (e) => { e.preventDefault(); if (canEdit && !save.disabled) save.onclick(); } },
+    h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h3', {}, t('Informations', 'Information'))),
+      form.node),
+    guest.node,
+    momo.node,
+    receipt.node,
+    canEdit ? h('div', { class: 'gap', style: { justifyContent: 'flex-end' } }, save) : h('p', { class: 'muted' }, t('Seuls les administrateurs peuvent modifier ces paramètres.', 'Only administrators can change these settings.')));
+  content.append(pageHead(t('Mon établissement', 'My venue'), t('Identité, type d’établissement, devise, TVA et page client.', 'Identity, kind of venue, currency, tax and guest page.')), settingsForm);
+}
+
+/** Till receipts: paper width of the thermal printer, automatic printing, closing line. */
+function receiptSettingsCard(company, canEdit) {
+  const r = receiptSettings(company);
+  const width = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': t('Largeur du papier', 'Paper width') });
+  let chosen = r.width;
+  const drawWidth = () => clear(width).append(...[['58', t('58 mm (petite)', '58 mm (small)')], ['80', t('80 mm (standard)', '80 mm (standard)')]].map(([v, label]) =>
+    h('button', { class: `seg${chosen === v ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(chosen === v), disabled: !canEdit, onclick: () => { chosen = v; drawWidth(); } }, label)));
+  drawWidth();
+  const auto = h('input', { type: 'checkbox', checked: r.auto, disabled: !canEdit });
+  const footer = h('input', { type: 'text', maxlength: 120, value: r.footer, disabled: !canEdit, placeholder: t('Merci de votre visite !', 'Thank you for your visit!') });
+  const test = h('button', { class: 'btn', type: 'button', onclick: () => {
+    const preview = { ...company, receipt: { width: chosen, auto: auto.checked, footer: footer.value } };
+    printReceipt(sampleReceipt(), preview, { logoUrl: receiptLogo(company, company.modules?.[0] || 'restaurant') });
+  } }, icon('print'), t('Imprimer un ticket test', 'Print a test receipt'));
+  const node = h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h3', {}, t('Impression des tickets', 'Receipt printing')),
+      h('span', { class: 'muted small' }, t('Imprimante thermique USB ou Bluetooth', 'USB or Bluetooth thermal printer'))),
+    h('div', { class: 'form-grid' },
+      h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Largeur du papier', 'Paper width')), width),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Message en bas du ticket', 'Line at the bottom of the receipt')), footer),
+      h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, auto,
+        h('span', {}, t('Imprimer le ticket automatiquement à chaque encaissement (espèces, carte, MoMo ou Airtel confirmé)', 'Print the receipt automatically on every payment (cash, card, confirmed MoMo or Airtel)'))))),
+    h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
+      h('p', { class: 'muted small', style: { margin: 0, maxWidth: '60ch' } }, t('L’impression passe par la fenêtre d’impression de l’ordinateur ou de la tablette : choisissez l’imprimante de tickets une fois, elle sera reproposée ensuite.',
+        'Printing goes through the computer or tablet print window: pick the receipt printer once and it is offered again next time.')),
+      test));
+  return { node, collect: () => ({ width: chosen, auto: auto.checked, footer: footer.value.trim() }) };
+}
+
+/** Settings of the page guests see after scanning a table QR code (branding, ordering switch). */
+/** Mobile money (pilot): the guest pays the venue's own MTN / Airtel merchant account by USSD. */
+function mobileMoneySettings(company, canEdit) {
+  const mm = company.mobileMoney || {};
+  const OPS = [
+    { id: 'mtn', label: 'MTN MoMo', ussd: '*105#' },
+    { id: 'airtel', label: 'Airtel Money', ussd: '*128#' },
+  ];
+  const fields = OPS.flatMap((o) => [
+    { name: `${o.id}_enabled`, type: 'bool', label: { fr: `Proposer ${o.label} aux clients`, en: `Offer ${o.label} to guests` } },
+    { name: `${o.id}_merchant`, type: 'text', label: { fr: `${o.label} : numéro ou code marchand`, en: `${o.label}: merchant number or code` } },
+    { name: `${o.id}_name`, type: 'text', label: { fr: `${o.label} : nom affiché sur le compte (pour que le client vérifie)`, en: `${o.label}: name shown on the account (so guests can check)` } },
+    { name: `${o.id}_ussd`, type: 'text', label: { fr: `${o.label} : code USSD (par défaut ${o.ussd}, à confirmer auprès de l’opérateur)`, en: `${o.label}: USSD code (default ${o.ussd}, to confirm with the operator)` } },
+  ]);
+  const values = {};
+  for (const o of OPS) {
+    const m = mm[o.id] || {};
+    Object.assign(values, { [`${o.id}_enabled`]: !!m.enabled, [`${o.id}_merchant`]: m.merchant || '', [`${o.id}_name`]: m.name || '', [`${o.id}_ussd`]: m.ussd || o.ussd });
+  }
+  const form = formFor(fields, values);
+  const node = h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h3', {}, t('Paiement Mobile Money', 'Mobile money payment')),
+      h('span', { class: 'muted small' }, t('Le client paie directement sur votre compte marchand. L’argent ne passe pas par Sika. À la caisse, vérifiez le SMS reçu puis cliquez « Paiement reçu ».',
+        'Guests pay straight into your merchant account. The money never goes through Sika. At the till, check the SMS you received, then click “Payment received”.'))),
+    form.node);
+  if (!canEdit) node.querySelectorAll('input, textarea').forEach((el) => { el.disabled = true; });
+  return {
+    node,
+    form,
+    collect() {
+      const d = form.collect();
+      return Object.fromEntries(OPS.map((o) => [o.id, { enabled: !!d[`${o.id}_enabled`], merchant: (d[`${o.id}_merchant`] || '').trim(), name: (d[`${o.id}_name`] || '').trim(), ussd: (d[`${o.id}_ussd`] || '').trim() }]));
+    },
+  };
+}
+
+function guestPageSettings(company, canEdit) {
+  const fields = [
+    { name: 'qrOrdering', type: 'bool', label: { fr: 'Les clients peuvent commander depuis leur table', en: 'Guests can order from their table' } },
+    { name: 'hours', type: 'text', label: { fr: 'Horaires (ex. Tous les jours, 11h – 23h)', en: 'Opening hours (e.g. Every day, 11am – 11pm)' } },
+    { name: 'description', type: 'textarea', label: { fr: 'Courte présentation affichée aux clients', en: 'Short description shown to guests' } },
+    { name: 'publicUrl', type: 'text', label: { fr: 'Adresse des QR codes (laisser vide : adresse actuelle du site)', en: 'QR code address (leave empty: current site address)' } },
+  ];
+  const form = formFor(fields, company);
+  const accent = h('input', { type: 'color', style: { width: '64px', height: '40px', padding: '2px' }, value: company.accentColor || '#6d28d9', 'aria-label': t('Couleur principale', 'Main color'), disabled: !canEdit });
+  let accentTouched = false;
+  let accentReset = false;
+  accent.addEventListener('input', () => { accentTouched = true; accentReset = false; });
+  const resetAccent = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: !canEdit, onclick: () => { accent.value = '#6d28d9'; accentReset = true; } }, t('Couleur Sika', 'Sika color'));
+
+  const images = {};
+  const imageField = (key, label, opts, current) => {
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: !canEdit });
+    const preview = h('img', { alt: '', style: { maxHeight: '64px', maxWidth: '160px', borderRadius: '10px', objectFit: 'cover', display: current ? 'block' : 'none' } });
+    if (current) preview.src = `/api/public/${(company.modules || [])[0]}/${company.id}/image/brand/${key}?v=${Date.now()}`;
+    const st = { removed: false };
+    const remove = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: !canEdit, onclick: () => { st.removed = true; input.value = ''; preview.style.display = 'none'; } }, t('Retirer', 'Remove'));
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      st.removed = false;
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+    });
+    images[key] = { input, opts, state: st };
+    return h('label', { class: 'field' }, h('span', { class: 'lbl' }, lbl(label)), h('div', { class: 'gap' }, preview, remove), input, h('span', { class: 'err', 'data-err': key }));
+  };
+
+  const node = h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h3', {}, t('Page client (QR code)', 'Guest page (QR code)')),
+      h('span', { class: 'muted small' }, t('Ce que voient vos clients après avoir scanné le QR code de leur table.', 'What guests see after scanning their table’s QR code.'))),
+    form.node,
+    h('div', { class: 'form-grid' },
+      imageField('logo', { fr: 'Logo', en: 'Logo' }, { maxSide: 512, keepPng: true }, company.hasLogo),
+      imageField('cover', { fr: 'Photo de couverture', en: 'Cover photo' }, { maxSide: 1400 }, company.hasCover),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Couleur principale', 'Main color')), h('div', { class: 'gap' }, accent, resetAccent))));
+  if (!canEdit) node.querySelectorAll('input, textarea').forEach((el) => { el.disabled = true; });
+
+  return {
+    node,
+    form: {
+      clearErrors: () => { form.clearErrors(); node.querySelectorAll('.form-grid .err').forEach((e) => { e.textContent = ''; }); },
+      setError: (f) => { form.setError(f); for (const k of ['logo', 'cover']) { const e = node.querySelector(`[data-err="${k}"]`); if (e && f[k]) e.textContent = t('Image invalide ou trop lourde', 'Invalid or too large image'); } },
+    },
+    async collect() {
+      const data = form.collect();
+      if (accentReset) data.accentColor = '';
+      else if (accentTouched) data.accentColor = accent.value;
+      for (const [key, { input, opts, state: st }] of Object.entries(images)) {
+        if (st.removed) data[key] = null;
+        else {
+          const file = await readImageField(input, opts);
+          if (file) data[key] = file.data;
+        }
+      }
+      return data;
+    },
+  };
+}

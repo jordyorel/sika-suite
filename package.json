@@ -1,0 +1,17 @@
+{
+  "name": "sika-suite",
+  "version": "1.0.0",
+  "description": "SIKA SUITE - plateforme SaaS de gestion pour restaurants, bars, lounges et boîtes de nuit",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js",
+    "superadmin": "node --disable-warning=ExperimentalWarning scripts/superadmin.js",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js"
+  }
+}

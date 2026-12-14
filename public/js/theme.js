@@ -1,0 +1,109 @@
+// Guest page look: ready-made palettes and the CSS variables a theme turns into.
+// Shared by the guest page (qr-public.js) and the "Apparence" settings page.
+
+export const FONTS = {
+  system: { label: 'Sika (Inter)', css: 'var(--font)' },
+  inter: { label: 'Inter', css: '"Inter", system-ui, sans-serif' },
+  playfair: { label: 'Playfair Display', css: '"Playfair Display", Georgia, serif' },
+  lora: { label: 'Lora', css: '"Lora", Georgia, serif' },
+  poppins: { label: 'Poppins', css: '"Poppins", system-ui, sans-serif' },
+  montserrat: { label: 'Montserrat', css: '"Montserrat", system-ui, sans-serif' },
+  dmserif: { label: 'DM Serif Display', css: '"DM Serif Display", Georgia, serif' },
+  grotesk: { label: 'Space Grotesk', css: '"Space Grotesk", system-ui, sans-serif' },
+  pacifico: { label: 'Pacifico', css: '"Pacifico", cursive' },
+};
+
+export const RADII = {
+  sharp: { label: ['Droit', 'Sharp'], card: '6px', btn: '8px', pill: '8px' },
+  soft: { label: ['Arrondi', 'Rounded'], card: '18px', btn: '14px', pill: '999px' },
+  round: { label: ['Très arrondi', 'Very round'], card: '28px', btn: '999px', pill: '999px' },
+};
+
+export const PATTERNS = {
+  none: ['Aucun', 'None'],
+  dots: ['Points', 'Dots'],
+  grid: ['Quadrillage', 'Grid'],
+  diagonal: ['Rayures', 'Stripes'],
+  waves: ['Vagues', 'Waves'],
+};
+
+export const PRESETS = [
+  { id: 'sika', name: ['Sika violet', 'Sika violet'], primary: '#6d28d9', secondary: '#f59e0b', background: '#f6f5f9', font: 'system', radius: 'soft', pattern: 'none' },
+  { id: 'sombre', name: ['Élégant sombre', 'Dark elegance'], primary: '#d4a64a', secondary: '#e8d5a8', background: '#121212', font: 'playfair', radius: 'soft', pattern: 'none' },
+  { id: 'tropical', name: ['Tropical', 'Tropical'], primary: '#0f9d58', secondary: '#ff8a00', background: '#f3fbf6', font: 'poppins', radius: 'round', pattern: 'dots' },
+  { id: 'dore', name: ['Chic doré', 'Golden chic'], primary: '#8b6b2e', secondary: '#1f1a14', background: '#faf6ef', font: 'playfair', radius: 'sharp', pattern: 'none' },
+  { id: 'neon', name: ['Lounge néon', 'Neon lounge'], primary: '#ff2bd6', secondary: '#22d3ee', background: '#0d0b1e', font: 'montserrat', radius: 'round', pattern: 'grid' },
+  { id: 'terracotta', name: ['Terracotta', 'Terracotta'], primary: '#c2410c', secondary: '#65a30d', background: '#fbf3ee', font: 'lora', radius: 'soft', pattern: 'waves' },
+  { id: 'ocean', name: ['Océan', 'Ocean'], primary: '#0369a1', secondary: '#f59e0b', background: '#f0f7fb', font: 'poppins', radius: 'soft', pattern: 'waves' },
+  { id: 'maquis', name: ['Maquis', 'Street food'], primary: '#e11d48', secondary: '#facc15', background: '#fff8f0', font: 'grotesk', radius: 'round', pattern: 'diagonal' },
+  { id: 'cafe', name: ['Café', 'Coffee'], primary: '#6f4e37', secondary: '#c08552', background: '#f5efe6', font: 'dmserif', radius: 'soft', pattern: 'dots' },
+  { id: 'minimal', name: ['Minimal', 'Minimal'], primary: '#111111', secondary: '#6b7280', background: '#f7f7f7', font: 'inter', radius: 'sharp', pattern: 'none' },
+];
+
+const hex = (c) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(c || '');
+  const n = parseInt(m ? m[1] : '6d28d9', 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const toHex = (rgb) => `#${rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
+const mix = (a, b, w) => toHex(hex(a).map((v, i) => v * (1 - w) + hex(b)[i] * w));
+export const luminance = (c) => {
+  const [r, g, b] = hex(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const isDark = (c) => luminance(c) < 0.18;
+/** Text colour readable on top of a filled colour. */
+export const onColor = (c) => (luminance(c) > 0.45 ? '#16131f' : '#ffffff');
+
+function patternImage(pattern, color) {
+  const c = encodeURIComponent(color);
+  const svg = {
+    dots: `<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22'><circle cx='2' cy='2' r='1.6' fill='${c}'/></svg>`,
+    grid: `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><path d='M28 0H0V28' fill='none' stroke='${c}' stroke-width='1'/></svg>`,
+    diagonal: `<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path d='M-4 4L4-4M0 16L16 0M12 20L20 12' stroke='${c}' stroke-width='1.4'/></svg>`,
+    waves: `<svg xmlns='http://www.w3.org/2000/svg' width='60' height='20'><path d='M0 10c10-8 20-8 30 0s20 8 30 0' fill='none' stroke='${c}' stroke-width='1.3'/></svg>`,
+  }[pattern];
+  return svg ? `url("data:image/svg+xml,${svg}")` : 'none';
+}
+
+/** CSS custom properties for a theme (works on light and dark backgrounds). */
+export function themeVars(th = {}) {
+  const t = { ...PRESETS[0], ...Object.fromEntries(Object.entries(th).filter(([, v]) => v)) };
+  const dark = isDark(t.background);
+  const surface = dark ? mix(t.background, '#ffffff', 0.07) : '#ffffff';
+  const ink = dark ? '#f4f2f8' : '#1e1b2e';
+  const r = RADII[t.radius] || RADII.soft;
+  const patternColor = dark ? 'rgba(255,255,255,.07)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
+  return {
+    dark,
+    vars: {
+      '--accent': t.primary,
+      '--accent-2': t.secondary,
+      '--on-accent': onColor(t.primary),
+      '--on-accent-2': onColor(t.secondary),
+      '--qr-bg': t.background,
+      '--qr-surface': surface,
+      '--qr-surface-2': dark ? mix(t.background, '#ffffff', 0.12) : mix(t.background, '#000000', 0.03),
+      '--ink': ink,
+      '--ink-2': dark ? '#d8d4e4' : '#3f3a56',
+      '--muted': dark ? '#a29db5' : '#6b6785',
+      '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#1e1b2e', 0.09),
+      '--p-50': dark ? mix(surface, t.primary, 0.18) : mix('#ffffff', t.primary, 0.08),
+      '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(t.primary, '#0b0718', 0.65),
+      '--qr-title-font': (FONTS[t.font] || FONTS.system).css,
+      '--qr-r-card': r.card,
+      '--qr-r-btn': r.btn,
+      '--qr-r-pill': r.pill,
+      '--qr-pattern': patternImage(t.pattern, patternColor),
+    },
+  };
+}
+
+/** Put a theme on an element of the guest page (the page itself and the sheets drawn outside it). */
+export function applyTheme(el, th) {
+  if (!el) return;
+  const { dark, vars } = themeVars(th);
+  for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
+  el.classList.add('qr-themed');
+  el.classList.toggle('qr-dark', dark);
+}

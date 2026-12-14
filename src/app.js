@@ -1,0 +1,854 @@
+import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
+import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
+import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
+import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HttpError, Reply, RawReply, StreamReply, Router, readJson, sendError, sendJson, sendRaw, decodeImage } from './http.js';
+import { hashPassword, verifyPassword, newToken, sha256, newId, rateLimiter, SECURITY_HEADERS } from './security.js';
+import { ROLES, permsFor, can } from './roles.js';
+import { validate, storageKey, summarise, newestFirst } from './collections.js';
+import { restaurant } from './modules/restaurant.js';
+import { bar } from './modules/bar.js';
+
+export const MODULES = { restaurant, bar };
+
+// SIKA SUITE is for places people go out to. The owner picks the kind of establishment when
+// signing up; it decides which engine runs it (restaurants have a kitchen, the others have
+// bottles, VIP tables and events).
+export const ESTABLISHMENT_TYPES = {
+  restaurant: { module: 'restaurant', label: { fr: 'Restaurant', en: 'Restaurant' } },
+  bar: { module: 'bar', label: { fr: 'Bar', en: 'Bar' } },
+  lounge: { module: 'bar', label: { fr: 'Lounge bar', en: 'Lounge bar' } },
+  nightclub: { module: 'bar', label: { fr: 'Boîte de nuit', en: 'Nightclub' } },
+};
+/** Type of a company; older companies only had a module list. */
+export const establishmentType = (c) => (ESTABLISHMENT_TYPES[c.establishmentType] ? c.establishmentType
+  : (c.modules || []).includes('restaurant') ? 'restaurant' : 'bar');
+const modulesFor = (type) => [ESTABLISHMENT_TYPES[type].module];
+const CURRENCIES = ['XOF', 'XAF', 'GNF', 'CDF', 'MAD', 'NGN', 'GHS', 'KES', 'ZAR', 'EUR', 'USD'];
+const SESSION_MS = 7 * 24 * 3600 * 1000;
+const ONLINE_MS = 10 * 60 * 1000;
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
+};
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const publicUser = (u) => ({
+  id: u.id, name: u.name, email: u.email, role: u.role, companyId: u.companyId,
+  active: u.active !== false, lastSeenAt: u.lastSeenAt || null, mustChangePassword: !!u.mustChangePassword,
+});
+
+export const publicCompany = (c) => ({
+  id: c.id, name: c.name, currency: c.currency, taxRate: c.taxRate || 0, language: c.language || 'fr',
+  modules: enabledModules(c).map((m) => m.id), establishmentType: establishmentType(c),
+  address: c.address || '', phone: c.phone || '',
+  plan: c.plan || 'trial', trialEndsAt: c.trialEndsAt || null, trialExpired: trialExpired(c),
+  subscription: subscriptionOf(c),
+  // Guest page (QR ordering): ordering from the table is on unless explicitly turned off.
+  qrOrdering: c.qrOrdering !== false,
+  accentColor: c.accentColor || '', description: c.description || '', hours: c.hours || '',
+  publicUrl: c.publicUrl || '', hasLogo: !!c.logo, hasCover: !!c.cover,
+  qrStyle: qrStyleOf(c),
+  theme: themeOf(c),
+  mobileMoney: mobileMoneyOf(c),
+  receipt: receiptOf(c),
+  demo: !!c.demo,
+});
+
+/** Look of the guest page: colours, title font, corners, background pattern. */
+export const THEME_FONTS = ['system', 'inter', 'playfair', 'lora', 'poppins', 'montserrat', 'dmserif', 'grotesk', 'pacifico'];
+export const THEME_RADII = ['sharp', 'soft', 'round'];
+export const THEME_PATTERNS = ['none', 'dots', 'grid', 'diagonal', 'waves'];
+export const themeOf = (c) => {
+  const th = c.theme || {};
+  return {
+    preset: th.preset || 'custom',
+    primary: th.primary || c.accentColor || '#6d28d9',
+    secondary: th.secondary || '#f59e0b',
+    background: th.background || '#f6f5f9',
+    font: THEME_FONTS.includes(th.font) ? th.font : 'system',
+    radius: THEME_RADII.includes(th.radius) ? th.radius : 'soft',
+    pattern: THEME_PATTERNS.includes(th.pattern) ? th.pattern : 'none',
+  };
+};
+
+/** Till receipts on a thermal printer: paper width and automatic printing when a payment is taken. */
+export const receiptOf = (c) => ({
+  width: c.receipt?.width === '58' ? '58' : '80',
+  auto: c.receipt?.auto !== false,
+  footer: c.receipt?.footer ?? 'Merci de votre visite !',
+});
+
+/** Look of the printed table QR codes. */
+export const QR_DOTS = ['rounded', 'square', 'dots'];
+export const QR_CORNERS = ['rounded', 'square', 'circle'];
+export const QR_TEMPLATES = ['card', 'tent', 'sticker', 'a6'];
+export const qrStyleOf = (c) => ({
+  color: c.qrStyle?.color || '#1b0b3d', frame: c.qrStyle?.frame || c.accentColor || '#6d28d9',
+  text: c.qrStyle?.text ?? 'Scannez pour voir la carte et commander', logo: c.qrStyle?.logo !== false,
+  dots: QR_DOTS.includes(c.qrStyle?.dots) ? c.qrStyle.dots : 'rounded',
+  corners: QR_CORNERS.includes(c.qrStyle?.corners) ? c.qrStyle.corners : 'rounded',
+  gradient: !!c.qrStyle?.gradient, color2: c.qrStyle?.color2 || '#6d28d9',
+  template: QR_TEMPLATES.includes(c.qrStyle?.template) ? c.qrStyle.template : 'card',
+});
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const MAX_BRAND_IMAGE = 700 * 1024;
+
+export { TRIAL_DAYS };
+export const trialExpired = (c) => ['expired', 'suspended'].includes(subscriptionOf(c).status);
+
+function enabledModules(company) {
+  return Object.values(MODULES).filter((m) => m.id === ESTABLISHMENT_TYPES[establishmentType(company)].module);
+}
+
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null }) {
+  const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
+  // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
+  const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
+  const router = new Router();
+  const limits = {
+    login: rateLimiter({ max: 10, windowMs: 15 * 60e3 }),
+    register: rateLimiter({ max: 5, windowMs: 60 * 60e3 }),
+    qr: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+    demo: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+  };
+
+  const issueSession = (user) => {
+    const token = newToken();
+    store.createSession({
+      id: sha256(token), userId: user.id, companyId: user.companyId,
+      createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + SESSION_MS).toISOString(),
+    });
+    return token;
+  };
+
+  const requireCompany = (company) => {
+    if (!company) throw new HttpError(401, 'unauthenticated', 'Session invalide / Invalid session');
+    return company;
+  };
+
+  // =========================================================================
+  // Auth
+  // =========================================================================
+  /** Creates a venue and its owner account (sign-up, or the Sika team creating a client). */
+  const createVenue = (b) => {
+    const errors = {};
+    const companyName = String(b.companyName || '').trim();
+    const name = String(b.name || '').trim();
+    const email = String(b.email || '').trim().toLowerCase();
+    const password = String(b.password || '');
+    const type = String(b.establishmentType || '');
+    if (companyName.length < 2 || companyName.length > 120) errors.companyName = 'required';
+    if (name.length < 2 || name.length > 120) errors.name = 'required';
+    if (!EMAIL.test(email)) errors.email = 'email';
+    if (password.length < 8 || password.length > 200) errors.password = 'min:8';
+    if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
+    if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
+    if (store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    const trialDays = Math.min(90, Math.max(1, Math.round(Number(b.trialDays) || TRIAL_DAYS)));
+    const company = store.insertCompany({
+      name: companyName,
+      currency: CURRENCIES.includes(b.currency) ? b.currency : 'XOF',
+      taxRate: 0,
+      plan: 'trial',
+      trialEndsAt: new Date(Date.now() + trialDays * 864e5).toISOString(),
+      language: b.language === 'en' ? 'en' : 'fr',
+      establishmentType: type,
+      modules: modulesFor(type),
+      counters: {},
+    });
+    const user = store.insertUser({
+      companyId: company.id, name, email, role: 'owner', passwordHash: hashPassword(password), active: true,
+      lastSeenAt: new Date().toISOString(),
+    });
+    store.audit({ companyId: company.id, userId: user.id, userName: user.name, action: 'company.created', detail: company.name });
+    return { company, user };
+  };
+
+  router.add('POST', '/api/auth/register', (ctx) => {
+    if (!limits.register(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives / Too many attempts');
+    const b = ctx.body || {};
+    const { company, user } = createVenue({ ...b, trialDays: TRIAL_DAYS });
+    return new Reply(201, { token: issueSession(user), user: publicUser(user), company: publicCompany(company) });
+  }, { public: true });
+
+  // Everyone can change their own password; a temporary one (set by the Sika team) must be changed.
+  router.add('POST', '/api/auth/password', (ctx) => {
+    const b = ctx.body || {};
+    const next = String(b.password || '');
+    if (!ctx.user.mustChangePassword && !verifyPassword(String(b.current || ''), ctx.user.passwordHash)) {
+      throw new HttpError(400, 'validation', 'Mot de passe actuel incorrect / Wrong current password', { fields: { current: 'invalid' } });
+    }
+    if (next.length < 8 || next.length > 200) throw new HttpError(400, 'validation', 'Au moins 8 caractères / At least 8 characters', { fields: { password: 'min:8' } });
+    if (verifyPassword(next, ctx.user.passwordHash)) throw new HttpError(400, 'validation', 'Choisissez un mot de passe différent / Choose a different password', { fields: { password: 'same' } });
+    ctx.user.passwordHash = hashPassword(next);
+    ctx.user.mustChangePassword = false;
+    store.saveUser(ctx.user);
+    ctx.log = { action: 'auth.password', detail: '' };
+    return { user: publicUser(ctx.user) };
+  });
+
+  // Public demo: a visitor opens the fictional "La Terrasse du Fleuve" without signing up (read-only).
+  router.add('POST', '/api/demo/start', (ctx) => {
+    if (!demo) throw new HttpError(404, 'demo_off', 'Démo indisponible / Demo unavailable');
+    if (!limits.demo(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives / Too many attempts');
+    const cid = demo.ensure();
+    const user = store.listUsers(cid).find((u) => u.role === 'owner');
+    if (!user) throw new HttpError(503, 'demo_unavailable', 'Démo indisponible / Demo unavailable');
+    return { token: issueSession(user), user: publicUser(user), company: publicCompany(store.getCompany(cid)) };
+  }, { public: true });
+
+  router.add('POST', '/api/auth/login', (ctx) => {
+    const email = String(ctx.body?.email || '').trim().toLowerCase();
+    if (!limits.login(`${ctx.ip}:${email}`)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives, réessayez plus tard / Too many attempts, try later');
+    const user = store.getUserByEmail(email);
+    const ok = user && user.active !== false && verifyPassword(String(ctx.body?.password || ''), user.passwordHash);
+    if (!ok) throw new HttpError(401, 'invalid_credentials', 'E-mail ou mot de passe incorrect / Wrong email or password');
+    const company = store.getCompany(user.companyId);
+    user.lastSeenAt = new Date().toISOString();
+    store.saveUser(user);
+    store.audit({ companyId: user.companyId, userId: user.id, userName: user.name, action: 'auth.login', detail: '' });
+    return { token: issueSession(user), user: publicUser(user), company: publicCompany(company) };
+  }, { public: true });
+
+  router.add('POST', '/api/auth/logout', (ctx) => {
+    store.deleteSession(ctx.tokenHash);
+    return { ok: true };
+  });
+
+  router.add('GET', '/api/auth/me', (ctx) => ({ user: publicUser(ctx.user), company: publicCompany(requireCompany(ctx.company)) }));
+
+  // =========================================================================
+  // Meta: everything the front-end needs to build screens for this user
+  // =========================================================================
+  router.add('GET', '/api/health', () => new Reply(200, { ok: true }), { public: true });
+  router.add('GET', '/api/meta', (ctx) => {
+    const company = requireCompany(ctx.company);
+    const perms = permsFor(ctx.user.role);
+    return {
+      company: publicCompany(company),
+      // Base URL printed in the QR codes when the company has not set its own (env PUBLIC_URL).
+      publicUrl: (typeof publicUrl === 'function' ? publicUrl() : publicUrl) || '',
+      user: { ...publicUser(ctx.user), perms, superAdmin: isSuperAdmin(ctx.user) },
+      roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, assignable: r.assignable })),
+      establishmentTypes: Object.entries(ESTABLISHMENT_TYPES).map(([id, x]) => ({ id, label: x.label })),
+      planFor: Object.fromEntries(Object.keys(FEATURES).map((k) => [k, planFor(k)])),
+      sites: ctx.user.role === 'owner' ? sitesOf(ctx.user).map((c) => siteView(c, company.id)) : [],
+      modules: enabledModules(company).map((m) => ({
+        id: m.id, name: ESTABLISHMENT_TYPES[establishmentType(company)].label, icon: m.icon, color: m.color,
+        collections: Object.fromEntries(Object.entries(m.collections).map(([key, def]) => {
+          const read = Array.isArray(def.read) ? def.read : [def.read];
+          return [key, {
+            label: def.label, list: def.list || [], fields: def.fields,
+            canRead: can(perms, read), canWrite: !!def.write && can(perms, def.write),
+            locked: def.feature && !hasFeature(company, def.feature) ? { feature: def.feature, plan: planFor(def.feature) } : null,
+          }];
+        })),
+      })),
+    };
+  });
+
+  // =========================================================================
+  // Company settings
+  // =========================================================================
+  router.add('GET', '/api/company', (ctx) => publicCompany(requireCompany(ctx.company)));
+
+  router.add('PUT', '/api/company', (ctx) => {
+    ctx.need('core.settings');
+    const b = ctx.body || {};
+    // Fresh copy: the company may have changed (e.g. invoice counters) since authentication.
+    const company = store.getCompany(ctx.company.id);
+    ctx.company = company;
+    if (b.name !== undefined) {
+      const name = String(b.name).trim();
+      if (name.length < 2 || name.length > 120) throw new HttpError(400, 'validation', 'Nom invalide / Invalid name', { fields: { name: 'required' } });
+      company.name = name;
+    }
+    if (b.currency !== undefined) {
+      if (!CURRENCIES.includes(b.currency)) throw new HttpError(400, 'validation', 'Devise invalide / Invalid currency', { fields: { currency: 'option' } });
+      company.currency = b.currency;
+    }
+    if (b.taxRate !== undefined) {
+      const t = Number(b.taxRate);
+      if (!Number.isFinite(t) || t < 0 || t > 30) throw new HttpError(400, 'validation', 'TVA invalide / Invalid tax rate', { fields: { taxRate: 'min:0' } });
+      company.taxRate = t;
+    }
+    if (b.language !== undefined) company.language = b.language === 'en' ? 'en' : 'fr';
+    if (b.address !== undefined) company.address = String(b.address).slice(0, 300);
+    if (b.phone !== undefined) company.phone = String(b.phone).slice(0, 40);
+    if (b.qrOrdering !== undefined) company.qrOrdering = b.qrOrdering !== false && b.qrOrdering !== 'false';
+    if (b.description !== undefined) company.description = String(b.description).slice(0, 400);
+    if (b.hours !== undefined) company.hours = String(b.hours).slice(0, 200);
+    if (b.accentColor !== undefined) {
+      if (b.accentColor && !HEX_COLOR.test(b.accentColor)) throw new HttpError(400, 'validation', 'Couleur invalide / Invalid color', { fields: { accentColor: 'option' } });
+      company.accentColor = b.accentColor || '';
+      if (company.theme) company.theme.primary = company.accentColor || '#6d28d9'; // one main colour everywhere
+    }
+    if (b.publicUrl !== undefined) {
+      const u = String(b.publicUrl || '').trim().replace(/\/+$/, '');
+      if (u && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(u)) throw new HttpError(400, 'validation', 'Adresse invalide / Invalid URL', { fields: { publicUrl: 'option' } });
+      company.publicUrl = u;
+    }
+    if (b.qrStyle !== undefined) {
+      const q = b.qrStyle || {};
+      for (const k of ['color', 'frame', 'color2']) {
+        if (q[k] && !HEX_COLOR.test(q[k])) throw new HttpError(400, 'validation', 'Couleur invalide / Invalid color', { fields: { [`qr_${k}`]: 'option' } });
+      }
+      const prev = company.qrStyle || {};
+      const pick = (v, list, old) => (v === undefined ? old : list.includes(v) ? v : (() => { throw new HttpError(400, 'validation', 'Option invalide / Invalid option'); })());
+      company.qrStyle = {
+        color: q.color === undefined ? prev.color || '' : q.color || '', frame: q.frame === undefined ? prev.frame || '' : q.frame || '',
+        text: q.text === undefined ? prev.text : String(q.text ?? '').slice(0, 80),
+        logo: q.logo === undefined ? prev.logo !== false : q.logo !== false,
+        dots: pick(q.dots, QR_DOTS, prev.dots), corners: pick(q.corners, QR_CORNERS, prev.corners),
+        gradient: q.gradient === undefined ? !!prev.gradient : !!q.gradient, color2: q.color2 || prev.color2 || '',
+        template: pick(q.template, QR_TEMPLATES, prev.template),
+      };
+    }
+    if (b.theme !== undefined) {
+      const th = b.theme || {};
+      for (const k of ['primary', 'secondary', 'background']) {
+        if (th[k] && !HEX_COLOR.test(th[k])) throw new HttpError(400, 'validation', 'Couleur invalide / Invalid color', { fields: { [`theme_${k}`]: 'option' } });
+      }
+      const opt = (v, list, def) => (v === undefined || v === '' ? def : list.includes(v) ? v : (() => { throw new HttpError(400, 'validation', 'Option invalide / Invalid option'); })());
+      const cur = themeOf(company);
+      company.theme = {
+        preset: String(th.preset || 'custom').replace(/[^a-z0-9-]/gi, '').slice(0, 30),
+        primary: th.primary || cur.primary, secondary: th.secondary || cur.secondary, background: th.background || cur.background,
+        font: opt(th.font, THEME_FONTS, cur.font), radius: opt(th.radius, THEME_RADII, cur.radius), pattern: opt(th.pattern, THEME_PATTERNS, cur.pattern),
+      };
+      // The main colour also drives receipts, QR frames and older screens.
+      company.accentColor = company.theme.primary;
+    }
+    if (b.receipt !== undefined) {
+      const r = b.receipt || {};
+      if (r.width !== undefined && !['58', '80'].includes(String(r.width))) throw new HttpError(400, 'validation', 'Largeur de papier invalide / Invalid paper width', { fields: { receipt_width: 'option' } });
+      company.receipt = {
+        width: String(r.width ?? company.receipt?.width ?? '80'),
+        auto: r.auto === undefined ? company.receipt?.auto !== false : r.auto !== false && r.auto !== 'false',
+        footer: String(r.footer ?? company.receipt?.footer ?? 'Merci de votre visite !').slice(0, 120),
+      };
+    }
+    if (b.mobileMoney !== undefined) {
+      const next = { ...(company.mobileMoney || {}) };
+      for (const k of Object.keys(MOBILE_MONEY)) {
+        const m = b.mobileMoney?.[k];
+        if (m === undefined) continue;
+        const merchant = String(m?.merchant || '').trim();
+        const ussd = String(m?.ussd || '').replace(/\s+/g, '');
+        if (merchant && !/^[0-9A-Za-z +-]{3,30}$/.test(merchant)) throw new HttpError(400, 'validation', 'Numéro ou code marchand invalide / Invalid merchant number', { fields: { [`${k}_merchant`]: 'option' } });
+        if (ussd && !/^[*#0-9]{3,30}$/.test(ussd)) throw new HttpError(400, 'validation', 'Code USSD invalide (chiffres, * et #) / Invalid USSD code', { fields: { [`${k}_ussd`]: 'option' } });
+        if (m?.enabled && !merchant) throw new HttpError(400, 'validation', 'Renseignez le numéro marchand / Merchant number required', { fields: { [`${k}_merchant`]: 'required' } });
+        next[k] = { enabled: !!m?.enabled, merchant, name: String(m?.name || '').trim().slice(0, 80), ussd };
+      }
+      company.mobileMoney = next;
+    }
+    for (const key of ['logo', 'cover']) {
+      if (b[key] === undefined) continue;
+      if (b[key] === null || b[key] === '') { delete company[key]; continue; }
+      const img = decodeImage(b[key]);
+      if (!img) throw new HttpError(400, 'validation', 'Image invalide (PNG, JPEG, WebP) / Invalid image', { fields: { [key]: 'file' } });
+      if (img.buffer.length > MAX_BRAND_IMAGE) throw new HttpError(400, 'validation', 'Image trop lourde / Image too large', { fields: { [key]: 'file_size' } });
+      company[key] = b[key];
+    }
+    if (b.establishmentType !== undefined) {
+      if (!ESTABLISHMENT_TYPES[b.establishmentType]) throw new HttpError(400, 'validation', 'Type d’établissement invalide / Invalid establishment type', { fields: { establishmentType: 'option' } });
+      // Changing type switches the engine; the data of the other one is kept, just hidden.
+      company.establishmentType = b.establishmentType;
+      company.modules = modulesFor(b.establishmentType);
+    }
+    store.saveCompany(company);
+    ctx.log = { action: 'company.updated', detail: company.name };
+    return publicCompany(company);
+  });
+
+  // =========================================================================
+  // Subscription: offers and the owner's choice (payment of the subscription comes later)
+  // =========================================================================
+  router.add('GET', '/api/plans', (ctx) => {
+    const pay = paymentInstructions(store, requireCompany(ctx.company));
+    return {
+      current: subscriptionOf(ctx.company),
+      plans: PLAN_ORDER.map((id) => ({ id, ...PLANS[id], price: pay.prices[id] ?? null })),
+      features: FEATURES,
+      payment: pay,
+      reports: ['owner', 'admin'].includes(ctx.user.role)
+        ? store.list(PAYMENTS, ctx.company.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20) : [],
+    };
+  });
+
+  // The venue says it paid (MoMo, transfer or cash); the Sika team checks and activates.
+  router.add('POST', '/api/subscription/payment-report', (ctx) => {
+    if (!['owner', 'admin'].includes(ctx.user.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire règle l’abonnement / Only the owner pays the subscription');
+    const rec = reportPayment(store, store.getCompany(ctx.company.id), ctx.user, ctx.body);
+    ctx.log = { action: 'subscription.payment_reported', detail: `${rec.amount} · ${rec.method}` };
+    return new Reply(201, rec);
+  });
+
+  // =========================================================================
+  // Sika platform space (super-administrators only)
+  // =========================================================================
+  const needSuper = (ctx) => { if (!isSuperAdmin(ctx.user)) throw new HttpError(403, 'forbidden', 'Réservé à l’équipe Sika / Sika team only'); };
+
+  router.add('GET', '/api/platform/companies', (ctx) => {
+    needSuper(ctx);
+    const payments = store.list(PAYMENTS, undefined);
+    return store.listCompanies().filter((c) => !c.internal).map((c) => {
+      const owner = store.listUsers(c.id).find((u) => u.role === 'owner');
+      const users = store.listUsers(c.id);
+      const lastSeen = users.map((u) => u.lastSeenAt || '').sort().pop() || null;
+      return {
+        id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null,
+        owner: owner ? { name: owner.name, email: owner.email } : null, phone: c.phone || '',
+        subscription: subscriptionOf(c), reference: paymentReference(c), staff: users.length, lastSeenAt: lastSeen,
+        pendingPayments: payments.filter((p) => p.companyId === c.id && p.status === 'reported').length,
+      };
+    }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  });
+
+  router.add('GET', '/api/platform/payments', (ctx) => {
+    needSuper(ctx);
+    return store.list(PAYMENTS, undefined).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 300);
+  });
+
+  router.add('POST', '/api/platform/payments/:pid', (ctx) => {
+    needSuper(ctx);
+    const p = decidePayment(store, ctx.params.pid, ctx.body?.decision, ctx.user.name);
+    ctx.log = { action: `platform.payment_${p.status}`, detail: `${p.companyName} · ${p.amount}` };
+    return p;
+  });
+
+  router.add('PUT', '/api/platform/companies/:cid/subscription', (ctx) => {
+    needSuper(ctx);
+    const b = ctx.body || {};
+    const before = store.getCompany(ctx.params.cid);
+    const prevUntil = before?.subscription?.status === 'active' && before.subscription.paidUntil > new Date().toISOString().slice(0, 10)
+      ? before.subscription.paidUntil : new Date().toISOString().slice(0, 10);
+    const payment = b.paymentId ? store.list(PAYMENTS, undefined, (x) => x.id === b.paymentId)[0] : null;
+    const amount = payment ? payment.amount : Number(b.amount) || 0;
+    if (b.status === 'active' && b.amount !== undefined && b.amount !== '' && !(Number(b.amount) > 0)) throw new HttpError(400, 'validation', 'Montant invalide / Invalid amount', { fields: { amount: 'number' } });
+    const c = setSubscription(store, ctx.params.cid, b, ctx.user.name);
+    if (b.paymentId) decidePayment(store, b.paymentId, 'confirmed', ctx.user.name);
+    // Money received: a numbered, paid invoice is issued for the period.
+    let invoice = null;
+    if (b.status === 'active' && amount > 0) {
+      const months = payment?.months || Math.max(1, Math.round((Date.parse(b.until) - Date.parse(prevUntil)) / (30.44 * 864e5)));
+      invoice = createInvoice(store, c, { plan: b.plan, months, amount, method: payment?.method || b.method, from: prevUntil, to: b.until, paymentId: payment?.id, note: b.note }, ctx.user.name);
+    }
+    store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.subscription', detail: `${c.subscription?.status} · ${c.plan}${c.subscription?.paidUntil ? ` · ${c.subscription.paidUntil}` : ''}${invoice ? ` · ${invoice.number}` : ''}` });
+    ctx.log = { action: 'platform.subscription', detail: `${c.name} · ${c.subscription?.status} · ${c.plan}` };
+    return { id: c.id, name: c.name, subscription: subscriptionOf(c), invoice };
+  });
+
+  registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue });
+
+  // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
+  router.add('GET', '/api/subscription/invoices', (ctx) => {
+    if (!['owner', 'admin'].includes(ctx.user.role)) throw new HttpError(403, 'forbidden', 'Accès refusé / Forbidden');
+    const ids = new Set([ctx.company.id]);
+    if (ctx.company.groupId) store.listCompanies().filter((x) => (x.groupId || x.id) === ctx.company.groupId).forEach((x) => ids.add(x.id));
+    return [...ids].flatMap((id) => invoicesOf(store, id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+
+  router.add('GET', '/api/platform/settings', (ctx) => {
+    needSuper(ctx);
+    return { ...platformSettings(store), providers: PROVIDERS };
+  });
+
+  router.add('PUT', '/api/platform/settings', (ctx) => {
+    needSuper(ctx);
+    const saved = savePlatformSettings(store, ctx.body);
+    ctx.log = { action: 'platform.settings', detail: 'paiement / tarifs' };
+    return { ...saved, providers: PROVIDERS };
+  });
+
+  router.add('PUT', '/api/subscription', (ctx) => {
+    if (!['owner', 'admin'].includes(ctx.user.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire choisit l’offre / Only the owner picks the plan');
+    const plan = String(ctx.body?.plan || '');
+    if (!PLANS[plan]) throw new HttpError(400, 'validation', 'Offre inconnue / Unknown plan', { fields: { plan: 'option' } });
+    const company = store.getCompany(ctx.company.id);
+    const limit = PLANS[plan].staffLimit;
+    const staff = store.listUsers(company.id).filter((u) => u.role !== 'owner' && u.active !== false).length;
+    if (limit != null && staff > limit) {
+      throw new HttpError(409, 'too_many_staff', `Vous avez ${staff} comptes personnel actifs ; l’offre ${PLANS[plan].label} en permet ${limit}. Désactivez-en d’abord. / Too many active staff accounts for this plan.`, { staff, limit });
+    }
+    company.plan = plan;
+    // Pilot: the offer is active at once; online payment of the subscription is not built yet.
+    company.subscription = { status: 'payment_pending', chosenAt: new Date().toISOString(), chosenBy: ctx.user.id };
+    store.saveCompany(company);
+    // One subscription for all the owner's venues.
+    for (const site of sitesOf(ctx.user)) {
+      if (site.id === company.id) continue;
+      site.plan = plan;
+      site.subscription = { ...company.subscription };
+      store.saveCompany(site);
+    }
+    ctx.log = { action: 'subscription.chosen', detail: PLANS[plan].label };
+    return publicCompany(company);
+  });
+
+  // =========================================================================
+  // Several venues on one account (Premium): the owner switches between sites
+  // =========================================================================
+  function sitesOf(user) {
+    const ids = [...new Set([user.companyId, ...(user.siteIds || [])])];
+    return ids.map((id) => store.getCompany(id)).filter(Boolean);
+  }
+  const siteView = (c, current) => ({
+    id: c.id, name: c.name, establishmentType: establishmentType(c), address: c.address || '', current: c.id === current,
+  });
+  const needOwner = (ctx) => {
+    if (ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Réservé au propriétaire / Owner only');
+  };
+
+  router.add('GET', '/api/sites', (ctx) => {
+    if (ctx.user.role !== 'owner') return { sites: [siteView(ctx.company, ctx.company.id)], canAdd: false };
+    return { sites: sitesOf(ctx.user).map((c) => siteView(c, ctx.company.id)), canAdd: hasFeature(ctx.company, 'multi_site') };
+  });
+
+  router.add('POST', '/api/sites', (ctx) => {
+    needOwner(ctx);
+    ctx.feature('multi_site');
+    const b = ctx.body || {};
+    const name = String(b.name || '').trim();
+    const type = String(b.establishmentType || '');
+    const errors = {};
+    if (name.length < 2 || name.length > 120) errors.name = 'required';
+    if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
+    if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
+    if (sitesOf(ctx.user).length >= 20) throw new HttpError(409, 'too_many_sites', 'Maximum 20 établissements / At most 20 venues');
+    const head = store.getCompany(ctx.company.id);
+    head.groupId ||= head.id;
+    store.saveCompany(head);
+    const site = store.insertCompany({
+      name, currency: head.currency, taxRate: head.taxRate || 0, language: head.language || 'fr',
+      plan: head.plan || 'trial', trialEndsAt: head.trialEndsAt || null, subscription: head.subscription ? { ...head.subscription } : undefined,
+      establishmentType: type, modules: modulesFor(type), counters: {}, groupId: head.groupId,
+      address: String(b.address || '').trim().slice(0, 300),
+    });
+    const user = store.getUser(ctx.user.id);
+    user.siteIds = [...new Set([user.companyId, ...(user.siteIds || []), site.id])];
+    store.saveUser(user);
+    ctx.log = { action: 'site.created', detail: site.name };
+    return new Reply(201, siteView(site, ctx.company.id));
+  });
+
+  router.add('POST', '/api/sites/:sid/switch', (ctx) => {
+    needOwner(ctx);
+    const target = sitesOf(ctx.user).find((c) => c.id === ctx.params.sid);
+    if (!target) throw new HttpError(404, 'not_found', 'Établissement introuvable / Venue not found');
+    const user = store.getUser(ctx.user.id);
+    user.siteIds = [...new Set([user.companyId, ...(user.siteIds || [])])];
+    user.companyId = target.id;
+    store.saveUser(user);
+    store.audit({ companyId: target.id, userId: user.id, userName: user.name, action: 'site.switched', detail: target.name });
+    return { company: publicCompany(target) };
+  });
+
+  // Side-by-side figures of every venue over the same period.
+  router.add('GET', '/api/sites/compare', (ctx) => {
+    needOwner(ctx);
+    ctx.feature('advanced_charts');
+    const from = ctx.query.from || new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
+    const to = ctx.query.to || new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new HttpError(400, 'invalid_date', 'Dates invalides / Invalid dates');
+    return {
+      from, to,
+      sites: sitesOf(ctx.user).map((c) => {
+        const m = enabledModules(c)[0];
+        const r = m.salesReport(store, c.id, from, to);
+        return { ...siteView(c, ctx.company.id), revenue: r.revenue, orders: r.orders, avgTicket: r.avgTicket, cancelled: r.cancelled, byDay: r.byDay, top: r.topProducts[0]?.name || null };
+      }),
+    };
+  });
+
+  // =========================================================================
+  // Members, roles and access
+  // =========================================================================
+  const memberView = (u) => ({ ...publicUser(u), online: !!u.lastSeenAt && Date.now() - new Date(u.lastSeenAt) < ONLINE_MS });
+
+  router.add('GET', '/api/members', (ctx) => {
+    ctx.need('core.users');
+    return store.listUsers(ctx.company.id).sort((a, b) => a.name.localeCompare(b.name)).map(memberView);
+  });
+
+  router.add('POST', '/api/members', (ctx) => {
+    ctx.need('core.users');
+    const b = ctx.body || {};
+    const email = String(b.email || '').trim().toLowerCase();
+    const name = String(b.name || '').trim();
+    const errors = {};
+    if (name.length < 2) errors.name = 'required';
+    if (!EMAIL.test(email)) errors.email = 'email';
+    if (String(b.password || '').length < 8) errors.password = 'min:8';
+    if (!ROLES[b.role] || !ROLES[b.role].assignable) errors.role = 'option';
+    if (b.role === 'admin' && ctx.user.role !== 'owner') errors.role = 'option';
+    if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
+    if (store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    const limit = subscriptionOf(ctx.company).staffLimit;
+    if (limit != null && store.listUsers(ctx.company.id).filter((u) => u.role !== 'owner' && u.active !== false).length >= limit) {
+      throw new HttpError(402, 'plan_limit', `L’offre Essentiel comprend ${limit} comptes personnel. Passez à Pro pour une équipe illimitée. / The Essentiel plan includes ${limit} staff accounts: upgrade to Pro for an unlimited team.`, { feature: 'unlimited_staff', plan: 'pro', limit });
+    }
+    const u = store.insertUser({
+      companyId: ctx.company.id, name, email, role: b.role, passwordHash: hashPassword(String(b.password)), active: true,
+    });
+    ctx.log = { action: 'member.created', detail: `${u.name} (${b.role})` };
+    return new Reply(201, memberView(u));
+  });
+
+  router.add('PUT', '/api/members/:uid', (ctx) => {
+    ctx.need('core.users');
+    const target = store.listUsers(ctx.company.id).find((u) => u.id === ctx.params.uid);
+    if (!target) throw new HttpError(404, 'not_found', 'Membre introuvable / Member not found');
+    const b = ctx.body || {};
+    const self = target.id === ctx.user.id;
+    if (target.role === 'owner' && ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Accès refusé / Forbidden');
+    if (b.role !== undefined) {
+      if (self) throw new HttpError(409, 'self_role', 'Vous ne pouvez pas changer votre propre rôle / You cannot change your own role');
+      if (!ROLES[b.role] || (!ROLES[b.role].assignable)) throw new HttpError(400, 'validation', 'Rôle invalide / Invalid role', { fields: { role: 'option' } });
+      if (b.role === 'admin' && ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Seul le propriétaire peut nommer un administrateur / Only the owner can appoint administrators');
+      target.role = b.role;
+    }
+    if (b.active !== undefined) {
+      if (self || target.role === 'owner') throw new HttpError(409, 'protected', 'Action non autorisée / Not allowed');
+      if (b.active && target.active === false && target.role !== 'owner') {
+        const limit = subscriptionOf(ctx.company).staffLimit;
+        if (limit != null && store.listUsers(ctx.company.id).filter((u) => u.role !== 'owner' && u.active !== false).length >= limit) {
+          throw new HttpError(402, 'plan_limit', `L’offre Essentiel comprend ${limit} comptes personnel. / The Essentiel plan includes ${limit} staff accounts.`, { feature: 'unlimited_staff', plan: 'pro', limit });
+        }
+      }
+      target.active = !!b.active;
+    }
+    if (b.name !== undefined) target.name = String(b.name).trim().slice(0, 120) || target.name;
+    if (b.password) {
+      if (String(b.password).length < 8) throw new HttpError(400, 'validation', 'Mot de passe trop court / Password too short', { fields: { password: 'min:8' } });
+      target.passwordHash = hashPassword(String(b.password));
+    }
+    store.saveUser(target);
+    ctx.log = { action: 'member.updated', detail: `${target.name} → ${target.role}${target.active ? '' : ' (désactivé)'}` };
+    return memberView(target);
+  });
+
+  // =========================================================================
+  // Remote supervision: live KPIs of every module, presence and activity feed
+  // =========================================================================
+  router.add('GET', '/api/supervision', (ctx) => {
+    ctx.need('core.supervise');
+    ctx.feature('supervision');
+    const company = ctx.company;
+    const modules = enabledModules(company).map((m) => ({
+      id: m.id, name: m.name, color: m.color, icon: m.icon,
+      kpis: m.summary(store, company).kpis,
+    }));
+    const members = store.listUsers(company.id).sort((a, b) => a.name.localeCompare(b.name)).map(memberView);
+    return {
+      generatedAt: new Date().toISOString(),
+      modules,
+      members,
+      onlineCount: members.filter((m) => m.online && m.active).length,
+      activity: store.recentAudit(company.id, 40),
+    };
+  });
+
+  // Module-specific routes (orders, kitchen, reports, ...) and public QR ordering.
+  // Registered before the generic CRUD routes so that e.g. "orders" or "plan" are not
+  // mistaken for collections.
+  for (const m of Object.values(MODULES)) {
+    m.routes?.(router);
+    m.publicRoutes?.(router, limits.qr);
+  }
+
+  // =========================================================================
+  // Module collections: generic, schema-driven CRUD
+  // =========================================================================
+  const collectionDef = (ctx) => {
+    const def = MODULES[ctx.params.mod]?.collections?.[ctx.params.coll];
+    if (!def) throw new HttpError(404, 'collection_not_found', 'Ressource introuvable / Resource not found');
+    if (def.feature) ctx.feature(def.feature);
+    return def;
+  };
+  const label = (rec) => rec.name || rec.title || rec.label || rec.number || rec.id;
+
+  router.add('GET', '/api/m/:mod/:coll', (ctx) => {
+    const def = collectionDef(ctx);
+    ctx.need(def.read);
+    const q = String(ctx.query.q || '').trim().toLowerCase();
+    return store.list(storageKey(ctx.params.mod, ctx.params.coll), ctx.company.id)
+      .filter((r) => !q || Object.values(r).some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
+      .sort(newestFirst)
+      .map((r) => summarise(def, r));
+  });
+
+  router.add('POST', '/api/m/:mod/:coll', (ctx) => {
+    const def = collectionDef(ctx);
+    if (!def.write) throw new HttpError(405, 'read_only', 'Lecture seule / Read only');
+    ctx.need(def.write);
+    const mod = ctx.params.mod;
+    let data = validate(def, ctx.body, { store, companyId: ctx.company.id, moduleId: mod });
+    data = { ...data, companyId: ctx.company.id, createdBy: ctx.user.id };
+    if (def.beforeSave) data = def.beforeSave(store, ctx.company, data, true);
+    const rec = store.insert(storageKey(mod, ctx.params.coll), data);
+    ctx.log = { action: 'record.created', detail: `${def.label.fr} · ${label(rec)}` };
+    return new Reply(201, summarise(def, rec));
+  });
+
+  router.add('GET', '/api/m/:mod/:coll/:id', (ctx) => {
+    const def = collectionDef(ctx);
+    ctx.need(def.read);
+    const rec = store.find(storageKey(ctx.params.mod, ctx.params.coll), ctx.company.id, ctx.params.id);
+    if (!rec) throw new HttpError(404, 'not_found', 'Introuvable / Not found');
+    return rec;
+  });
+
+  router.add('PUT', '/api/m/:mod/:coll/:id', (ctx) => {
+    const def = collectionDef(ctx);
+    if (!def.write) throw new HttpError(405, 'read_only', 'Lecture seule / Read only');
+    ctx.need(def.write);
+    const key = storageKey(ctx.params.mod, ctx.params.coll);
+    const existing = store.find(key, ctx.company.id, ctx.params.id);
+    if (!existing) throw new HttpError(404, 'not_found', 'Introuvable / Not found');
+    const patch = validate(def, ctx.body, { partial: true, store, companyId: ctx.company.id, moduleId: ctx.params.mod });
+    let merged = { ...existing, ...patch };
+    if (def.beforeSave) merged = def.beforeSave(store, ctx.company, merged, false);
+    store.save(key, merged);
+    ctx.log = { action: 'record.updated', detail: `${def.label.fr} · ${label(merged)}` };
+    return summarise(def, merged);
+  });
+
+  router.add('DELETE', '/api/m/:mod/:coll/:id', (ctx) => {
+    const def = collectionDef(ctx);
+    if (!def.write) throw new HttpError(405, 'read_only', 'Lecture seule / Read only');
+    ctx.need(def.write);
+    const key = storageKey(ctx.params.mod, ctx.params.coll);
+    const rec = store.find(key, ctx.company.id, ctx.params.id);
+    if (!rec) throw new HttpError(404, 'not_found', 'Introuvable / Not found');
+    if (def.beforeDelete) def.beforeDelete(store, ctx.company, rec);
+    store.remove(key, ctx.company.id, rec.id);
+    ctx.log = { action: 'record.deleted', detail: `${def.label.fr} · ${label(rec)}` };
+    return { ok: true };
+  });
+
+  // =========================================================================
+  // HTTP entry point
+  // =========================================================================
+  function authenticate(req, ctx) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!token) throw new HttpError(401, 'unauthenticated', 'Connexion requise / Login required');
+    const hash = sha256(token);
+    const session = store.getSession(hash);
+    if (!session || new Date(session.expiresAt) < new Date()) {
+      throw new HttpError(401, 'unauthenticated', 'Session expirée / Session expired');
+    }
+    const user = store.getUser(session.userId);
+    if (!user || user.active === false) throw new HttpError(401, 'unauthenticated', 'Compte désactivé / Account disabled');
+    ctx.tokenHash = hash;
+    ctx.user = user;
+    ctx.company = store.getCompany(user.companyId);
+    if (!ctx.company) throw new HttpError(401, 'unauthenticated', 'Établissement introuvable / Venue not found');
+    const pathname = new URL(req.url, 'http://local').pathname;
+    // The public demo venue is read-only: visitors look around but change nothing.
+    if (ctx.company.demo && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/auth/logout') {
+      throw new HttpError(403, 'demo_readonly', 'Mode démo : rien n’est enregistré. Créez votre compte gratuit pour essayer avec votre établissement. / Demo mode: nothing is saved. Create your free account to try with your venue.');
+    }
+    const allowed = pathname === '/api/auth/logout' || pathname === '/api/auth/password' || pathname.startsWith('/api/subscription') || (pathname.startsWith('/api/platform/') && isSuperAdmin(user));
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !allowed && trialExpired(ctx.company)) {
+      const st = subscriptionOf(ctx.company).status;
+      if (st === 'suspended') throw new HttpError(402, 'subscription_suspended', 'Votre abonnement est suspendu : contactez l’équipe Sika ou réglez-le dans « Mon abonnement ». / Your subscription is suspended.');
+      throw new HttpError(402, 'trial_expired', 'Votre essai ou votre abonnement est terminé. Choisissez ou réglez une offre dans « Mon abonnement » pour continuer. / Your trial or subscription has ended: choose or pay a plan in “My subscription” to continue.');
+    }
+    if (!user.lastSeenAt || Date.now() - new Date(user.lastSeenAt) > 60e3) {
+      user.lastSeenAt = new Date().toISOString();
+      store.saveUser(user);
+    }
+  }
+
+  function serveStatic(req, res, pathname) {
+    const rel = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+    const file = path.normalize(path.join(publicDir, rel));
+    if (!file.startsWith(publicDir)) return sendError(res, new HttpError(403, 'forbidden', 'Interdit / Forbidden'));
+    fs.stat(file, (err, stat) => {
+      if (err || !stat.isFile()) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+        return res.end('Not found');
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+        'Content-Length': stat.size,
+        'Cache-Control': 'no-cache',
+        ...SECURITY_HEADERS,
+      });
+      fs.createReadStream(file).pipe(res);
+    });
+  }
+
+  return async function handle(req, res) {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const pathname = url.pathname;
+      if (!pathname.startsWith('/api/')) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, new HttpError(405, 'method_not_allowed', 'Méthode interdite'));
+        return serveStatic(req, res, pathname);
+      }
+
+      // Guests cannot order, pay or review in the demo venue either.
+      const pub = /^\/api\/public\/[^/]+\/([^/]+)\//.exec(pathname);
+      if (pub && req.method !== 'GET' && store.getCompany(pub[1])?.demo) {
+        return sendError(res, new HttpError(403, 'demo_readonly', 'Restaurant de démonstration : la commande n’est pas envoyée. / Demo restaurant: the order is not sent.'));
+      }
+      const { route, params, pathMatched } = router.match(req.method, pathname);
+      if (!route) {
+        return sendError(res, pathMatched
+          ? new HttpError(405, 'method_not_allowed', 'Méthode interdite / Method not allowed')
+          : new HttpError(404, 'not_found', 'Route introuvable / Route not found'));
+      }
+
+      const ctx = {
+        req, params, query: Object.fromEntries(url.searchParams), store,
+        ip: req.socket.remoteAddress || 'unknown',
+        user: null, company: null, tokenHash: null, log: null, body: null,
+        can(p) { return !!this.user && can(permsFor(this.user.role), p); },
+        need(p) { if (!this.can(p)) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied'); },
+        // Offer check: the feature must be part of the venue's subscription.
+        feature(key) {
+          if (!this.company || hasFeature(this.company, key)) return;
+          const plan = planFor(key);
+          throw new HttpError(402, 'plan_required', `Disponible avec l’offre ${PLANS[plan].label} / Available with the ${PLANS[plan].label} plan`, { feature: key, plan });
+        },
+      };
+      if (!route.opts.public) authenticate(req, ctx);
+      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') ctx.body = await readJson(req);
+
+      // Module routes are only reachable when the module is enabled for the company.
+      const routeMod = params.mod || (pathname.match(/^\/api\/m\/([^/]+)\//) || [])[1];
+      if (routeMod && ctx.company && !enabledModules(ctx.company).some((m) => m.id === routeMod)) {
+        throw new HttpError(404, 'module_disabled', 'Module non activé / Module not enabled');
+      }
+      if (params.mod && !ctx.company && !route.opts.public) throw new HttpError(401, 'unauthenticated', 'Connexion requise');
+
+      const result = await route.handler(ctx);
+      if (result instanceof RawReply) return sendRaw(res, result);
+      if (result instanceof StreamReply) return result.start(req, res);
+      const status = result instanceof Reply ? result.status : 200;
+      const body = result instanceof Reply ? result.body : result;
+
+      if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public) {
+        store.audit({
+          companyId: ctx.user.companyId, userId: ctx.user.id, userName: ctx.user.name, role: ctx.user.role,
+          action: ctx.log?.action || `${req.method} ${pathname}`, detail: ctx.log?.detail || '', module: params.mod || null,
+        });
+      }
+      return sendJson(res, status, body);
+    } catch (err) {
+      if (err instanceof HttpError) return sendError(res, err);
+      if (err?.type === 'entity.parse.failed') return sendError(res, new HttpError(400, 'invalid_json', 'JSON invalide / Invalid JSON'));
+      console.error('[sika-suite] unexpected error:', err);
+      return sendError(res, new HttpError(500, 'internal_error', 'Erreur interne'));
+    }
+  };
+}
+

@@ -1,0 +1,334 @@
+# SIKA SUITE
+
+Plateforme de gestion pour les lieux de sortie : **restaurant**, **bar**, **lounge bar** et **boîte de nuit**,
+en **français** et en **English**. À l’inscription, le propriétaire choisit son type d’établissement
+(un restaurant utilise le moteur « restaurant », les trois autres le moteur « bar » : bouteilles, VIP, soirées).
+
+Chaque établissement dispose de son propre espace isolé, avec des accès selon le rôle de chaque membre.
+
+---
+
+## Démarrage rapide
+
+Prérequis : **Node.js ≥ 22.13** (SQLite intégré, aucune dépendance npm à installer).
+
+```bash
+npm run seed    # crée deux établissements de démonstration (un restaurant et un lounge bar)
+npm start       # http://localhost:3000
+```
+
+Compte propriétaire de démonstration : `franckadams206@gmail.com` / `Demo12345` (modifiable avec la variable `SEED_EMAIL`)
+(comptes serveur et cuisine de démonstration : même mot de passe, voir `src/seed.js`).
+Lounge bar de démonstration : `lounge.franckadams206@gmail.com` / `Demo12345`.
+
+Variables d’environnement :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PORT` | `3000` | Port HTTP |
+| `HOST` | `0.0.0.0` | Interface d’écoute |
+| `SIKA_DB` | `data/sika-suite.db` | Fichier SQLite |
+
+Tests (API de bout en bout, base en mémoire) :
+
+```bash
+npm test
+```
+
+---
+
+## Parcours client par QR code (tester sur un téléphone)
+
+Le client scanne le QR de sa table et arrive sur une page aux couleurs du restaurant (logo, couverture,
+couleur, horaires), sans aucun lien vers SIKA SUITE : carte avec photos et recherche, fiche produit
+(quantité, demande particulière), panier conservé sur le téléphone, paiement **au comptoir**
+(MTN / Airtel affichés « bientôt »), confirmation puis **suivi en direct** de sa commande
+(Reçue → En préparation → Prête → Servie). Chaque envoi s’ajoute au ticket ouvert de la table
+(la caisse ne change pas) et ses articles sont marqués pour le suivi. Un double envoi (réseau coupé,
+double appui) ne crée pas de doublon.
+
+Réglages : **Mon établissement → Page client (QR code)** (commande depuis la table activée par défaut,
+logo, couverture, couleur, horaires, présentation, adresse des QR). Photos : **Produits & prix → Photo**.
+
+Le suivi est poussé en temps réel (Server-Sent Events, `GET …/track/:key/events`) : dès que la cuisine
+change un statut, le téléphone du client se met à jour. Si le flux est coupé, le navigateur se reconnecte
+seul et une relecture lente (15 s) prend le relais.
+
+**Mobile Money (pilote)** : dans **Mon établissement → Paiement Mobile Money**, l'établissement renseigne
+son numéro ou code marchand MTN MoMo / Airtel Money (et le code USSD, par défaut `*105#` et `*128#`,
+**à confirmer auprès des opérateurs**). Le client choisit MTN ou Airtel, voit le numéro, le montant et une
+référence courte, et ouvre le menu USSD d'un bouton. L'argent va directement sur le compte de
+l'établissement : rien ne passe par la plateforme. À la **Caisse**, le bloc « Mobile Money à vérifier »
+permet de cliquer **Paiement reçu** (paiement enregistré en « mobile », le client le voit en direct) ou
+**Pas reçu**. Un ticket payé d'avance reste ouvert jusqu'au dernier plat servi, puis se clôture seul.
+
+Chaque table a une **clé QR secrète** (pas son identifiant). Menu **QR codes des tables** :
+- **Révoquer** : l'ancien QR est refusé (« Ce QR code est désactivé ») et un nouveau est créé ;
+- **Apparence des QR codes** : couleur du QR, couleur du cadre, texte d'invitation, logo au centre ;
+- **Télécharger** (PNG) ou **Imprimer tous les QR**, aux couleurs de l'établissement.
+
+Pour tester depuis un téléphone sur le même Wi-Fi que l’ordinateur :
+
+```bash
+npm run seed
+npm start   # sans PUBLIC_URL, les QR suivent l’adresse Wi-Fi actuelle de l’ordinateur
+```
+
+Les QR codes (menu **QR codes des tables**) pointent alors vers cette adresse. Sans `PUBLIC_URL`,
+ils utilisent l’adresse du navigateur qui les affiche, ou celle saisie dans les réglages.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PUBLIC_URL` | (vide = adresse réseau local détectée à chaque affichage) | Adresse fixe utilisée dans les QR codes (production) |
+
+---
+
+## Fonctionnalités
+
+### 1. Page d’accueil
+Landing responsive (ordinateur, tablette, mobile), présentation des avantages, des trois modules,
+boutons « Créer un compte » et « Se connecter », identité violette / blanche.
+
+### 2. Restaurant
+- **Menus & catégories**, **produits & prix** (liés à un article de stock, déduction automatique).
+- **Tables** (zones, places), **plan des tables** en temps réel (libre / occupée, montant en cours).
+- **Prise de commande** : table ou à emporter, envoi en cuisine, retrait d’articles, service.
+- **Commande par QR code** : chaque table a son QR code ; le client consulte le menu et commande
+  depuis son téléphone, sans compte. La commande apparaît immédiatement en cuisine.
+- **Cuisine (KDS)** : *À préparer → En préparation → Prêt à servir*, mise à jour automatique.
+- **Caisse** : encaissement multi-modes (espèces, carte, mobile money, virement, bon), acomptes,
+  rendu de monnaie, **clôture de caisse** journalière.
+- **Factures** numérotées (`RES-2026-000001`), imprimables, TVA paramétrable.
+- **Serveurs / personnel**, **stocks** avec seuil d’alerte, **rapports de ventes** (CA, panier moyen,
+  paiements, meilleures ventes, export CSV).
+
+### 3. Bar, lounge, cave, boîte de nuit
+Mêmes mécanismes que le restaurant, plus :
+- **Boissons & bouteilles** (type : bière, cocktail, spiritueux, bouteille…), stock en bouteilles
+  (un verre de 4 cl consomme 0,057 bouteille de 70 cl).
+- **Consommations par table** (ouverture de compte, ajouts successifs, encaissement en fin de soirée).
+- **Verres & équipements** (quantités, casses).
+- **Tables VIP** avec consommation minimale, **événements** (soirées, prix d’entrée, capacité).
+- **Barmen et serveurs**, rapports et factures.
+
+### 4. Exigences transverses
+- **Espace sécurisé par établissement** : toutes les données sont filtrées par établissement côté serveur.
+- **Rôles et autorisations** (voir ci-dessous), appliqués côté serveur **et** dans l’interface.
+- **Supervision à distance** : indicateurs de chaque module, présence des membres de l’équipe,
+  journal d’activité, actualisation automatique.
+- **Français et anglais** (bascule à tout moment, sur toutes les pages).
+- **Architecture évolutive** : un module = un fichier serveur (et une entrée de navigation côté client).
+
+---
+
+## Rôles et autorisations
+
+| Rôle | Accès |
+| --- | --- |
+| Propriétaire | Tout |
+| Administrateur | Tout (ne peut pas être créé/supprimé par un manager) |
+| Manager | Restaurant ou bar, paramètres, supervision |
+| Caissier | Restaurant & bar : lecture, commandes, caisse, factures |
+| Serveur | Restaurant & bar : lecture, commandes, service |
+| Cuisinier | Restaurant : cuisine (KDS) |
+| Barman | Bar : préparation, commandes, caisse |
+| Comptable | Rapports de ventes |
+| Employé | Lecture seule |
+
+Les montants financiers ne sont **jamais** envoyés aux rôles qui n’ont pas accès à la finance.
+
+---
+
+## Architecture
+
+```
+server.js                 point d’entrée HTTP
+src/
+  app.js                  routes API, authentification, CRUD générique, supervision, statiques
+  db.js                   couche de persistance (SQLite via node:sqlite, documents JSON)
+  security.js             scrypt, jetons de session hachés (SHA-256), limiteur de débit, en-têtes
+  roles.js                rôles et permissions (« module.zone », jokers « module.* » et « * »)
+  collections.js          schémas de champs, validation, normalisation
+  http.js                 routeur, lecture JSON bornée, erreurs uniformes
+  seed.js                 données de démonstration
+  modules/
+    hospitality.js        moteur commun restaurant / bar (commandes, cuisine, caisse, factures,
+                          stocks, rapports, QR public)
+    restaurant.js         configuration du module restaurant
+    bar.js                configuration du module bar (+ verres, événements)
+public/
+  index.html, css/app.css, favicon.svg
+  js/core.js              état, i18n, client API, formatage
+  js/ui.js                construction du DOM, modales, tableaux, formulaires
+  js/app.js               routeur (hash), coque d’application, navigation par rôle
+  js/views/               landing, auth, nav, crud (générique), hospitality, enterprise, admin,
+                          qr-public
+  vendor/qrcode.js        génération des QR codes (qrcode-generator, MIT)
+test/api.test.js          tests d’API de bout en bout
+```
+
+### Principes
+- **Données** : chaque enregistrement est un document JSON rattaché à une entreprise. Le module
+  `db.js` expose une petite API (`list`, `find`, `insert`, `save`, `remove`) : remplacer SQLite par
+  PostgreSQL ne touche pas aux modules métier.
+- **Schémas dirigés par les données** : les modules déclarent leurs collections (champs, types,
+  listes, permissions de lecture et d’écriture). Le serveur valide, l’interface génère listes et
+  formulaires à partir de `/api/meta`.
+- **Logique métier côté serveur** : stock déduit à la commande (refus si stock insuffisant),
+  statuts des articles contrôlés (`nouveau → en préparation → prêt → servi`), montant des
+  paiements plafonné, numérotation des factures sans trou, TVA calculée au serveur.
+- **Journal d’activité** : chaque action d’écriture est enregistrée (utilisée par la supervision).
+
+### Ajouter un module
+1. Créer `src/modules/<nom>.js` qui exporte `{ id, name, icon, color, collections, routes(router), summary(store, company) }`.
+2. L’enregistrer dans `MODULES` (`src/app.js`).
+3. Ajouter sa navigation dans `public/js/views/nav.js`, et des écrans spécifiques si nécessaire
+   (les collections génériques s’affichent sans code supplémentaire).
+
+---
+
+## API (aperçu)
+
+| Méthode & chemin | Rôle |
+| --- | --- |
+| `POST /api/auth/register` | Créer un établissement (`establishmentType` : restaurant, bar, lounge, nightclub) et son propriétaire |
+| `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Session |
+| `GET /api/meta` | Entreprise, utilisateur, permissions, modules et schémas |
+| `GET/PUT /api/company` | Paramètres et modules |
+| `GET/POST /api/members` · `PUT /api/members/:id` | Équipe et rôles |
+| `GET /api/supervision` | Supervision à distance |
+| `GET/POST /api/m/:module/:collection` · `GET/PUT/DELETE …/:id` | CRUD générique |
+| `GET /api/m/:module/summary` · `plan` · `kitchen` · `orders` · `reports` · `closing` | Restaurant & bar |
+| `POST /api/m/:module/orders` · `…/:id/items` · `…/:id/pay` · `…/:id/cancel` | Commandes et paiements |
+| `PATCH /api/m/:module/orders/:id/items/:itemId` | Avancement d’un article |
+| `GET /api/public/:module/:companyId/menu?table=<clé QR>` · `POST …/order` | Commande par QR (public, limitée) |
+| `GET /api/public/:module/:companyId/track/:key` · `…/events` (SSE) | Suivi client, lecture ou flux en direct |
+| `GET /api/m/:module/qr-codes` · `POST /api/m/:module/tables/:id/qr/regenerate` | Clés QR des tables, révocation |
+
+---
+
+## Sécurité
+
+- Mots de passe hachés avec **scrypt** (sel aléatoire), comparaison à temps constant.
+- Sessions : jeton aléatoire de 256 bits, **seul son empreinte SHA-256 est stockée**, expiration 7 jours.
+- Limitation des tentatives de connexion (10 / 15 min par IP et e-mail) et des inscriptions.
+- Isolation : toute lecture et écriture est filtrée par l’entreprise de l’utilisateur ; un module
+  désactivé renvoie 404.
+- Permissions vérifiées côté serveur à chaque requête.
+- Validation stricte des entrées (types, bornes, options, références de la même entreprise).
+- Interface construite sans `innerHTML` pour les données utilisateur (protection XSS).
+- En-têtes : Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy.
+- Corps de requête limité (6 Mo) ; fichiers limités à 1,5 Mo.
+
+---
+
+## Mise en production — points d’attention
+
+- Servir derrière un **reverse proxy en HTTPS** (Caddy, Nginx) ; ne pas exposer Node directement.
+- Sauvegarder le fichier SQLite (`data/`) régulièrement (ou utiliser une sauvegarde à chaud SQLite).
+- Définir des secrets et des mots de passe initiaux robustes ; le compte de démonstration ne doit
+  pas être utilisé en production (ne pas lancer `npm run seed` sur une base réelle).
+- Pour une forte charge multi-instances : passer le magasin de données sur PostgreSQL (même API) et
+  stocker les fichiers joints dans un stockage objet.
+
+## Limites connues (version actuelle)
+
+- Un utilisateur appartient à une seule entreprise (pas de comptes partagés entre entreprises).
+- Les paiements (carte, mobile money) sont **enregistrés**, pas encaissés : l’intégration d’un
+  agrégateur de paiement reste à brancher.
+- La TVA est un taux unique par entreprise ; pas de régimes fiscaux multiples ni de facturation électronique
+  réglementaire.
+- Pas de notifications par e-mail / SMS, pas de mode hors ligne.
+- Les QR codes pointent vers l’adresse courante de l’application : à imprimer depuis l’URL de production.
+
+## Abonnements (Essentiel, Pro, Premium)
+
+Définis dans `src/plans.js` (fonctions par offre, limite de comptes). Le serveur vérifie l'offre à chaque
+requête (`ctx.feature(...)` → 402 `plan_required` avec l'offre qui débloque) ; l'interface affiche un
+cadenas « Pro » / « Premium » et un écran qui explique quoi débloquer.
+- **Essai gratuit** de 7 jours : tout est ouvert. À la fin : lecture seule, avec un bandeau et la page
+  **Mon abonnement** pour choisir une offre (seul appel d'écriture autorisé : `PUT /api/subscription`).
+- **Essentiel** : salle, QR, cuisine, caisse, factures, Mobile Money, 3 comptes personnel.
+- **Pro** : + personnel illimité, stocks, rapports par période (dont heures de pointe), supervision,
+  réservations/événements ; marges, livraisons, base clients : bientôt.
+- **Premium** : + multi-établissements, comparaisons, prévisions IA, bilan mensuel, fidélité : bientôt.
+- Le **paiement en ligne de l'abonnement n'existe pas encore** : l'offre choisie est active tout de suite
+  (statut `payment_pending`).
+
+## Paiement de l’abonnement et espace plateforme (équipe Sika)
+
+Version pilote, sans agrégateur : l’argent arrive directement sur les comptes de la plateforme.
+
+- **Côté établissement** (« Mon abonnement ») : le patron choisit son offre, voit les tarifs, les numéros MTN / Airtel de la plateforme, les coordonnées bancaires ou les consignes pour payer en espèces, avec sa **référence** (ex. `SIKA-4112F9`). Après avoir payé, il clique sur **« J’ai payé »** (moyen, durée, montant, n° de transaction).
+- Une offre choisie mais pas encore payée reste ouverte jusqu’à la fin de l’essai **+ 7 jours de grâce**. Ensuite, comme une offre échue (date de fin passée) ou suspendue, le compte passe en **lecture seule** ; « Mon abonnement » reste utilisable pour payer.
+- **Côté plateforme** (« Espace plateforme », réservé à l’équipe Sika) : liste des établissements (offre, état, fin, paiements à vérifier, dernière activité), paiements signalés (« Valider et activer » ou « Refuser »), et réglages : tarifs mensuels, numéros MoMo / Airtel, banque, espèces, contact. Une activation fixe une **date de fin** ; elle s’applique à tous les établissements du même propriétaire.
+- **Donner l’accès plateforme** à un compte :
+  - `npm run superadmin -- email@exemple.com` (compte existant), ou
+  - `npm run superadmin -- email@exemple.com "MotDePasse" "Nom"` (crée un compte équipe dans un établissement interne, invisible des listes),
+  - `npm run superadmin -- --remove email@exemple.com` pour retirer l’accès,
+  - ou la variable d’environnement `SIKA_SUPERADMINS=email1,email2`.
+- **Paiement en ligne plus tard** : `src/billing.js` liste les fournisseurs (`PROVIDERS`, SasPay prévu mais inactif). Le webhook d’un agrégateur appellera `setSubscription()` / `decidePayment()`, exactement ce que fait l’équipe à la main.
+
+## Fonctions Pro et Premium
+
+- **Pro** : marges par plat (coût depuis le stock lié ou saisi sur le produit, figé à chaque vente), livraisons (onglet « Livraison » dans la prise de commande, écran Livraisons), base clients au scan avec consentement SMS, promos SMS (préparées et gardées, envoi réel à brancher avec un fournisseur SMS), réservations (restaurants).
+- **Premium** : plusieurs établissements sur un compte (« Mes établissements », sélecteur en haut à gauche, comparaison des sites), rapports détaillés (période précédente, jours de la semaine, catégories), prévisions statistiques sur 7 jours (affluence, ventes, plats, achats conseillés), bilan mensuel avec conseils.
+
+## Tickets de caisse (imprimante thermique)
+
+- Réglage dans **Mon établissement → Impression des tickets** : largeur du papier (58 ou 80 mm), impression automatique à chaque encaissement, message en bas du ticket, bouton « Imprimer un ticket test ».
+- Le ticket s'imprime à l'encaissement quel que soit le mode : espèces, carte, acompte, et MoMo / Airtel dès que la caisse clique « Paiement reçu ». Réimpression : bouton « Ticket » dans Factures, ou dans la fenêtre de fin d'encaissement.
+- L'impression passe par la fenêtre d'impression du navigateur : toute imprimante USB ou Bluetooth reconnue par l'ordinateur ou la tablette fonctionne, sans pilote spécifique. Pour imprimer sans la fenêtre de confirmation, lancer Chrome avec l'option `--kiosk-printing` sur le poste de caisse.
+- Plus tard : terminaux de paiement Android MTN / Airtel (imprimante intégrée), à brancher quand les opérateurs ouvrent leur API.
+
+## Avis clients
+
+- Après une commande servie ou payée, le client note sa commande (1 à 5 étoiles + commentaire) depuis la page de suivi. Un seul avis par commande envoyée : pas d'avis sans vraie commande.
+- La page du resto (après le scan) affiche la note moyenne sous le nom et les derniers avis ; « Tout voir » ouvre la liste complète avec la répartition des notes.
+- Côté gérant : menu **Clients → Avis clients** pour lire, répondre (la réponse s'affiche sous l'avis) et masquer un avis abusif (il reste visible pour le gérant).
+
+## Apparence (page client et QR codes)
+
+Menu Administration → **Apparence** (propriétaire / gérant) :
+
+- **Page client** : 10 thèmes prêts (Sika violet, Élégant sombre, Tropical, Chic doré, Lounge néon, Terracotta, Océan, Maquis, Café, Minimal), puis couleur principale, secondaire et fond (sélecteur libre + code hex), mode clair / sombre (les textes s'adaptent automatiquement), police des titres (9 polices incluses dans `public/fonts`, aucune connexion externe), arrondi des boutons et cartes, motif de fond.
+- **QR codes** : modèle à imprimer (carte de table, chevalet à plier, autocollant rond, affichette A6 avec les 3 étapes), style des points (arrondis, carrés, ronds), forme des coins, dégradé de couleurs, texte d'invitation, logo.
+- L'aperçu à droite est la vraie page client dans un cadre de téléphone (mise à jour en direct par `postMessage`, même origine uniquement) et le vrai QR.
+- Stockage : `company.theme` {preset, primary, secondary, background, font, radius, pattern} et `company.qrStyle` {…, dots, corners, gradient, color2, template}. La couleur principale reste synchronisée avec `accentColor`.
+- Les en-têtes passent à `X-Frame-Options: SAMEORIGIN` / `frame-ancestors 'self'` pour permettre l'aperçu.
+
+## Espace plateforme (équipe Sika)
+
+Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` ou variable `SIKA_SUPERADMINS`). Menu Administration → Espace plateforme :
+
+- **Tableau de bord** : revenu mensuel récurrent (tarifs × clients payants, un seul abonnement par groupe multi-sites), encaissé ce mois et par mois sur 12 mois, clients par offre, essais en cours, taux de conversion essai → payant, échéances proches, paiements à vérifier.
+- **Clients** : liste filtrable (essai, payés, à relancer) et **fiche client** : contact (personne, téléphone, WhatsApp, e-mail, ville, notes internes), activité (ventes et tickets sur 30 jours), comptes et accès, factures, paiements signalés, historique.
+- **Comptes et mots de passe** : « Nouveau client » crée l'établissement et le compte du propriétaire avec un mot de passe provisoire ; « Mot de passe » en génère un nouveau (anciennes sessions fermées) ; « Bloquer / Débloquer ». Un mot de passe provisoire doit être changé à la connexion (`POST /api/auth/password`).
+- **Factures** : numérotées `SIKA-AAAA-0001`, créées automatiquement quand un abonnement est activé avec un montant ou un paiement signalé validé ; facture manuelle possible ; impression A4. Le client les voit dans « Mon abonnement ».
+- **Échéances & relances** : échus, paiements attendus, essais finissant sous 7 jours, abonnements finissant sous 15 jours. « Relancer » prépare le message (référence, moyens de paiement, tarif) et l'ouvre dans WhatsApp, SMS ou e-mail ; la relance est notée. L'envoi automatique pourra être branché plus tard.
+- Code : `src/platform.js` (API), `public/js/views/platform.js` (écrans).
+
+## Démarrer avec le restaurant de démonstration « Le Mbongui »
+
+Une archive du code ne contient pas de base de données : au premier lancement, aucun compte n'existe. Pour retrouver le restaurant de test :
+
+```bash
+npm run demo        # crée Le Mbongui (menu avec photos, stock, 13 tables, équipe, aucune vente)
+npm start
+```
+
+Connexion : `proprietaire@lembongui.test` / `Mbongui2026` (aussi gerante@, caisse@, serveuse@, serveur@, cuisine@lembongui.test, même mot de passe).
+Compte équipe Sika (Espace plateforme) : `npm run superadmin -- email motdepasse "Nom"`.
+Pour reprendre une base existante, copier le dossier `data/` d'une autre installation (serveur arrêté).
+
+## Démo publique « La Terrasse du Fleuve » (sans inscription)
+
+Sur la page d’accueil, le bouton **Essayer la démo** ouvre, sans compte, un restaurant fictif
+qui tourne depuis 18 mois : environ 17 000 commandes (saisons, jours forts, fêtes), factures,
+300 avis clients, base clients, marges, réservations et 4 tables en service. Les rapports,
+comparaisons, prévisions et le bilan mensuel sont donc remplis.
+
+- Créée au démarrage du serveur (`src/demo.js`), puis régénérée une fois par jour pour que les dates restent à jour.
+- Lecture seule : toute modification renvoie 403 `demo_readonly` (y compris la page client QR de la démo).
+- Isolée : marquée `demo` et `internal`, invisible dans l’espace plateforme et ses chiffres.
+- Ajoute environ 65 Mo à la base. Pour la désactiver : `SIKA_DEMO=off npm start`.

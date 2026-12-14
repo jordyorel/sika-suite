@@ -1,0 +1,1016 @@
+// End-to-end tests of the API against an in-memory database.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { Store } from '../src/db.js';
+import { createApp } from '../src/app.js';
+import { buildDemo } from '../src/demo.js';
+import { hashPassword } from '../src/security.js';
+
+let server;
+let base;
+let store;
+
+const call = async (method, path, { token, body } = {}) => {
+  const res = await fetch(base + path, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+};
+
+let owner;
+let waiter;
+let kitchen;
+let cashier;
+let other; // owner of another company (tenant isolation)
+const ids = {};
+
+before(async () => {
+  store = new Store(':memory:');
+  const app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname,
+    demo: { ensure: () => buildDemo(store, { imgDir: new URL('../scripts/demo-img', import.meta.url).pathname }) } });
+  server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  const reg = await call('POST', '/api/auth/register', {
+    body: { companyName: 'Test Resto', name: 'Owner One', email: 'owner@test.io', password: 'Password123', establishmentType: 'restaurant' },
+  });
+  assert.equal(reg.status, 201);
+  owner = reg.body.token;
+  ids.companyId = reg.body.company.id;
+
+  const reg2 = await call('POST', '/api/auth/register', {
+    body: { companyName: 'Other Bar', name: 'Other', email: 'other@test.io', password: 'Password123', establishmentType: 'nightclub' },
+  });
+  other = reg2.body.token;
+
+  // Staff accounts created by the owner
+  const w = await call('POST', '/api/members', { token: owner, body: { name: 'Waiter Joe', email: 'waiter@test.io', role: 'waiter', password: 'Password123' } });
+  assert.equal(w.status, 201);
+  const k = await call('POST', '/api/members', { token: owner, body: { name: 'Chef Ken', email: 'chef@test.io', role: 'kitchen', password: 'Password123' } });
+  assert.equal(k.status, 201);
+  waiter = (await call('POST', '/api/auth/login', { body: { email: 'waiter@test.io', password: 'Password123' } })).body.token;
+  kitchen = (await call('POST', '/api/auth/login', { body: { email: 'chef@test.io', password: 'Password123' } })).body.token;
+  const cs = await call('POST', '/api/members', { token: owner, body: { name: 'Cash Cam', email: 'cash@test.io', role: 'cashier', password: 'Password123' } });
+  assert.equal(cs.status, 201);
+  cashier = (await call('POST', '/api/auth/login', { body: { email: 'cash@test.io', password: 'Password123' } })).body.token;
+
+  // Catalogue
+  const cat = await call('POST', '/api/m/restaurant/categories', { token: owner, body: { name: 'Plats' } });
+  ids.cat = cat.body.id;
+  const stock = await call('POST', '/api/m/restaurant/stock', { token: owner, body: { name: 'Poulet', unit: 'kg', qty: 3, minQty: 1 } });
+  ids.stock = stock.body.id;
+  const prod = await call('POST', '/api/m/restaurant/products', {
+    token: owner, body: { name: 'Poulet braisé', categoryId: ids.cat, price: 5000, kind: 'food', stockItemId: ids.stock, qtyPerUnit: 1, available: true },
+  });
+  ids.prod = prod.body.id;
+  const prod2 = await call('POST', '/api/m/restaurant/products', {
+    token: owner, body: { name: 'Eau', categoryId: ids.cat, price: 500, kind: 'drink', available: true },
+  });
+  ids.prod2 = prod2.body.id;
+  const table = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T1', zone: 'Salle', seats: 4 } });
+  ids.table = table.body.id;
+});
+
+after(async () => {
+  await new Promise((r) => server.close(r));
+  store.close();
+});
+
+test('register validates input and rejects duplicate emails', async () => {
+  const bad = await call('POST', '/api/auth/register', { body: { companyName: 'x', name: 'y', email: 'nope', password: 'short' } });
+  assert.equal(bad.status, 400);
+  assert.ok(bad.body.error.details.fields.email);
+  assert.ok(bad.body.error.details.fields.establishmentType, 'the establishment type is required');
+  const dup = await call('POST', '/api/auth/register', { body: { companyName: 'Dup Co', name: 'Dup', email: 'owner@test.io', password: 'Password123', establishmentType: 'bar' } });
+  assert.equal(dup.status, 409);
+});
+
+test('login is required and wrong passwords are refused', async () => {
+  assert.equal((await call('GET', '/api/meta')).status, 401);
+  const res = await call('POST', '/api/auth/login', { body: { email: 'owner@test.io', password: 'wrong-password' } });
+  assert.equal(res.status, 401);
+  assert.equal(res.body.error.code, 'invalid_credentials');
+});
+
+test('role based access: waiter can order but cannot manage the menu', async () => {
+  const denied = await call('POST', '/api/m/restaurant/products', { token: waiter, body: { name: 'X', categoryId: ids.cat, price: 1 } });
+  assert.equal(denied.status, 403);
+  const read = await call('GET', '/api/m/restaurant/products', { token: waiter });
+  assert.equal(read.status, 200);
+  const members = await call('GET', '/api/members', { token: waiter });
+  assert.equal(members.status, 403);
+});
+
+test('tenant isolation: another company cannot see or touch our records', async () => {
+  const list = await call('GET', '/api/m/restaurant/products', { token: other });
+  assert.equal(list.status, 404, 'restaurant module is not enabled for the other company');
+  const bar = await call('GET', '/api/m/bar/products', { token: other });
+  assert.equal(bar.status, 200);
+  assert.equal(bar.body.length, 0);
+  const crossPut = await call('PUT', `/api/m/bar/products/${ids.prod}`, { token: other, body: { price: 1 } });
+  assert.equal(crossPut.status, 404);
+});
+
+test('orders decrement stock and refuse overselling', async () => {
+  const order = await call('POST', '/api/m/restaurant/orders', {
+    token: waiter, body: { tableId: ids.table, items: [{ productId: ids.prod, qty: 2 }, { productId: ids.prod2, qty: 1 }] },
+  });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.total, 10500); // 2*5000 + 500, no tax on items yet
+  ids.order = order.body.id;
+
+  const s = await call('GET', `/api/m/restaurant/stock/${ids.stock}`, { token: owner });
+  assert.equal(s.body.qty, 1);
+
+  const tooMuch = await call('POST', '/api/m/restaurant/orders', {
+    token: waiter, body: { items: [{ productId: ids.prod, qty: 5 }] },
+  });
+  assert.equal(tooMuch.status, 409);
+  assert.equal(tooMuch.body.error.code, 'insufficient_stock');
+});
+
+test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps refused', async () => {
+  const detail = (await call('GET', `/api/m/restaurant/orders/${ids.order}`, { token: owner })).body;
+  const item = detail.items[0];
+  const jump = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'ready' } });
+  assert.equal(jump.status, 409);
+  const kitchenView = await call('GET', '/api/m/restaurant/kitchen', { token: kitchen });
+  assert.equal(kitchenView.status, 200);
+  assert.ok(kitchenView.body.length >= 2);
+  let r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'preparing' } });
+  assert.equal(r.status, 200);
+  r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'ready' } });
+  assert.equal(r.status, 200);
+  const served = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'served' } });
+  assert.equal(served.status, 403, 'only front-of-house may mark served');
+});
+
+test('table shows as occupied while the order is open', async () => {
+  const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
+  const t = plan.body.find((x) => x.id === ids.table);
+  assert.equal(t.status, 'occupied');
+  const busy = await call('DELETE', `/api/m/restaurant/tables/${ids.table}`, { token: owner });
+  assert.equal(busy.status, 409);
+});
+
+test('partial then full payment issues a numbered invoice and frees the table', async () => {
+  const notTheTill = await call('POST', `/api/m/restaurant/orders/${ids.order}/pay`, {
+    token: waiter, body: { payments: [{ method: 'cash', amount: 1000 }] },
+  });
+  assert.equal(notTheTill.status, 403, 'a waiter cannot take payments');
+  const partial = await call('POST', `/api/m/restaurant/orders/${ids.order}/pay`, {
+    token: cashier, body: { payments: [{ method: 'card', amount: 5000 }] },
+  });
+  assert.equal(partial.status, 200);
+  assert.equal(partial.body.order.status, 'open');
+  assert.equal(partial.body.remaining > 0, true);
+
+  const full = await call('POST', `/api/m/restaurant/orders/${ids.order}/pay`, {
+    token: cashier, body: { payments: [{ method: 'cash', amount: 20000 }], customer: { name: 'Client Test' } },
+  });
+  assert.equal(full.status, 200);
+  assert.equal(full.body.order.status, 'paid');
+  assert.equal(full.body.change, 20000 - (full.body.order.total - 5000));
+  assert.match(full.body.invoice.number, /^RES-\d{4}-\d{6}$/);
+  assert.equal(full.body.invoice.total, full.body.order.total);
+
+  const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
+  assert.equal(plan.body.find((x) => x.id === ids.table).status, 'free');
+
+  const invoices = await call('GET', '/api/m/restaurant/invoices', { token: owner });
+  assert.equal(invoices.status, 200);
+  assert.ok(invoices.body.length >= 1);
+  const writeInvoice = await call('POST', '/api/m/restaurant/invoices', { token: owner, body: { number: 'x' } });
+  assert.equal(writeInvoice.status, 405);
+
+  const closing = await call('GET', `/api/m/restaurant/closing?date=${new Date().toISOString().slice(0, 10)}`, { token: owner });
+  assert.ok(closing.body.total >= full.body.order.total);
+});
+
+test('reports aggregate paid sales', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await call('GET', `/api/m/restaurant/reports?from=${today}&to=${today}`, { token: owner });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.orders >= 1);
+  assert.ok(res.body.revenue > 0);
+  const denied = await call('GET', '/api/m/restaurant/reports', { token: waiter });
+  assert.equal(denied.status, 403);
+});
+
+test('public QR ordering: menu and order without an account', async () => {
+  const codes = await call('GET', '/api/m/restaurant/qr-codes', { token: owner });
+  assert.equal(codes.status, 200);
+  ids.qrKey = codes.body.find((x) => x.id === ids.table).key;
+  assert.ok(ids.qrKey && ids.qrKey !== ids.table, 'each table gets its own QR key');
+  const menu = await call('GET', `/api/public/restaurant/${(await call('GET', '/api/company', { token: owner })).body.id}/menu?table=${ids.qrKey}`);
+  assert.equal(menu.status, 200);
+  assert.equal(menu.body.table.name, 'T1');
+  assert.ok(menu.body.products.length >= 2);
+  const cid = menu.body.company && (await call('GET', '/api/company', { token: owner })).body.id;
+  const order = await call('POST', `/api/public/restaurant/${cid}/order`, {
+    body: { tableId: ids.qrKey, customerName: 'Visiteur', items: [{ productId: ids.prod2, qty: 2, note: 'Bien frais' }] },
+  });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.status, 'open');
+  const kitchenView = await call('GET', '/api/m/restaurant/kitchen', { token: kitchen });
+  assert.ok(kitchenView.body.some((i) => i.name === 'Eau' && i.source === 'qr'));
+});
+
+test('guest journey: branding, tracking key, idempotent submit and live status', async () => {
+  const cid = ids.companyId;
+  // Ordering from the table is on by default.
+  const settings = await call('GET', '/api/company', { token: owner });
+  assert.equal(settings.body.qrOrdering, true);
+
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const upd = await call('PUT', '/api/company', { token: owner, body: { accentColor: '#C2410C', description: 'Cuisine du Gabon', hours: '11h – 23h', logo: png } });
+  assert.equal(upd.status, 200);
+  assert.equal(upd.body.hasLogo, true);
+  const badColor = await call('PUT', '/api/company', { token: owner, body: { accentColor: 'red;}' } });
+  assert.equal(badColor.status, 400);
+  const badLogo = await call('PUT', '/api/company', { token: owner, body: { logo: 'data:image/svg+xml;base64,PHN2Zy8+' } });
+  assert.equal(badLogo.status, 400);
+
+  const menu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.equal(menu.body.ordering, true);
+  assert.equal(menu.body.company.accentColor, '#C2410C');
+  assert.ok(menu.body.company.logo);
+  const logo = await fetch(base + menu.body.company.logo);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+
+  const clientKey = 'k'.repeat(10) + 'ABCDEFGH1234';
+  const body = { tableId: ids.qrKey, customerName: 'Awa', clientKey, items: [{ productId: ids.prod2, qty: 1 }] };
+  const first = await call('POST', `/api/public/restaurant/${cid}/order`, { body });
+  assert.equal(first.status, 201);
+  assert.equal(first.body.trackingKey, clientKey);
+  assert.equal(first.body.batch.status, 'received');
+  assert.equal(first.body.batch.items.length, 1);
+  assert.equal(first.body.batch.payment.method, 'counter');
+  // Same key again (network retry): no duplicate.
+  const again = await call('POST', `/api/public/restaurant/${cid}/order`, { body });
+  assert.equal(again.status, 200);
+  const order = (await call('GET', `/api/m/restaurant/orders/${first.body.id}`, { token: owner })).body;
+  assert.equal(order.items.filter((i) => i.customerName === 'Awa').length, 1);
+  assert.ok(!JSON.stringify(order).includes(clientKey), 'the tracking key is never stored in clear');
+
+  const item = order.items.find((i) => i.customerName === 'Awa');
+  await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${item.id}`, { token: kitchen, body: { status: 'preparing' } });
+  let track = await call('GET', `/api/public/restaurant/${cid}/track/${clientKey}`);
+  assert.equal(track.status, 200);
+  assert.equal(track.body.status, 'preparing');
+  await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${item.id}`, { token: kitchen, body: { status: 'ready' } });
+  track = await call('GET', `/api/public/restaurant/${cid}/track/${clientKey}`);
+  assert.equal(track.body.status, 'ready');
+  const unknown = await call('GET', `/api/public/restaurant/${cid}/track/${'x'.repeat(30)}`);
+  assert.equal(unknown.status, 404);
+
+  // Owner can turn ordering off: menu stays visible, orders are refused.
+  await call('PUT', '/api/company', { token: owner, body: { qrOrdering: false } });
+  const closedMenu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.equal(closedMenu.body.ordering, false);
+  const refused = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { ...body, clientKey: 'z'.repeat(20) } });
+  assert.equal(refused.status, 403);
+  await call('PUT', '/api/company', { token: owner, body: { qrOrdering: true } });
+});
+
+test('live tracking stream pushes the order status (SSE)', async () => {
+  const cid = ids.companyId;
+  const clientKey = 'sse' + 'S'.repeat(20);
+  const first = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, customerName: 'Live', clientKey, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(first.status, 201);
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}/api/public/restaurant/${cid}/track/${clientKey}/events`, { signal: ctrl.signal });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const reader = res.body.getReader();
+  let text = '';
+  while (!text.includes('event: order')) text += new TextDecoder().decode((await reader.read()).value);
+  assert.match(text, /"status":"received"/);
+  // The kitchen starts the dish: the phone gets it pushed right away.
+  const order = (await call('GET', `/api/m/restaurant/orders/${first.body.id}`, { token: owner })).body;
+  const item = order.items.find((i) => i.customerName === 'Live');
+  const t0 = Date.now();
+  await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${item.id}`, { token: kitchen, body: { status: 'preparing' } });
+  text = '';
+  while (!text.includes('"status":"preparing"')) text += new TextDecoder().decode((await reader.read()).value);
+  assert.ok(Date.now() - t0 < 1000, 'pushed, not polled');
+  ctrl.abort();
+  const missing = await fetch(`${base}/api/public/restaurant/${cid}/track/${'q'.repeat(30)}/events`);
+  assert.equal(missing.status, 404);
+  await missing.text();
+});
+
+test('QR codes can be revoked and regenerated, and styled', async () => {
+  const cid = ids.companyId;
+  const denied = await call('POST', `/api/m/restaurant/tables/${ids.table}/qr/regenerate`, { token: kitchen });
+  assert.equal(denied.status, 403);
+  const regen = await call('POST', `/api/m/restaurant/tables/${ids.table}/qr/regenerate`, { token: owner });
+  assert.equal(regen.status, 200);
+  assert.ok(regen.body.key && regen.body.key !== ids.qrKey);
+  const old = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.equal(old.status, 410);
+  const oldOrder = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(oldOrder.status, 410);
+  const byId = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.table}`);
+  assert.equal(byId.status, 410, 'a raw table id cannot bypass the QR key');
+  const fresh = await call('GET', `/api/public/restaurant/${cid}/menu?table=${regen.body.key}`);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.body.table.name, 'T1');
+  ids.qrKey = regen.body.key;
+
+  const style = await call('PUT', '/api/company', { token: owner, body: { qrStyle: { color: '#112233', frame: '#C2410C', text: 'Commandez ici', logo: false } } });
+  assert.equal(style.status, 200);
+  assert.deepEqual(style.body.qrStyle, { color: '#112233', frame: '#C2410C', text: 'Commandez ici', logo: false,
+    dots: 'rounded', corners: 'rounded', gradient: false, color2: '#6d28d9', template: 'card' });
+  const bad = await call('PUT', '/api/company', { token: owner, body: { qrStyle: { color: 'blue' } } });
+  assert.equal(bad.status, 400);
+  // Richer QR look: dot style, corner shape, gradient and print template; a partial update keeps the rest.
+  const qr2 = await call('PUT', '/api/company', { token: owner, body: { qrStyle: { dots: 'dots', corners: 'circle', gradient: true, color2: '#0F9D58', template: 'tent' } } });
+  assert.equal(qr2.status, 200);
+  assert.equal(qr2.body.qrStyle.color, '#112233');
+  assert.equal(qr2.body.qrStyle.template, 'tent');
+  assert.equal(qr2.body.qrStyle.gradient, true);
+  assert.equal((await call('PUT', '/api/company', { token: owner, body: { qrStyle: { template: 'poster' } } })).status, 400);
+
+  // Guest page theme: colours, font, corners, pattern; it is served with the public menu.
+  const th = await call('PUT', '/api/company', { token: owner, body: { theme: { preset: 'tropical', primary: '#0F9D58', secondary: '#FF8A00', background: '#F3FBF6', font: 'poppins', radius: 'round', pattern: 'dots' } } });
+  assert.equal(th.status, 200);
+  assert.equal(th.body.theme.font, 'poppins');
+  assert.equal(th.body.accentColor, '#0F9D58', 'the main colour is also the accent colour');
+  const pubMenu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.equal(pubMenu.body.company.theme.pattern, 'dots');
+  assert.equal(pubMenu.body.company.theme.background, '#F3FBF6');
+  assert.equal((await call('PUT', '/api/company', { token: owner, body: { theme: { primary: 'green' } } })).status, 400);
+  assert.equal((await call('PUT', '/api/company', { token: owner, body: { theme: { font: 'comic' } } })).status, 400);
+
+  // Till receipts: 80 mm and automatic printing by default; the venue can switch to 58 mm.
+  assert.deepEqual(style.body.receipt, { width: '80', auto: true, footer: 'Merci de votre visite !' });
+  const rec = await call('PUT', '/api/company', { token: owner, body: { receipt: { width: '58', auto: false, footer: 'À bientôt' } } });
+  assert.equal(rec.status, 200);
+  assert.deepEqual(rec.body.receipt, { width: '58', auto: false, footer: 'À bientôt' });
+  const badWidth = await call('PUT', '/api/company', { token: owner, body: { receipt: { width: '72' } } });
+  assert.equal(badWidth.status, 400);
+  await call('PUT', '/api/company', { token: owner, body: { receipt: { width: '80', auto: true } } });
+});
+
+test('bar module: glassware, events and VIP tables are generic collections', async () => {
+  const owner = other; // the nightclub runs on the bar engine
+  const glass = await call('POST', '/api/m/bar/glasses', { token: owner, body: { name: 'Flûtes', type: 'flute', qty: 24, broken: 0 } });
+  assert.equal(glass.status, 201);
+  const ev = await call('POST', '/api/m/bar/events', { token: owner, body: { name: 'Jazz night', date: '2026-12-31', status: 'planned' } });
+  assert.equal(ev.status, 201);
+  const badDate = await call('POST', '/api/m/bar/events', { token: owner, body: { name: 'Bad', date: '31/12/2026', status: 'planned' } });
+  assert.equal(badDate.status, 400);
+  assert.equal(badDate.body.error.details.fields.date, 'date');
+});
+
+test('establishment types: one engine per type, no business module', async () => {
+  const meta = await call('GET', '/api/meta', { token: other });
+  assert.equal(meta.body.company.establishmentType, 'nightclub');
+  assert.deepEqual(meta.body.modules.map((m) => m.id), ['bar']);
+  assert.equal(meta.body.modules[0].name.fr, 'Boîte de nuit');
+  assert.equal((await call('GET', '/api/m/enterprise/clients', { token: owner })).status, 404);
+  assert.ok(!meta.body.roles.some((r) => r.id === 'hr'));
+  const bad = await call('PUT', '/api/company', { token: other, body: { establishmentType: 'enterprise' } });
+  assert.equal(bad.status, 400);
+  const lounge = await call('PUT', '/api/company', { token: other, body: { establishmentType: 'lounge' } });
+  assert.equal(lounge.body.establishmentType, 'lounge');
+  assert.deepEqual(lounge.body.modules, ['bar']);
+});
+
+test('supervision: KPIs, presence and activity feed are visible to managers only', async () => {
+  const sup = await call('GET', '/api/supervision', { token: owner });
+  assert.equal(sup.status, 200);
+  assert.equal(sup.body.modules.length, 1);
+  assert.ok(sup.body.activity.length > 0);
+  assert.ok(sup.body.members.some((m) => m.name === 'Waiter Joe'));
+  const denied = await call('GET', '/api/supervision', { token: waiter });
+  assert.equal(denied.status, 403);
+});
+
+test('each role only gets the screens and actions of its job', async () => {
+  const meta = async (tok) => (await call('GET', '/api/meta', { token: tok })).body;
+  const st = async (tok, m, p, b) => (await call(m, p, { token: tok, body: b })).status;
+  // Cook: kitchen screen only.
+  assert.equal(await st(kitchen, 'GET', '/api/m/restaurant/kitchen'), 200);
+  for (const p of ['/api/m/restaurant/summary', '/api/m/restaurant/plan', '/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/products', '/api/m/restaurant/qr-codes', '/api/m/restaurant/invoices']) {
+    assert.equal(await st(kitchen, 'GET', p), 403, `cook cannot read ${p}`);
+  }
+  const cookColls = (await meta(kitchen)).modules[0].collections;
+  assert.ok(Object.values(cookColls).every((c) => !c.canRead));
+  // Waiter: plan, menu for order taking, kitchen board; no staff, stock, invoices, closing.
+  for (const p of ['/api/m/restaurant/plan', '/api/m/restaurant/products', '/api/m/restaurant/kitchen']) assert.equal(await st(waiter, 'GET', p), 200, p);
+  for (const p of ['/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/invoices', '/api/m/restaurant/closing', '/api/m/restaurant/summary']) assert.equal(await st(waiter, 'GET', p), 403, p);
+  // Cashier: plan, payments, invoices, closing; no staff or stock, no kitchen board.
+  for (const p of ['/api/m/restaurant/plan', '/api/m/restaurant/invoices', '/api/m/restaurant/closing']) assert.equal(await st(cashier, 'GET', p), 200, p);
+  for (const p of ['/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/kitchen']) assert.equal(await st(cashier, 'GET', p), 403, p);
+  // Only the till cancels a whole order.
+  const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(o.status, 201);
+  assert.equal(await st(waiter, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 403);
+  assert.equal(await st(cashier, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 200);
+});
+
+test('mobile money (pilot): guest pays the venue directly, the cashier confirms', async () => {
+  const cid = ids.companyId;
+  // Not offered until the venue enters its merchant number.
+  let menu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.deepEqual(menu.body.payments, {});
+  const refused = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, payment: 'mtn', items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(refused.status, 400);
+  const bad = await call('PUT', '/api/company', { token: owner, body: { mobileMoney: { mtn: { enabled: true, merchant: '' } } } });
+  assert.equal(bad.status, 400);
+  const badUssd = await call('PUT', '/api/company', { token: owner, body: { mobileMoney: { mtn: { enabled: true, merchant: '06 123 45 67', ussd: 'rm -rf' } } } });
+  assert.equal(badUssd.status, 400);
+  const set = await call('PUT', '/api/company', { token: owner, body: { mobileMoney: { mtn: { enabled: true, merchant: '06 123 45 67', name: 'LE TEST SARL' } } } });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.mobileMoney.mtn.enabled, true);
+  assert.equal(set.body.mobileMoney.mtn.ussd, '*105#');
+  assert.equal(set.body.mobileMoney.airtel.enabled, false);
+  menu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.deepEqual(Object.keys(menu.body.payments), ['mtn']);
+  assert.equal(menu.body.payments.mtn.merchant, '06 123 45 67');
+
+  const clientKey = 'momo' + 'M'.repeat(20);
+  const sent = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, customerName: 'Momo', payment: 'mtn', clientKey, items: [{ productId: ids.prod2, qty: 2 }] } });
+  assert.equal(sent.status, 201);
+  const p = sent.body.batch.payment;
+  assert.equal(p.method, 'mtn');
+  assert.equal(p.status, 'pending');
+  assert.equal(p.paid, false);
+  assert.equal(p.merchant, '06 123 45 67');
+  assert.ok(p.amount > 0 && p.reference);
+
+  // Only the till confirms.
+  const order = (await call('GET', `/api/m/restaurant/orders/${sent.body.id}`, { token: owner })).body;
+  const batch = order.batches.find((b) => b.momo?.reference === p.reference);
+  const url = `/api/m/restaurant/orders/${order.id}/batches/${batch.id}/mobile-money`;
+  assert.equal((await call('POST', url, { token: waiter, body: { action: 'confirm' } })).status, 403);
+  const no = await call('POST', url, { token: cashier, body: { action: 'reject' } });
+  assert.equal(no.status, 200);
+  let track = await call('GET', `/api/public/restaurant/${cid}/track/${clientKey}`);
+  assert.equal(track.body.payment.status, 'rejected');
+  const yes = await call('POST', url, { token: cashier, body: { action: 'confirm' } });
+  assert.equal(yes.status, 200);
+  assert.ok(yes.body.paid.some((x) => x.method === 'mobile' && x.provider === 'mtn' && x.reference === p.reference && x.amount === p.amount));
+  track = await call('GET', `/api/public/restaurant/${cid}/track/${clientKey}`);
+  assert.equal(track.body.payment.status, 'confirmed');
+  assert.equal(track.body.payment.paid, true);
+  assert.equal(yes.body.status, 'open', 'paying in advance does not close the table');
+  assert.ok(yes.body.items.some((i) => i.customerName === 'Momo' && i.status === 'new'), 'dishes are not marked served by the payment');
+  assert.equal((await call('POST', url, { token: cashier, body: { action: 'confirm' } })).status, 409, 'never recorded twice');
+});
+
+test('the guest can change payment method until it is confirmed', async () => {
+  const cid = ids.companyId;
+  await call('PUT', '/api/company', { token: owner, body: { mobileMoney: { airtel: { enabled: true, merchant: '05 000 11 22' } } } });
+  const key = 'swap' + 'W'.repeat(20);
+  const sent = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, payment: 'mtn', clientKey: key, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(sent.body.batch.payment.provider, 'mtn');
+  const url = `/api/public/restaurant/${cid}/track/${key}/payment`;
+  let r = await call('POST', url, { body: { payment: 'airtel' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.payment.provider, 'airtel');
+  assert.equal(r.body.payment.merchant, '05 000 11 22');
+  assert.equal(r.body.payment.reference, sent.body.batch.payment.reference, 'same reference');
+  r = await call('POST', url, { body: { payment: 'counter' } });
+  assert.equal(r.body.payment.method, 'counter');
+  assert.equal(r.body.payment.provider, undefined);
+  assert.equal((await call('POST', url, { body: { payment: 'bitcoin' } })).status, 400);
+  r = await call('POST', url, { body: { payment: 'mtn' } });
+  // Once the till confirms, it can no longer change.
+  const order = (await call('GET', `/api/m/restaurant/orders/${sent.body.id}`, { token: owner })).body;
+  const b = order.batches.find((x) => x.momo?.reference === r.body.payment.reference && x.momo.status === 'pending' && x.payment === 'mtn');
+  await call('POST', `/api/m/restaurant/orders/${order.id}/batches/${b.id}/mobile-money`, { token: cashier, body: { action: 'confirm' } });
+  assert.equal((await call('POST', url, { body: { payment: 'counter' } })).status, 409);
+});
+
+test('a guest part paid at the till shows as paid, even if the table ticket stays open', async () => {
+  const cid = ids.companyId;
+  const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T7', zone: 'Salle', seats: 4 } });
+  const key = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb.body.id).key;
+  const a = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: 'gstA' + 'A'.repeat(20), items: [{ productId: ids.prod2, qty: 1 }] } });
+  const b = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: 'gstB' + 'B'.repeat(20), items: [{ productId: ids.prod2, qty: 2 }] } });
+  assert.equal(a.body.id, b.body.id, 'same table ticket');
+  // The till takes the first guest's share only.
+  await call('POST', `/api/m/restaurant/orders/${a.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: a.body.batch.total }] } });
+  const ta = await call('GET', `/api/public/restaurant/${cid}/track/${'gstA' + 'A'.repeat(20)}`);
+  const tbb = await call('GET', `/api/public/restaurant/${cid}/track/${'gstB' + 'B'.repeat(20)}`);
+  assert.equal(ta.body.payment.paid, true);
+  assert.equal(tbb.body.payment.paid, false);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${'gstA' + 'A'.repeat(20)}/payment`, { body: { payment: 'mtn' } })).status, 409, 'paid: no more change');
+  // Served (not paid yet): no more change either, the guest settles with the staff.
+  const order = (await call('GET', `/api/m/restaurant/orders/${b.body.id}`, { token: owner })).body;
+  for (const it of order.items.filter((i) => i.batchId === order.batches[1].id)) {
+    for (const status of ['preparing', 'ready', 'served']) await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${it.id}`, { token: status === 'served' ? waiter : kitchen, body: { status } });
+  }
+  const late = await call('POST', `/api/public/restaurant/${cid}/track/${'gstB' + 'B'.repeat(20)}/payment`, { body: { payment: 'mtn' } });
+  assert.equal(late.status, 409);
+  assert.equal(late.body.error.code, 'already_served');
+});
+
+test('the guest can cancel only while the kitchen has not started, and never once paying', async () => {
+  const cid = ids.companyId;
+  const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T11', zone: 'Salle', seats: 2 } });
+  const key = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb.body.id).key;
+  const ka = 'cnA' + 'C'.repeat(21), kb = 'cnB' + 'D'.repeat(21), kc = 'cnC' + 'E'.repeat(21);
+  const a = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: ka, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(a.body.batch.cancellable, true);
+  const b = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: kb, items: [{ productId: ids.prod2, qty: 1 }] } });
+  const c = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, payment: 'mtn', clientKey: kc, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(c.body.batch.cancellable, false, 'mobile money under way');
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${kc}/cancel`)).body.error.code, 'payment_started');
+  // B: the kitchen starts it, too late for the guest.
+  let order = (await call('GET', `/api/m/restaurant/orders/${a.body.id}`, { token: owner })).body;
+  const itB = order.items.find((i) => i.batchId === order.batches[1].id);
+  await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${itB.id}`, { token: kitchen, body: { status: 'preparing' } });
+  const late = await call('POST', `/api/public/restaurant/${cid}/track/${kb}/cancel`);
+  assert.equal(late.status, 409);
+  assert.equal(late.body.error.code, 'in_preparation');
+  // A: still "received", cancelled by the guest; the ticket stays open for the others.
+  const r = await call('POST', `/api/public/restaurant/${cid}/track/${ka}/cancel`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.status, 'cancelled');
+  assert.equal(r.body.cancelledByGuest, true);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${ka}/cancel`)).status, 409, 'only once');
+  order = (await call('GET', `/api/m/restaurant/orders/${a.body.id}`, { token: owner })).body;
+  assert.equal(order.status, 'open');
+  assert.equal(order.total, b.body.batch.total + c.body.batch.total);
+  // A table whose only order is cancelled by the guest is free again.
+  const tb2 = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T12', zone: 'Salle', seats: 2 } });
+  const key2 = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb2.body.id).key;
+  const kd = 'cnD' + 'F'.repeat(21);
+  const d = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key2, clientKey: kd, items: [{ productId: ids.prod2, qty: 1 }] } });
+  await call('POST', `/api/public/restaurant/${cid}/track/${kd}/cancel`);
+  assert.equal((await call('GET', `/api/m/restaurant/orders/${d.body.id}`, { token: owner })).body.status, 'cancelled');
+  const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
+  assert.equal(plan.body.find((x) => x.id === tb2.body.id).status, 'free');
+});
+
+test('guests review a served or paid order once; the venue answers and hides abuse', async () => {
+  const cid = ids.companyId;
+  const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T14', zone: 'Salle', seats: 2 } });
+  const key = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb.body.id).key;
+  const ka = 'rvA' + 'R'.repeat(21), kb = 'rvB' + 'S'.repeat(21);
+  const a = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: ka, customerName: 'Grâce', items: [{ productId: ids.prod2, qty: 1 }] } });
+  await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, clientKey: kb, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(a.body.batch.canReview, false, 'not served yet');
+  const early = await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 5 } });
+  assert.equal(early.status, 409);
+  assert.equal(early.body.error.code, 'not_served');
+  // Paid at the till: the guest can now review.
+  await call('POST', `/api/m/restaurant/orders/${a.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: a.body.batch.total }] } });
+  assert.equal((await call('GET', `/api/public/restaurant/${cid}/track/${ka}`)).body.canReview, true);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 9 } })).status, 400);
+  const ok = await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 4, comment: 'Très bon poulet, service rapide.' } });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(ok.body.review, { rating: 4, comment: 'Très bon poulet, service rapide.' });
+  assert.equal(ok.body.canReview, false);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 1 } })).body.error.code, 'already_reviewed');
+  // Shown on the venue page with the guest's first name.
+  let pub = (await call('GET', `/api/public/restaurant/${cid}/reviews`)).body;
+  assert.equal(pub.count, 1);
+  assert.equal(pub.average, 4);
+  assert.equal(pub.items[0].name, 'Grâce');
+  assert.equal((await call('GET', `/api/public/restaurant/${cid}/menu?table=${key}`)).body.rating.count, 1);
+  // Staff: list, answer, hide. Floor staff cannot answer.
+  const list = (await call('GET', '/api/m/restaurant/reviews', { token: owner })).body;
+  const rid = list.items[0].id;
+  assert.equal((await call('POST', `/api/m/restaurant/reviews/${rid}/reply`, { token: waiter, body: { text: 'Merci' } })).status, 403);
+  await call('POST', `/api/m/restaurant/reviews/${rid}/reply`, { token: owner, body: { text: 'Merci Grâce, à bientôt !' } });
+  pub = (await call('GET', `/api/public/restaurant/${cid}/reviews`)).body;
+  assert.equal(pub.items[0].reply.text, 'Merci Grâce, à bientôt !');
+  await call('POST', `/api/m/restaurant/reviews/${rid}/visibility`, { token: owner, body: { hidden: true } });
+  pub = (await call('GET', `/api/public/restaurant/${cid}/reviews`)).body;
+  assert.equal(pub.count, 0);
+  assert.equal(pub.items.length, 0);
+  assert.equal((await call('GET', '/api/m/restaurant/reviews', { token: owner })).body.items[0].hidden, true, 'still listed for the venue');
+});
+
+test('a ticket fully paid by mobile money closes once everything is served', async () => {
+  const cid = ids.companyId;
+  const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T9', zone: 'Salle', seats: 2 } });
+  const key = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb.body.id).key;
+  const sent = await call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: key, payment: 'mtn', clientKey: 'pre' + 'P'.repeat(20), items: [{ productId: ids.prod2, qty: 1 }] } });
+  const order = (await call('GET', `/api/m/restaurant/orders/${sent.body.id}`, { token: owner })).body;
+  const b = order.batches[0];
+  const paid = (await call('POST', `/api/m/restaurant/orders/${order.id}/batches/${b.id}/mobile-money`, { token: cashier, body: { action: 'confirm' } })).body;
+  assert.equal(paid.status, 'open');
+  assert.equal(paid.paidAmount, paid.total);
+  const item = paid.items[0];
+  for (const status of ['preparing', 'ready']) await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${item.id}`, { token: kitchen, body: { status } });
+  const done = await call('PATCH', `/api/m/restaurant/orders/${order.id}/items/${item.id}`, { token: waiter, body: { status: 'served' } });
+  assert.equal(done.body.status, 'paid');
+  assert.ok(done.body.invoiceId);
+  const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
+  assert.equal(plan.body.find((x) => x.id === tb.body.id).status, 'free');
+});
+
+test('margins per dish: cost from linked stock or typed on the product, kept on each sale', async () => {
+  await call('PUT', `/api/m/restaurant/stock/${ids.stock}`, { token: owner, body: { unitCost: 2000 } });
+  await call('PUT', `/api/m/restaurant/products/${ids.prod2}`, { token: owner, body: { cost: 100 } });
+  const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'M1', zone: 'Salle', seats: 2 } });
+  const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { tableId: tb.body.id, items: [{ productId: ids.prod, qty: 1 }, { productId: ids.prod2, qty: 2 }] } });
+  assert.equal(o.body.items[0].unitCost, 2000);
+  await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: o.body.total }] } });
+  // Stock price rises after the sale: the sale keeps its cost.
+  await call('PUT', `/api/m/restaurant/stock/${ids.stock}`, { token: owner, body: { unitCost: 2500 } });
+  const m = await call('GET', '/api/m/restaurant/margins', { token: owner });
+  assert.equal(m.status, 200);
+  const poulet = m.body.products.find((x) => x.id === ids.prod);
+  assert.equal(poulet.unitCost, 2500, 'today’s cost');
+  assert.equal(poulet.marginPct, 50);
+  const eau = m.body.products.find((x) => x.id === ids.prod2);
+  assert.equal(eau.unitMargin, 400);
+  assert.ok(poulet.cost <= poulet.qty * 2500);
+  assert.equal((await call('GET', '/api/m/restaurant/margins', { token: waiter })).status, 403);
+});
+
+test('deliveries: phone and address required, fee on the bill, rider and status follow-up', async () => {
+  const bad = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { type: 'delivery', items: [{ productId: ids.prod2, qty: 1 }], delivery: { phone: '12' } } });
+  assert.equal(bad.status, 400);
+  const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: {
+    type: 'delivery', items: [{ productId: ids.prod2, qty: 2 }],
+    delivery: { name: 'Mme Okemba', phone: '+242 06 444 22 11', address: 'Bacongo, près du marché', fee: 1000 },
+  } });
+  assert.equal(o.status, 201);
+  assert.equal(o.body.type, 'delivery');
+  assert.equal(o.body.tableId, null);
+  assert.equal(o.body.total, 2000);
+  assert.equal(o.body.delivery.phone, '+242064442211');
+  const list = await call('GET', '/api/m/restaurant/deliveries', { token: waiter });
+  assert.ok(list.body.some((x) => x.id === o.body.id));
+  const kds = await call('GET', '/api/m/restaurant/kitchen', { token: kitchen });
+  assert.match(kds.body.find((x) => x.orderId === o.body.id).tableName, /Livraison/);
+  let d = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/delivery`, { token: waiter, body: { driver: 'Junior', status: 'on_the_way' } });
+  assert.equal(d.body.delivery.status, 'on_the_way');
+  d = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/delivery`, { token: waiter, body: { status: 'delivered' } });
+  assert.ok(d.body.items.every((i) => i.status === 'served'));
+  const paid = await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: 2000 }] } });
+  assert.equal(paid.body.order.status, 'paid');
+  const inv = await call('GET', `/api/m/restaurant/invoices/${paid.body.order.invoiceId}`, { token: owner });
+  assert.ok(inv.body.lines.some((l) => /livraison/i.test(l.name) && l.total === 1000));
+});
+
+test('customers from QR scans (with consent) and SMS promotions waiting for a provider', async () => {
+  const cid = ids.companyId;
+  const menu = await call('GET', `/api/public/restaurant/${cid}/menu?table=${ids.qrKey}`);
+  assert.equal(menu.body.collectCustomers, true);
+  const send = (key, customer) => call('POST', `/api/public/restaurant/${cid}/order`, { body: { tableId: ids.qrKey, clientKey: key, customerName: 'Grâce', customer, items: [{ productId: ids.prod2, qty: 1 }] } });
+  await send('cus1' + 'K'.repeat(20), { phone: '06 111 22 33', smsConsent: true });
+  await send('cus2' + 'K'.repeat(20), { phone: '06 111 22 33', smsConsent: true }); // same day: one visit
+  await send('cus3' + 'K'.repeat(20), { phone: '05 999 88 77', smsConsent: false });
+  const list = (await call('GET', '/api/m/restaurant/customers', { token: owner })).body;
+  const grace = list.find((c) => c.phone === '061112233');
+  assert.equal(grace.name, 'Grâce');
+  assert.equal(grace.visits, 1);
+  assert.equal(grace.smsConsent, true);
+  const camp = await call('GET', '/api/m/restaurant/campaigns', { token: owner });
+  assert.equal(camp.body.targets.all, 1, 'only consenting customers');
+  assert.equal(camp.body.provider.configured, false);
+  const sent = await call('POST', '/api/m/restaurant/campaigns', { token: owner, body: { message: '-20 % sur les grillades jeudi', target: 'all' } });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.recipients, 1);
+  assert.equal(sent.body.status, 'not_configured');
+  assert.match(sent.body.text, /STOP/);
+  assert.equal((await call('POST', '/api/m/restaurant/campaigns', { token: waiter, body: { message: 'Hello world', target: 'all' } })).status, 403);
+  // Restaurants also get bookings.
+  const res = await call('POST', '/api/m/restaurant/reservations', { token: waiter, body: { name: 'M. Nzaba', date: '2026-12-31', time: '20:30', people: 6, status: 'confirmed' } });
+  assert.equal(res.status, 201);
+});
+
+test('premium: detailed comparison, forecasts and monthly review with advice', async () => {
+  const rep = await call('GET', '/api/m/restaurant/reports?compare=1', { token: owner });
+  assert.equal(rep.status, 200);
+  assert.ok(rep.body.previous, 'previous period');
+  assert.equal(rep.body.byWeekday.length, 7);
+  assert.ok(Array.isArray(rep.body.byCategory));
+  const f = await call('GET', '/api/m/restaurant/forecast?days=7', { token: owner });
+  assert.equal(f.status, 200);
+  assert.equal(f.body.days.length, 7);
+  assert.ok(['low', 'medium', 'good'].includes(f.body.confidence));
+  assert.ok(Array.isArray(f.body.purchases));
+  const month = new Date().toISOString().slice(0, 7);
+  const r = await call('GET', `/api/m/restaurant/monthly-review?month=${month}`, { token: owner });
+  assert.equal(r.status, 200);
+  assert.ok(r.body.orders > 0);
+  assert.ok(r.body.advice.length > 0);
+  assert.ok(r.body.advice.every((a) => a.fr && a.en && a.level));
+  assert.equal((await call('GET', '/api/m/restaurant/forecast', { token: waiter })).status, 403);
+});
+
+test('premium: several venues on one account, switch and compare', async () => {
+  let sites = await call('GET', '/api/sites', { token: owner });
+  assert.equal(sites.body.sites.length, 1);
+  assert.equal(sites.body.canAdd, true);
+  const added = await call('POST', '/api/sites', { token: owner, body: { name: 'Mbongui Plateau', establishmentType: 'lounge' } });
+  assert.equal(added.status, 201);
+  assert.equal((await call('POST', '/api/sites', { token: waiter, body: { name: 'X', establishmentType: 'bar' } })).status, 403);
+  sites = await call('GET', '/api/sites', { token: owner });
+  assert.equal(sites.body.sites.length, 2);
+  const cmp = await call('GET', '/api/sites/compare', { token: owner });
+  assert.equal(cmp.status, 200);
+  assert.equal(cmp.body.sites.length, 2);
+  assert.ok(cmp.body.sites.find((x) => x.id === ids.companyId).revenue > 0);
+  // Switch: the owner now works in the lounge (bar engine), then comes back.
+  const sw = await call('POST', `/api/sites/${added.body.id}/switch`, { token: owner });
+  assert.equal(sw.body.company.establishmentType, 'lounge');
+  const meta = await call('GET', '/api/meta', { token: owner });
+  assert.equal(meta.body.modules[0].id, 'bar');
+  assert.equal(meta.body.sites.length, 2);
+  assert.equal((await call('GET', '/api/m/restaurant/plan', { token: owner })).status, 404);
+  // Staff stay in their own venue.
+  assert.equal((await call('GET', '/api/meta', { token: waiter })).body.company.id, ids.companyId);
+  assert.equal((await call('POST', `/api/sites/${ids.companyId}/switch`, { token: other })).status, 404);
+  await call('POST', `/api/sites/${ids.companyId}/switch`, { token: owner });
+  assert.equal((await call('GET', '/api/meta', { token: owner })).body.company.id, ids.companyId);
+});
+
+test('subscription payment: venue reports it, the Sika team checks, activates, extends or suspends', async () => {
+  const sup = store.getUserByEmail('other@test.io');
+  store.saveUser({ ...sup, superAdmin: true });
+  assert.equal((await call('GET', '/api/platform/companies', { token: owner })).status, 403);
+  assert.equal((await call('GET', '/api/meta', { token: other })).body.user.superAdmin, true);
+  // The team sets its own payment details and prices.
+  const set = await call('PUT', '/api/platform/settings', { token: other, body: {
+    prices: { essentiel: 15000, pro: 30000, premium: 60000 },
+    payment: { mtn: { enabled: true, number: '06 000 00 01', name: 'SIKA SAS' }, bank: { enabled: true, bank: 'BGFI', holder: 'SIKA SAS', account: 'CG39 0000 1111' } },
+  } });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.prices.pro, 30000);
+  const plans = await call('GET', '/api/plans', { token: owner });
+  assert.deepEqual(plans.body.payment.methods.map((m) => m.id), ['mtn', 'bank', 'cash']);
+  assert.equal(plans.body.plans.find((p) => p.id === 'pro').price, 30000);
+  // The venue reports a payment; staff cannot.
+  assert.equal((await call('POST', '/api/subscription/payment-report', { token: waiter, body: { method: 'mtn', amount: 30000 } })).status, 403);
+  const rep = await call('POST', '/api/subscription/payment-report', { token: owner, body: { method: 'mtn', amount: 30000, months: 1, transaction: 'MP2412.1530.A1' } });
+  assert.equal(rep.status, 201);
+  assert.equal(rep.body.status, 'reported');
+  const list = await call('GET', '/api/platform/companies', { token: other });
+  const mine = list.body.find((c) => c.id === ids.companyId);
+  assert.equal(mine.pendingPayments, 1);
+  assert.equal(mine.owner.email, 'owner@test.io');
+  // Activated until a date, payment marked as confirmed.
+  const until = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const act = await call('PUT', `/api/platform/companies/${ids.companyId}/subscription`, { token: other, body: { status: 'active', plan: 'pro', until, paymentId: rep.body.id } });
+  assert.equal(act.status, 200);
+  assert.equal(act.body.subscription.status, 'active');
+  assert.equal(act.body.subscription.paidUntil, until);
+  // Money received: a numbered paid invoice is issued, visible to the venue owner.
+  assert.match(act.body.invoice.number, /^SIKA-\d{4}-0001$/);
+  assert.equal(act.body.invoice.amount, 30000);
+  assert.equal(act.body.invoice.method, 'mtn');
+  assert.equal(act.body.invoice.periodTo, until);
+  assert.equal((await call('GET', '/api/platform/payments', { token: other })).body.find((p) => p.id === rep.body.id).status, 'confirmed');
+  // Suspended: read-only, but the owner can still report a payment.
+  await call('PUT', `/api/platform/companies/${ids.companyId}/subscription`, { token: other, body: { status: 'suspended' } });
+  const blocked = await call('POST', '/api/m/restaurant/categories', { token: owner, body: { name: 'Z' } });
+  assert.equal(blocked.status, 402);
+  assert.equal(blocked.body.error.code, 'subscription_suspended');
+  assert.equal((await call('POST', '/api/subscription/payment-report', { token: owner, body: { method: 'cash', amount: 30000 } })).status, 201);
+  // Expired paid period: read-only too.
+  await call('PUT', `/api/platform/companies/${ids.companyId}/subscription`, { token: other, body: { status: 'active', plan: 'pro', until: '2020-01-01' } });
+  assert.equal((await call('GET', '/api/meta', { token: owner })).body.company.subscription.status, 'expired');
+  // Back to a trial for the remaining tests.
+  const back = await call('PUT', `/api/platform/companies/${ids.companyId}/subscription`, { token: other, body: { status: 'trial', until } });
+  assert.equal(back.body.subscription.status, 'trial');
+  assert.equal((await call('POST', '/api/m/restaurant/categories', { token: owner, body: { name: 'Z' } })).status, 201);
+});
+
+test('platform admin: dashboard, client files, accounts and passwords, invoices, renewals, reminders', async () => {
+  // `other` is a super-administrator since the previous test.
+  const ov = await call('GET', '/api/platform/overview', { token: other });
+  assert.equal(ov.status, 200);
+  assert.ok(ov.body.kpis.venues >= 2);
+  assert.equal(ov.body.kpis.revenueTotal, 30000);
+  assert.equal(ov.body.revenueByMonth.length, 12);
+  assert.equal(ov.body.revenueByMonth.at(-1).amount, 30000);
+  assert.equal((await call('GET', '/api/platform/overview', { token: owner })).status, 403);
+
+  // The team creates a client with a temporary password; the owner must change it at first login.
+  assert.equal((await call('POST', '/api/platform/companies', { token: owner, body: {} })).status, 403);
+  const created = await call('POST', '/api/platform/companies', { token: other, body: {
+    companyName: 'Chez Mami', establishmentType: 'restaurant', ownerName: 'Mami Ngoma', ownerEmail: 'mami@test.io', phone: '06 111 22 33', city: 'Brazzaville', trialDays: 3 } });
+  assert.equal(created.status, 201);
+  assert.match(created.body.password, /^Sika-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const cid = created.body.id;
+  let login = await call('POST', '/api/auth/login', { body: { email: 'mami@test.io', password: created.body.password } });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.mustChangePassword, true);
+  assert.equal((await call('POST', '/api/auth/password', { token: login.body.token, body: { password: 'court' } })).status, 400);
+  const changed = await call('POST', '/api/auth/password', { token: login.body.token, body: { password: 'MamiNgoma2026' } });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.user.mustChangePassword, false);
+  // Without a temporary password, the current one is required.
+  assert.equal((await call('POST', '/api/auth/password', { token: login.body.token, body: { password: 'Autre2026xx' } })).status, 400);
+
+  // Client file with contacts, accounts, activity; notes can be edited.
+  const file = await call('GET', `/api/platform/companies/${cid}`, { token: other });
+  assert.equal(file.status, 200);
+  assert.equal(file.body.profile.contactName, 'Mami Ngoma');
+  assert.equal(file.body.profile.city, 'Brazzaville');
+  assert.equal(file.body.users.length, 1);
+  const prof = await call('PUT', `/api/platform/companies/${cid}/profile`, { token: other, body: { notes: 'Rappeler après la fête', whatsapp: '06 999' } });
+  assert.equal(prof.body.notes, 'Rappeler après la fête');
+  assert.equal((await call('PUT', `/api/platform/companies/${cid}/profile`, { token: other, body: { email: 'pas-un-email' } })).status, 400);
+
+  // Password reset: a new temporary password, old sessions are signed out.
+  const uid = file.body.users[0].id;
+  const reset = await call('POST', `/api/platform/users/${uid}/reset-password`, { token: other });
+  assert.equal(reset.status, 200);
+  assert.equal((await call('GET', '/api/auth/me', { token: login.body.token })).status, 401);
+  login = await call('POST', '/api/auth/login', { body: { email: 'mami@test.io', password: reset.body.password } });
+  assert.equal(login.body.user.mustChangePassword, true);
+  // Blocking the account stops access; unblocking restores it.
+  await call('PUT', `/api/platform/users/${uid}`, { token: other, body: { active: false } });
+  assert.equal((await call('POST', '/api/auth/login', { body: { email: 'mami@test.io', password: reset.body.password } })).status, 401);
+  await call('PUT', `/api/platform/users/${uid}`, { token: other, body: { active: true } });
+  assert.equal((await call('POST', `/api/platform/users/${store.getUserByEmail('other@test.io').id}/reset-password`, { token: other })).status, 409);
+
+  // Renewals: the 3-day trial is in the list to follow up; a reminder is recorded.
+  let due = (await call('GET', '/api/platform/overview', { token: other })).body.due.find((d) => d.companyId === cid);
+  assert.equal(due.kind, 'trial_ending');
+  assert.equal(due.lastReminderAt, null);
+  assert.equal((await call('POST', `/api/platform/companies/${cid}/reminders`, { token: other, body: { channel: 'pigeon', message: 'x' } })).status, 400);
+  const rem = await call('POST', `/api/platform/companies/${cid}/reminders`, { token: other, body: { channel: 'whatsapp', to: '06 999', kind: 'trial_ending', message: 'Votre essai se termine dans 3 jours.' } });
+  assert.equal(rem.status, 201);
+  due = (await call('GET', '/api/platform/overview', { token: other })).body.due.find((d) => d.companyId === cid);
+  assert.ok(due.lastReminderAt);
+  assert.equal((await call('GET', `/api/platform/companies/${cid}`, { token: other })).body.reminders.length, 1);
+
+  // Manual invoice (e.g. cash received at the office); numbering continues.
+  const inv = await call('POST', `/api/platform/companies/${cid}/invoices`, { token: other, body: { plan: 'essentiel', months: 3, amount: 45000, method: 'cash' } });
+  assert.equal(inv.status, 201);
+  assert.match(inv.body.number, /-0002$/);
+  assert.equal(inv.body.client.name, 'Chez Mami');
+  assert.equal((await call('POST', `/api/platform/companies/${cid}/invoices`, { token: other, body: { plan: 'essentiel', amount: 0 } })).status, 400);
+  assert.equal((await call('GET', '/api/platform/invoices', { token: other })).body.length, 2);
+  // Each venue sees only its own invoices.
+  const mine = await call('GET', '/api/subscription/invoices', { token: owner });
+  assert.deepEqual(mine.body.map((i) => i.amount), [30000]);
+  assert.equal((await call('GET', '/api/subscription/invoices', { token: waiter })).status, 403);
+});
+
+test('public demo: a fictional venue with 18 months of history, read-only and hidden from the platform', async () => {
+  const start = await call('POST', '/api/demo/start');
+  assert.equal(start.status, 200);
+  assert.equal(start.body.company.demo, true);
+  assert.equal(start.body.company.name, 'La Terrasse du Fleuve');
+  const T = start.body.token;
+  const from = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  const rep = await call('GET', `/api/m/restaurant/reports?from=${from}&compare=1`, { token: T });
+  assert.equal(rep.status, 200);
+  assert.ok(rep.body.orders > 5000, 'a year of orders');
+  assert.ok(rep.body.previous.revenue > 0, 'the year before is filled too');
+  assert.ok((await call('GET', '/api/m/restaurant/forecast', { token: T })).body.days.length >= 7);
+  assert.equal((await call('GET', '/api/m/restaurant/monthly-review', { token: T })).status, 200);
+  const margins = await call('GET', '/api/m/restaurant/margins', { token: T });
+  assert.ok(margins.body.totals.marginPct > 0);
+  const menu = await call('GET', `/api/public/restaurant/${start.body.company.id}/menu`);
+  assert.ok(menu.body.rating.count > 50);
+  // Read-only, for the team and for guests.
+  const blocked = await call('POST', '/api/m/restaurant/categories', { token: T, body: { name: 'X' } });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.error.code, 'demo_readonly');
+  assert.equal((await call('PUT', '/api/company', { token: T, body: { name: 'Pirate' } })).status, 403);
+  const guest = await call('POST', `/api/public/restaurant/${start.body.company.id}/order`, { body: { tableId: 'x', items: [] } });
+  assert.equal(guest.body.error.code, 'demo_readonly');
+  // Not a client of the platform, and the same venue on the next visit.
+  assert.ok(!(await call('GET', '/api/platform/companies', { token: other })).body.some((c) => c.id === start.body.company.id));
+  assert.equal((await call('POST', '/api/demo/start')).body.company.id, start.body.company.id);
+});
+
+test('settings: tax rate is bounded', async () => {
+  const bad = await call('PUT', '/api/company', { token: owner, body: { taxRate: 99 } });
+  assert.equal(bad.status, 400);
+  const ok = await call('PUT', '/api/company', { token: owner, body: { taxRate: 18, language: 'en' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.language, 'en');
+});
+
+test('unknown routes and methods return proper errors; security headers are present', async () => {
+  const nf = await call('GET', '/api/does-not-exist', { token: owner });
+  assert.equal(nf.status, 404);
+  const mm = await fetch(`${base}/api/auth/login`, { method: 'GET' });
+  assert.equal(mm.status, 405);
+  const page = await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${owner}` } });
+  assert.equal(page.headers.get('x-frame-options'), 'SAMEORIGIN'); // the Appearance page previews the guest page in a same-origin frame
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('passwords are stored hashed, never returned', async () => {
+  const u = store.getUserByEmail('owner@test.io');
+  assert.ok(u.passwordHash.startsWith('scrypt$'));
+  const list = await call('GET', '/api/members', { token: owner });
+  assert.ok(list.body.every((m) => m.passwordHash === undefined));
+  assert.equal(hashPassword('x').startsWith('scrypt$'), true);
+});
+
+test('free trial: new companies get 7 days, then writes are blocked until subscription', async () => {
+  const reg = await call('POST', '/api/auth/register', {
+    body: { companyName: 'Essai Resto', name: 'Trial Owner', email: 'trial@test.io', password: 'Password123', establishmentType: 'restaurant' },
+  });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.body.company.plan, 'trial');
+  const days = (new Date(reg.body.company.trialEndsAt) - Date.now()) / 864e5;
+  assert.ok(days > 6.9 && days <= 7.01, `trial lasts 7 days (got ${days})`);
+  const token = reg.body.token;
+  const write = await call('POST', '/api/m/restaurant/categories', { token, body: { name: 'Entrées' } });
+  assert.equal(write.status, 201);
+
+  // Expire the trial directly in the store.
+  const company = store.getCompany(reg.body.company.id);
+  store.saveCompany({ ...company, trialEndsAt: new Date(Date.now() - 1000).toISOString() });
+
+  const blocked = await call('POST', '/api/m/restaurant/categories', { token, body: { name: 'Desserts' } });
+  assert.equal(blocked.status, 402);
+  assert.equal(blocked.body.error.code, 'trial_expired');
+  const read = await call('GET', '/api/m/restaurant/categories', { token });
+  assert.equal(read.status, 200);
+  const meta = await call('GET', '/api/meta', { token });
+  assert.equal(meta.body.company.trialExpired, true);
+  const out = await call('POST', '/api/auth/logout', { token });
+  assert.equal(out.status, 200);
+});
+
+test('subscription: offers unlock features, checked by the server', async () => {
+  // Reuses the venue of the trial test (register is rate-limited per IP).
+  const login = await call('POST', '/api/auth/login', { body: { email: 'trial@test.io', password: 'Password123' } });
+  const token = login.body.token;
+  const reg = { body: { company: { id: login.body.user.companyId } } };
+  // Trial: everything open.
+  const company0 = store.getCompany(reg.body.company.id);
+  store.saveCompany({ ...company0, trialEndsAt: new Date(Date.now() + 864e5).toISOString() });
+  assert.equal((await call('GET', '/api/meta', { token })).body.company.subscription.status, 'trial');
+  assert.equal((await call('GET', '/api/m/restaurant/stock', { token })).status, 200);
+  const offers = await call('GET', '/api/plans', { token });
+  assert.deepEqual(offers.body.plans.map((p) => p.id), ['essentiel', 'pro', 'premium']);
+  assert.match(offers.body.payment.reference, /^SIKA-/);
+
+  // Trial over: read-only, except choosing an offer.
+  const company = store.getCompany(reg.body.company.id);
+  store.saveCompany({ ...company, trialEndsAt: new Date(Date.now() - 1000).toISOString() });
+  assert.equal((await call('POST', '/api/m/restaurant/categories', { token, body: { name: 'X' } })).status, 402);
+  const bad = await call('PUT', '/api/subscription', { token, body: { plan: 'gold' } });
+  assert.equal(bad.status, 400);
+  const chosen = await call('PUT', '/api/subscription', { token, body: { plan: 'essentiel' } });
+  assert.equal(chosen.status, 200);
+  assert.equal(chosen.body.subscription.plan, 'essentiel');
+  assert.equal(chosen.body.subscription.status, 'payment_pending');
+  assert.equal((await call('POST', '/api/m/restaurant/categories', { token, body: { name: 'Plats' } })).status, 201);
+
+  // Essentiel: floor features yes; stock, reports, supervision no (402 + which offer unlocks it).
+  const stock = await call('GET', '/api/m/restaurant/stock', { token });
+  assert.equal(stock.status, 402);
+  assert.equal(stock.body.error.code, 'plan_required');
+  assert.equal(stock.body.error.details.plan, 'pro');
+  assert.equal((await call('GET', '/api/m/restaurant/reports', { token })).status, 402);
+  assert.equal((await call('GET', '/api/supervision', { token })).status, 402);
+  for (const path of ['margins', 'deliveries', 'customers', 'campaigns', 'reservations', 'forecast', 'monthly-review']) {
+    assert.equal((await call('GET', `/api/m/restaurant/${path}`, { token })).status, 402, path);
+  }
+  assert.equal((await call('POST', '/api/sites', { token, body: { name: 'Site 2', establishmentType: 'bar' } })).status, 402);
+  assert.equal((await call('GET', '/api/m/restaurant/reports?compare=1', { token })).status, 402);
+  assert.equal((await call('GET', '/api/m/restaurant/plan', { token })).status, 200);
+  const meta = await call('GET', '/api/meta', { token });
+  assert.equal(meta.body.modules[0].collections.stock.locked.plan, 'pro');
+  assert.equal(meta.body.modules[0].collections.products.locked, null);
+
+  // Essentiel: 3 staff accounts.
+  for (let i = 1; i <= 3; i += 1) {
+    const m = await call('POST', '/api/members', { token, body: { name: `Staff ${i}`, email: `staff${i}@plans.io`, role: 'waiter', password: 'Password123' } });
+    assert.equal(m.status, 201);
+  }
+  const fourth = await call('POST', '/api/members', { token, body: { name: 'Staff 4', email: 'staff4@plans.io', role: 'waiter', password: 'Password123' } });
+  assert.equal(fourth.status, 402);
+  assert.equal(fourth.body.error.code, 'plan_limit');
+
+  // Only the owner picks the offer.
+  const staffToken = (await call('POST', '/api/auth/login', { body: { email: 'staff1@plans.io', password: 'Password123' } })).body.token;
+  assert.equal((await call('PUT', '/api/subscription', { token: staffToken, body: { plan: 'premium' } })).status, 403);
+
+  // Pro: stock, reports (with peak hours), unlimited staff.
+  await call('PUT', '/api/subscription', { token, body: { plan: 'pro' } });
+  assert.equal((await call('GET', '/api/m/restaurant/stock', { token })).status, 200);
+  const rep = await call('GET', '/api/m/restaurant/reports', { token });
+  assert.equal(rep.status, 200);
+  assert.equal(rep.body.byHour.length, 24);
+  assert.equal((await call('POST', '/api/members', { token, body: { name: 'Staff 4', email: 'staff4@plans.io', role: 'waiter', password: 'Password123' } })).status, 201);
+  // Back to Essentiel is refused while the team is too big.
+  const down = await call('PUT', '/api/subscription', { token, body: { plan: 'essentiel' } });
+  assert.equal(down.status, 409);
+});
+
+test('an active trial is not flagged as expired', async () => {
+  const meta = await call('GET', '/api/meta', { token: owner });
+  assert.equal(meta.body.company.trialExpired, false);
+});
