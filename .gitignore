@@ -6,7 +6,8 @@ node_modules/
 .env.*
 !.env.example
 
-# Fichiers temporaires SQLite (WAL / mémoire partagée)
+# Base de données SQLite (locale, non versionnée)
+*.db
 *.db-shm
 *.db-wal
 *.db-journal
