@@ -28,7 +28,8 @@ function lanAddress() {
 
 // QR codes need an address a phone can open. PUBLIC_URL pins one (production); otherwise the
 // current local-network address is used and follows the computer when it changes Wi-Fi.
-const fixedUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+// On Render, RENDER_EXTERNAL_URL (set automatically) is the site's public address.
+const fixedUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 const publicUrl = fixedUrl && fixedUrl !== 'auto' ? fixedUrl : () => {
   const ip = lanAddress();
   return ip ? `http://${ip}:${port}` : '';
