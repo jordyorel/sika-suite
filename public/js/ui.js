@@ -161,12 +161,22 @@ export function pageHead(title, subtitle, ...actions) {
 }
 
 export function kpi({ label, value, alert = false, iconName }) {
-  // Long amounts ("6 207 244 FCFA") get a smaller size instead of being cut off.
-  const long = typeof value === 'string' && value.length > 12;
-  return h('div', { class: `kpi${alert ? ' alert' : ''}${long ? ' kpi-long' : ''}` },
+  return h('div', { class: `kpi${alert ? ' alert' : ''}` },
     iconName ? icon(iconName, 'kpi-icon') : null,
     h('div', { class: 'label' }, label),
-    h('div', { class: 'value' }, value));
+    kpiValue(value));
+}
+
+/**
+ * The figure of a KPI card. An amount such as "6 206 028 FCFA" is split so the number never
+ * breaks and the currency can drop to the next line in a narrow card, instead of being cut off.
+ * The full text stays in the tooltip.
+ */
+export function kpiValue(value) {
+  const text = value == null ? '' : String(value);
+  const m = typeof value === 'string' || typeof value === 'number' ? text.match(/^([-−+]?[\d\s\u00a0\u202f.,]*\d)[\s\u00a0\u202f]+([^\d\s][^\d]*)$/) : null;
+  if (!m) return h('div', { class: 'value', title: typeof value === 'string' ? text : null }, value);
+  return h('div', { class: 'value', title: text }, h('span', { class: 'num' }, m[1]), ' ', h('span', { class: 'unit' }, m[2]));
 }
 
 export function badge(text, tone = '') {

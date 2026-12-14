@@ -893,7 +893,7 @@ table.data td .icon-btn { width: 32px; height: 32px; }
   .plan-banner { margin: .8rem 1rem 0; }
   .auth-box { padding: 1.6rem 1.3rem; border-radius: 20px; }
 }
-.kpis { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 @media (min-width: 901px) { .kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Period toolbar: presets as a segmented control, custom dates on the right */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: .6rem .7rem; box-shadow: var(--shadow); }
@@ -1179,5 +1179,18 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .bar-chart.dense { gap: 3px; }
 .bar-chart.dense .bar { border-radius: 4px 4px 2px 2px; }
 .bar-chart.dense .lbl { overflow: visible; }
-.kpi.kpi-long .value { font-size: 1.2rem; white-space: nowrap; }
+/* KPI figures always readable: size follows the card width, the number never breaks,
+   the currency is smaller and moves to the next line when the card is narrow. */
+.kpis { container: kpis / inline-size; }
+.kpi { container-type: inline-size; }
+.kpi .value { font-size: clamp(1.05rem, 13cqi, 1.55rem); overflow-wrap: normal; }
+/* Four cards in a row on a laptop: the icon moves above the text to leave the full width to the figure. */
+@container kpis (max-width: 1060px) {
+  .kpi { grid-template-columns: 1fr; row-gap: .15rem; }
+  .kpi-icon { grid-row: auto; width: 32px; height: 32px; border-radius: 10px; margin-bottom: .35rem; }
+  .kpi-icon svg { width: 16px; height: 16px; }
+}
+.kpi .value .num { white-space: nowrap; }
+.kpi .value .unit { display: inline-block; font-size: .62em; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.kpi .label { overflow-wrap: normal; word-break: normal; hyphens: auto; }
 td.nowrap, th.nowrap { white-space: nowrap; }

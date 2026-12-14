@@ -2,7 +2,7 @@
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, invoiceReceipt, momoReceipt, partialReceipt, receiptSettings, receiptLogo } from '../receipt.js';
-import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
+import { h, icon, pageHead, kpi, kpiValue, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
@@ -1039,9 +1039,9 @@ async function reports(ctx) {
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Comparaison avec la période précédente', 'Compared with the previous period')),
         h('span', { class: 'muted small' }, `${fmtDate(p.from)} → ${fmtDate(p.to)}`)),
       h('div', { class: 'kpis' },
-        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), h('div', { class: 'value' }, fmtMoney(r.revenue)), trend(change(r.revenue, p.revenue))),
+        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), kpiValue(fmtMoney(r.revenue)), trend(change(r.revenue, p.revenue))),
         h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Commandes', 'Orders')), h('div', { class: 'value' }, String(r.orders)), trend(change(r.orders, p.orders))),
-        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), h('div', { class: 'value' }, fmtMoney(r.avgTicket)), trend(change(r.avgTicket, p.avgTicket)))),
+        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), kpiValue(fmtMoney(r.avgTicket)), trend(change(r.avgTicket, p.avgTicket)))),
       lineChart([
         { label: t('Période choisie', 'Selected period'), values: cur.map((d) => byCur.get(d) || 0) },
         { label: t('Période précédente', 'Previous period'), values: prev.map((d) => byPrev.get(d) || 0), dashed: true, color: '#94a3b8' },

@@ -1,6 +1,6 @@
 // Pro screens: margins per dish, deliveries, customer list and SMS promotions.
 import { get, post, patch, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay } from '../core.js';
-import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
+import { h, icon, pageHead, kpi, kpiValue, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
 import { openPayment } from './hospitality.js';
 
@@ -316,9 +316,9 @@ async function review(ctx) {
       const lvl = { good: 'good', bad: 'bad', warn: 'warn', info: '' };
       clear(out).append(
         h('div', { class: 'kpis' },
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), h('div', { class: 'value' }, fmtMoney(r.revenue)), trend(r.changes.revenue)),
+          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), kpiValue(fmtMoney(r.revenue)), trend(r.changes.revenue)),
           h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Commandes', 'Orders')), h('div', { class: 'value' }, String(r.orders)), trend(r.changes.orders)),
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), h('div', { class: 'value' }, fmtMoney(r.avgTicket)), trend(r.changes.avgTicket)),
+          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), kpiValue(fmtMoney(r.avgTicket)), trend(r.changes.avgTicket)),
           h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Marge brute', 'Gross margin')), h('div', { class: 'value' }, r.marginPct == null ? '—' : `${Math.round(r.marginPct)} %`), h('span', { class: 'muted small' }, t('sur les plats chiffrés', 'on costed dishes')))),
         h('p', { class: 'muted small' }, t(`Comparé à ${MONTH(r.previousMonth)} : ${fmtMoney(r.previous.revenue)}, ${r.previous.orders} commandes.`, `Compared with ${MONTH(r.previousMonth)}: ${fmtMoney(r.previous.revenue)}, ${r.previous.orders} orders.`)),
         h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Nos conseils pour le mois prochain', 'Our advice for next month'))),
