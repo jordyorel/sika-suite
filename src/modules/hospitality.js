@@ -6,6 +6,7 @@ import { newId, newToken, sha256 } from '../security.js';
 import { MOBILE_MONEY, mobileMoneyOf } from '../payments.js';
 import { hasFeature as hasFeatureOf } from '../plans.js';
 import { themeOf } from '../app.js';
+import { notify } from '../push.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
 const KINDS = [
@@ -241,6 +242,33 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return live.length > 0 && live.every((i) => i.status === 'served');
   };
 
+  // ---- push notifications to the staff's phones (src/push.js decides who gets what) ----
+  const placeFr = (o) => o.tableName || (o.type === 'delivery' ? `Livraison${o.delivery?.name ? ` · ${o.delivery.name}` : ''}` : 'À emporter');
+  const placeEn = (o) => o.tableName || (o.type === 'delivery' ? `Delivery${o.delivery?.name ? ` · ${o.delivery.name}` : ''}` : 'Takeaway');
+  const money = (company, n) => `${Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} ${['XAF', 'XOF'].includes(company.currency) ? 'FCFA' : (company.currency || '')}`.trim();
+  const lines = (items) => items.slice(0, 4).map((i) => `${i.qty} × ${i.name}`).join(', ') + (items.length > 4 ? '…' : '');
+  function push(store, company, type, page, title, body, extra = {}) {
+    notify(store, { companyId: company.id, module: id, type, url: `/#/app/${id}/${page}`, title, body, ...extra });
+  }
+  function announceMomo(store, company, order, batch) {
+    const label = MOBILE_MONEY[batch.momo.provider]?.label || 'Mobile Money';
+    push(store, company, 'momo', 'cashier', { fr: `${label} à vérifier · ${placeFr(order)}`, en: `${label} to check · ${placeEn(order)}` },
+      { fr: `${money(company, batch.momo.amount)} · réf. ${batch.momo.reference}`, en: `${money(company, batch.momo.amount)} · ref. ${batch.momo.reference}` }, { tag: `momo-${batch.id}` });
+  }
+  /** New dishes for the kitchen, and stock that just went under its threshold. */
+  function announceLines(ctx, order, added) {
+    const { store, company } = ctx;
+    if (added.items.length) {
+      push(store, company, 'toCook', 'kitchen',
+        { fr: `À préparer · ${placeFr(order)}`, en: `To prepare · ${placeEn(order)}` },
+        { fr: lines(added.items), en: lines(added.items) }, { tag: `cook-${order.id}`, except: ctx.user?.id });
+    }
+    for (const s of added.lowStock) {
+      push(store, company, 'lowStock', 'stock', { fr: 'Stock bas', en: 'Low stock' },
+        { fr: `${s.name} : ${s.qty} restant(s), seuil ${s.minQty}`, en: `${s.name}: ${s.qty} left, threshold ${s.minQty}` }, { tag: `stock-${s.id}` });
+    }
+  }
+
   function findOpenOrderForTable(store, cid, tableId) {
     return openOrdersOf(store, cid).find((o) => o.tableId === tableId) || null;
   }
@@ -290,6 +318,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
 
   function applyLines(store, cid, order, prepared, extra = {}) {
     const now = new Date().toISOString();
+    const added = { items: [], lowStock: [] };
     for (const l of prepared.lines) {
       const used = l.product.stockItemId ? round2(l.qty * (l.product.qtyPerUnit ?? 1)) : 0;
       order.items.push({
@@ -298,12 +327,16 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         stockItemId: l.product.stockItemId || null, stockUsed: used,
         unitCost: productUnitCost(store, cid, l.product), ...extra,
       });
+      added.items.push({ name: l.product.name, qty: l.qty });
     }
     for (const [sid, need] of prepared.needs) {
       const s = store.find(S('stock'), cid, sid);
+      const before = s.qty;
       s.qty = round2(s.qty - need);
       store.save(S('stock'), s);
+      if (s.minQty > 0 && before > s.minQty && s.qty <= s.minQty) added.lowStock.push(s);
     }
+    return added;
   }
 
   function restoreStock(store, cid, item) {
@@ -342,18 +375,21 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       openedAt: new Date().toISOString(),
       ...(delivery ? { type: 'delivery', delivery } : {}),
     };
-    applyLines(store, company.id, order, prepared, lineExtra);
+    const added = applyLines(store, company.id, order, prepared, lineExtra);
     computeTotals(order, company.taxRate);
-    return store.insert(S('orders'), order);
+    const saved = store.insert(S('orders'), order);
+    announceLines(ctx, saved, added);
+    return saved;
   }
 
   function addItems(ctx, order, items, lineExtra) {
     const { store, company } = ctx;
     if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande déjà clôturée / Order already closed');
     const prepared = prepareLines(store, company.id, items);
-    applyLines(store, company.id, order, prepared, lineExtra);
+    const added = applyLines(store, company.id, order, prepared, lineExtra);
     computeTotals(order, company.taxRate);
     store.save(S('orders'), order);
+    announceLines(ctx, order, added);
     return order;
   }
 
@@ -614,6 +650,14 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         closePaid(ctx, order, null);
       }
       ctx.store.save(S('orders'), order);
+      if (item.status === 'ready') {
+        push(ctx.store, ctx.company, 'ready', 'plan', { fr: `Prêt à servir · ${placeFr(order)}`, en: `Ready to serve · ${placeEn(order)}` },
+          { fr: lines([item]), en: lines([item]) }, { tag: `ready-${item.id}`, except: ctx.user.id });
+      } else if (item.status === 'served' && order.status === 'open' && allServed(order)) {
+        push(ctx.store, ctx.company, 'toCollect', 'cashier', { fr: `À encaisser · ${placeFr(order)}`, en: `To collect · ${placeEn(order)}` },
+          { fr: `Tout est servi · ${order.number} · ${money(ctx.company, order.total - (order.paidAmount || 0))}`, en: `All served · ${order.number} · ${money(ctx.company, order.total - (order.paidAmount || 0))}` },
+          { tag: `collect-${order.id}`, except: ctx.user.id });
+      }
       ctx.log = { action: `order.item_${item.status}`, detail: `${order.number} · ${item.name}` };
       return order;
     });
@@ -1315,6 +1359,11 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         batch.momo = { provider: payment, amount, reference, status: 'pending' };
       }
       ctx.store.save(S('orders'), order);
+      const count = order.items.filter((i) => i.batchId === batch.id).reduce((n, i) => n + i.qty, 0);
+      const who = batch.customerName ? ` · ${batch.customerName}` : '';
+      push(ctx.store, c, 'qr', 'plan', { fr: `Nouvelle commande QR · ${placeFr(order)}`, en: `New QR order · ${placeEn(order)}` },
+        { fr: `${count} article(s)${who}`, en: `${count} item(s)${who}` }, { tag: `qr-${batch.id}` });
+      if (batch.momo) announceMomo(ctx.store, c, order, batch);
       return new Reply(201, submitted(order, batch, key, c));
     }, { public: true });
 
@@ -1384,6 +1433,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         batch.momo = { provider: payment, amount, reference, status: 'pending' };
       }
       ctx.store.save(S('orders'), order);
+      if (batch.momo) announceMomo(ctx.store, c, order, batch);
       return batchView(order, batch, c);
     }, { public: true });
 
@@ -1439,6 +1489,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       batch.reviewId = rec.id;
       batch.review = { rating, comment };
       ctx.store.save(S('orders'), order);
+      const stars = `${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}`;
+      const said = comment ? ` · « ${comment.slice(0, 80)} »` : '';
+      push(ctx.store, c, 'review', 'reviews', { fr: 'Nouvel avis client', en: 'New guest review' },
+        { fr: `${stars}${name ? ` · ${name}` : ''}${said}`, en: `${stars}${name ? ` · ${name}` : ''}${said}` }, { tag: `review-${rec.id}` });
       return new Reply(201, batchView(order, batch, c));
     }, { public: true });
 

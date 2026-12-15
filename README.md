@@ -121,6 +121,21 @@ Mêmes mécanismes que le restaurant, plus :
 
 ---
 
+## Alertes et notifications du personnel
+
+- **Appli ouverte** : son, vibration (Android), bandeau en haut de l’écran et pastilles sur les onglets
+  (Cuisine, Tables, Caisse). Vérification toutes les 20 s (`GET /api/m/<module>/alerts`). Son coupable dans le menu.
+- **Téléphone verrouillé / appli fermée** : vraies notifications (Web Push standard, sans dépendance,
+  `src/push.js` + `public/sw.js`). Chacun les active dans le menu « Notifications du téléphone »,
+  ou depuis la suggestion du tableau de bord.
+  - Il faut une adresse **https** (adresse en ligne ou tunnel Cloudflare ; `localhost` marche aussi).
+  - Sur **iPhone** : iOS 16.4 ou plus, et l’appli ajoutée à l’écran d’accueil (Safari › Partager › Sur l’écran d’accueil).
+  - Le serveur crée ses clés VAPID au premier besoin et les garde dans la base. On peut les fixer avec
+    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (base64url) et `VAPID_SUBJECT` (`mailto:…` ou `https://…`).
+- Qui reçoit quoi : cuisine → plats à préparer ; serveur → plat prêt, commande QR ; caisse → commande QR,
+  Mobile Money à vérifier, commande servie à encaisser ; propriétaire/manager → commande QR, Mobile Money,
+  à encaisser, stock bas, nouvel avis ; barman → tout le service du bar.
+
 ## Rôles et autorisations
 
 | Rôle | Accès |

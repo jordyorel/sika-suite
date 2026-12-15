@@ -2,12 +2,13 @@
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, invoiceReceipt, momoReceipt, partialReceipt, receiptSettings, receiptLogo } from '../receipt.js';
-import { h, icon, pageHead, kpi, kpiValue, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
+import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
 import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
+import { pushPrompt } from '../push.js';
 
 const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
 // Each dashboard figure opens the screen where it is acted on.
@@ -63,6 +64,7 @@ async function dashboard(ctx) {
       ? h('a', { class: 'notice', href: `#/app/${mod.id}/review`, style: { textDecoration: 'none' } }, icon('doc'),
         h('span', {}, h('b', {}, t('Votre bilan du mois dernier est prêt. ', 'Last month’s review is ready. ')), t('Chiffres, comparaison et conseils pour ce mois-ci.', 'Figures, comparison and advice for this month.')))
       : '',
+    pushPrompt(),
     kpiGrid,
     h('div', { class: 'grid-2' }, salesCard, stockCard),
     openCard);
@@ -987,6 +989,45 @@ async function qr(ctx) {
 /* ============================================================================
    Sales reports
    ============================================================================ */
+/* ---- report building blocks ---- */
+const change = (a, b) => (b > 0 ? ((a - b) / b) * 100 : null);
+function daysBetween(a, b) {
+  const out = [];
+  for (let ts = Date.parse(`${a}T12:00:00Z`); ts <= Date.parse(`${b}T12:00:00Z`) && out.length < 400; ts += 864e5) out.push(new Date(ts).toISOString().slice(0, 10));
+  return out;
+}
+/** ▲ 12 % in green, ▼ 8 % in red, — when there is nothing to compare with. */
+function trendChip(pct) {
+  if (pct == null) return h('span', { class: 'chip-trend none', title: t('Pas de ventes sur la période précédente', 'No sales in the previous period') }, '—');
+  const up = pct >= 0;
+  return h('span', { class: `chip-trend ${up ? 'up' : 'down'}` }, `${up ? '▲' : '▼'} ${Math.abs(Math.round(pct))} %`);
+}
+function cmpItem(label, now, before, pct) {
+  return h('div', { class: 'cmp-item' },
+    h('div', { class: 'cmp-label' }, label),
+    h('div', { class: 'cmp-now' }, h('b', {}, now), pct == null ? null : trendChip(pct)),
+    h('div', { class: 'cmp-before' }, `${t('avant', 'before')} : ${before}`));
+}
+/** Name, amount and share of the total, with a thin bar (payment methods, categories). */
+function shareList(rows, total) {
+  return h('div', { class: 'share-list' }, ...rows.map((x) => {
+    const pct = (x.value / (total || 1)) * 100;
+    return h('div', { class: 'share-row' },
+      h('div', { class: 'share-line' }, h('span', { class: 'share-name' }, x.name),
+        h('span', { class: 'share-val' }, h('b', {}, fmtMoney(x.value)), h('small', {}, `${Math.round(pct)} %`))),
+      h('div', { class: 'share-bar' }, h('i', { style: { width: `${pct}%` } })));
+  }));
+}
+/** Best sellers: rank, name, quantity and revenue on two short lines (no repeated column titles). */
+function rankList(items) {
+  const top = Math.max(1, ...items.map((p) => p.revenue));
+  return h('ol', { class: 'rank-list' }, ...items.map((p, i) => h('li', { class: `rank-item${i < 3 ? ` top${i + 1}` : ''}` },
+    h('span', { class: 'rank-n' }, String(i + 1)),
+    h('div', { class: 'rank-main' },
+      h('div', { class: 'rank-line' }, h('span', { class: 'rank-name' }, p.name), h('b', { class: 'rank-rev' }, fmtMoney(p.revenue))),
+      h('div', { class: 'rank-sub' }, h('span', {}, `${p.qty} ${t('vendu(s)', 'sold')}`), h('div', { class: 'share-bar' }, h('i', { style: { width: `${(p.revenue / top) * 100}%` } })))))));
+}
+
 async function reports(ctx) {
   const { content, mod } = ctx;
   const base = apiBase(mod);
@@ -1015,8 +1056,7 @@ async function reports(ctx) {
     h('button', { class: 'btn', type: 'button', onclick: exportCsv }, icon('doc'), t('Exporter CSV', 'Export CSV'))),
     h('div', { class: 'toolbar' },
       h('div', { class: 'segmented' }, ...presetEls),
-      h('div', { class: 'date-range' }, from, h('span', {}, '→'), to,
-        h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: custom }, t('Afficher', 'Show')))),
+      dateRange(from, to, custom)),
     out);
 
   async function load() {
@@ -1025,22 +1065,25 @@ async function reports(ctx) {
       current = await get(`${base}/reports?from=${from.value}&to=${to.value}${detailed ? '&compare=1' : ''}`);
       const r = current;
       const payTotal = Object.values(r.byPayment).reduce((a, b) => a + b, 0) || 1;
+      // The revenue leads (wide card); the other figures sit two by two under it.
+      const hero = kpi({ label: t('Chiffre d’affaires TTC', 'Revenue incl. tax'), value: fmtMoney(r.revenue), iconName: 'cash' });
+      if (r.previous && change(r.revenue, r.previous.revenue) != null) hero.append(h('div', { class: 'hero-trend' }, trendChip(change(r.revenue, r.previous.revenue)), h('span', {}, t('vs période précédente', 'vs previous period'))));
+      // Every day of the period, sold or not, so a quiet day shows as a gap rather than disappearing.
+      const sold = new Map(r.byDay.map((d) => [d.date, d.revenue]));
+      const days = daysBetween(r.from || from.value, r.to || to.value);
+      const dayBars = days.length <= 62 ? days.map((d) => ({ label: fmtDate(d).slice(0, 6), value: sold.get(d) || 0 })) : r.byDay.map((d) => ({ label: fmtDate(d.date).slice(0, 6), value: d.revenue }));
       clear(out).append(
-        h('div', { class: 'kpis' },
-          kpi({ label: t('Chiffre d’affaires TTC', 'Revenue incl. tax'), value: fmtMoney(r.revenue) }),
-          kpi({ label: t('Factures', 'Invoices'), value: r.orders }),
-          kpi({ label: t('Panier moyen', 'Average ticket'), value: fmtMoney(r.avgTicket) }),
-          kpi({ label: t('TVA collectée', 'Tax collected'), value: fmtMoney(r.tax) }),
-          kpi({ label: t('Commandes annulées', 'Cancelled orders'), value: r.cancelled })),
+        h('div', { class: 'kpis report-kpis' },
+          hero,
+          kpi({ label: t('Factures', 'Invoices'), value: r.orders, iconName: 'receipt' }),
+          kpi({ label: t('Panier moyen', 'Average ticket'), value: fmtMoney(r.avgTicket), iconName: 'cart' }),
+          kpi({ label: t('TVA collectée', 'Tax collected'), value: fmtMoney(r.tax), iconName: 'invoice' }),
+          kpi({ label: t('Commandes annulées', 'Cancelled orders'), value: r.cancelled, iconName: 'close' })),
         h('div', { class: 'grid-2' },
           h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Chiffre d’affaires par jour', 'Revenue by day'))),
-            r.byDay.length ? barChart(r.byDay.map((d) => ({ label: fmtDate(d.date).slice(0, 6), value: d.revenue }))) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'chart')),
+            r.byDay.length ? barChart(dayBars) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'chart')),
           h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Modes de paiement', 'Payment methods'))),
-            h('div', { class: 'stack' }, ...Object.entries(r.byPayment).filter(([, v]) => v > 0).map(([m, v]) => h('div', {},
-              h('div', { class: 'gap', style: { justifyContent: 'space-between' } }, h('span', {}, lbl(METHOD_LABEL[m])), h('b', {}, fmtMoney(v))),
-              h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--p-100)', overflow: 'hidden', marginTop: '.3rem' } },
-                h('div', { style: { width: `${(v / payTotal) * 100}%`, height: '100%', background: 'linear-gradient(90deg,var(--p-500),var(--p-800))' } })))))
-          )),
+            shareList(Object.entries(r.byPayment).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => ({ name: lbl(METHOD_LABEL[m]), value: v })), payTotal))),
         (() => {
           // Peak hours: only the opening hours that had orders, from the first to the last.
           const hours = (r.byHour || []).filter((x) => x.orders > 0);
@@ -1053,12 +1096,7 @@ async function reports(ctx) {
         })(),
         r.previous ? detailedCharts(r) : null,
         h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Meilleures ventes', 'Best sellers'))),
-          r.topProducts.length ? table([
-            { label: '#', render: (p) => r.topProducts.indexOf(p) + 1 },
-            { label: t('Produit', 'Product'), render: (p) => p.name },
-            { label: t('Quantité', 'Quantity'), className: 'right', render: (p) => p.qty },
-            { label: t('Chiffre d’affaires', 'Revenue'), className: 'right', render: (p) => fmtMoney(p.revenue) },
-          ], r.topProducts) : empty(t('Aucun article vendu.', 'No items sold.'), 'tag')),
+          r.topProducts.length ? rankList(r.topProducts) : empty(t('Aucun article vendu.', 'No items sold.'), 'tag')),
       );
     } catch (err) { toastError(err); }
   }
@@ -1066,10 +1104,8 @@ async function reports(ctx) {
   /** Premium: this period against the one just before, weekdays and categories. */
   function detailedCharts(r) {
     const p = r.previous;
-    const change = (a, b) => (b > 0 ? ((a - b) / b) * 100 : null);
-    const span = (a, b) => { const out = []; for (let ts = Date.parse(`${a}T12:00:00Z`); ts <= Date.parse(`${b}T12:00:00Z`); ts += 864e5) out.push(new Date(ts).toISOString().slice(0, 10)); return out; };
-    const cur = span(r.from, r.to);
-    const prev = span(p.from, p.to);
+    const cur = daysBetween(r.from, r.to);
+    const prev = daysBetween(p.from, p.to);
     const byCur = new Map(r.byDay.map((d) => [d.date, d.revenue]));
     const byPrev = new Map(p.byDay.map((d) => [d.date, d.revenue]));
     const order = [1, 2, 3, 4, 5, 6, 0];
@@ -1078,10 +1114,10 @@ async function reports(ctx) {
     return h('div', { class: 'stack' },
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Comparaison avec la période précédente', 'Compared with the previous period')),
         h('span', { class: 'muted small' }, `${fmtDate(p.from)} → ${fmtDate(p.to)}`)),
-      h('div', { class: 'kpis' },
-        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), kpiValue(fmtMoney(r.revenue)), trend(change(r.revenue, p.revenue))),
-        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Commandes', 'Orders')), h('div', { class: 'value' }, String(r.orders)), trend(change(r.orders, p.orders))),
-        h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), kpiValue(fmtMoney(r.avgTicket)), trend(change(r.avgTicket, p.avgTicket)))),
+      h('div', { class: 'cmp' },
+        cmpItem(t('Chiffre d’affaires', 'Revenue'), fmtMoney(r.revenue), fmtMoney(p.revenue), change(r.revenue, p.revenue)),
+        cmpItem(t('Commandes', 'Orders'), String(r.orders), String(p.orders), change(r.orders, p.orders)),
+        cmpItem(t('Panier moyen', 'Average ticket'), fmtMoney(r.avgTicket), fmtMoney(p.avgTicket), change(r.avgTicket, p.avgTicket))),
       lineChart([
         { label: t('Période choisie', 'Selected period'), values: cur.map((d) => byCur.get(d) || 0) },
         { label: t('Période précédente', 'Previous period'), values: prev.map((d) => byPrev.get(d) || 0), dashed: true, color: '#94a3b8' },
@@ -1090,10 +1126,7 @@ async function reports(ctx) {
         h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Moyenne par jour de la semaine', 'Average by weekday'))),
           barChart(order.map((d) => { const w = r.byWeekday[d]; return { label: wdName(d), value: w.days ? w.revenue / w.days : 0 }; }))),
         h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Ventes par catégorie', 'Sales by category'))),
-          r.byCategory.length ? h('div', { class: 'stack' }, ...r.byCategory.map((c) => h('div', {},
-            h('div', { class: 'gap', style: { justifyContent: 'space-between' } }, h('span', {}, c.name), h('b', {}, `${fmtMoney(c.revenue)} · ${Math.round((c.revenue / catTotal) * 100)} %`)),
-            h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--p-100)', overflow: 'hidden', marginTop: '.3rem' } },
-              h('div', { style: { width: `${(c.revenue / catTotal) * 100}%`, height: '100%', background: 'linear-gradient(90deg,var(--p-500),var(--p-800))' } })))))
+          r.byCategory.length ? shareList(r.byCategory.map((c) => ({ name: c.name, value: c.revenue })), catTotal)
             : empty(t('Aucune vente.', 'No sales.'), 'chart'))));
   }
 

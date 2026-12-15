@@ -455,6 +455,80 @@ test('live alerts: each role only gets the events of its job', async () => {
   assert.equal((await call('GET', '/api/m/restaurant/alerts')).status, 401);
 });
 
+test('push notifications: encrypted, signed, sent to the right roles, refused for foreign addresses', async () => {
+  const crypto = await import('node:crypto');
+  const hmac = (k, d) => crypto.createHmac('sha256', k).update(d).digest();
+  // A fake phone: its own keys, as a browser would create them.
+  const phone = (name) => {
+    const ecdh = crypto.createECDH('prime256v1');
+    ecdh.generateKeys();
+    const auth = crypto.randomBytes(16);
+    return { ecdh, auth, endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+      sub: { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } } };
+  };
+  const open = (p, body) => { // RFC 8291 decryption, as the phone does it
+    const salt = body.subarray(0, 16); const idlen = body[20]; const asPub = body.subarray(21, 21 + idlen); const ct = body.subarray(21 + idlen);
+    const ikm = hmac(hmac(p.auth, p.ecdh.computeSecret(asPub)), Buffer.concat([Buffer.from('WebPush: info\0'), p.ecdh.getPublicKey(), asPub, Buffer.from([1])]));
+    const prk = hmac(salt, ikm);
+    const d = crypto.createDecipheriv('aes-128-gcm', hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01', 'binary')).subarray(0, 16), hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01', 'binary')).subarray(0, 12));
+    d.setAuthTag(ct.subarray(-16));
+    const plain = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
+    return JSON.parse(plain.subarray(0, -1).toString());
+  };
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith('https://fcm.googleapis.com/')) return realFetch(url, opts);
+    sent.push({ url: String(url), headers: opts.headers, body: Buffer.from(opts.body) });
+    return new Response(null, { status: String(url).endsWith('/gone') ? 410 : 201 });
+  };
+  try {
+    const { publicKey } = (await call('GET', '/api/push', { token: owner })).body;
+    assert.equal(Buffer.from(publicKey, 'base64url').length, 65);
+    for (const endpoint of ['http://127.0.0.1:3000/x', 'https://evil.example.com/push', 'https://fcm.googleapis.com.evil.io/x']) {
+      const bad = await call('POST', '/api/push/subscribe', { token: owner, body: { endpoint, keys: phone('x').sub.keys } });
+      assert.equal(bad.status, 400, `refused: ${endpoint}`);
+    }
+    const cookPhone = phone('cook');
+    const ownerPhone = phone('owner');
+    const gonePhone = phone('gone');
+    assert.equal((await call('POST', '/api/push/subscribe', { token: kitchen, body: cookPhone.sub })).status, 200);
+    assert.equal((await call('POST', '/api/push/subscribe', { token: owner, body: ownerPhone.sub })).status, 200);
+    assert.equal((await call('POST', '/api/push/subscribe', { token: cashier, body: gonePhone.sub })).status, 200);
+
+    await call('POST', `/api/public/restaurant/${ids.companyId}/order`, { body: { tableId: ids.qrKey, customerName: 'Awa', items: [{ productId: ids.prod2, qty: 3 }] } });
+    await new Promise((r) => setTimeout(r, 100));
+    const got = (p) => sent.filter((s) => s.url === p.endpoint).map((s) => open(p, s.body));
+    assert.deepEqual(got(cookPhone).map((n) => n.title), ['À préparer · T1'], 'the cook gets the dishes, not the QR notice');
+    assert.match(got(cookPhone)[0].body, /3 × Eau/);
+    assert.equal(got(cookPhone)[0].url, '/#/app/restaurant/kitchen');
+    assert.deepEqual(got(ownerPhone).map((n) => n.title), ['Nouvelle commande QR · T1']);
+    assert.match(got(ownerPhone)[0].body, /3 article\(s\) · Awa/);
+    // Signed by the server's key, for the push service's origin.
+    const auth = sent[0].headers.Authorization;
+    const [, jwt, k] = auth.match(/^vapid t=([^,]+), k=(.+)$/);
+    assert.equal(k, publicKey);
+    const [hd, cl, sig] = jwt.split('.');
+    assert.equal(JSON.parse(Buffer.from(cl, 'base64url')).aud, 'https://fcm.googleapis.com');
+    const pub = Buffer.from(publicKey, 'base64url');
+    const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') }, format: 'jwk' });
+    assert.ok(crypto.verify('sha256', Buffer.from(`${hd}.${cl}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+    // The phone that answered 410 (app uninstalled) is forgotten.
+    assert.ok(sent.some((s) => s.url === gonePhone.endpoint));
+    assert.equal((await call('GET', '/api/push', { token: cashier })).body.devices, 0);
+    // Test notification, and sign-out unsubscribes the phone.
+    sent.length = 0;
+    assert.equal((await call('POST', '/api/push/test', { token: owner })).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(got(ownerPhone).map((n) => n.title), ['Notifications activées ✅']);
+    assert.equal((await call('POST', '/api/push/unsubscribe', { token: kitchen, body: { endpoint: cookPhone.endpoint } })).status, 200);
+    assert.equal((await call('GET', '/api/push', { token: kitchen })).body.devices, 0);
+    assert.equal((await call('POST', '/api/push/unsubscribe', { token: owner, body: { endpoint: ownerPhone.endpoint } })).status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('mobile money (pilot): guest pays the venue directly, the cashier confirms', async () => {
   const cid = ids.companyId;
   // Not offered until the venue enters its merchant number.

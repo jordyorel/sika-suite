@@ -7,6 +7,7 @@ import path from 'node:path';
 import { HttpError, Reply, RawReply, StreamReply, Router, readJson, sendError, sendJson, sendRaw, decodeImage } from './http.js';
 import { hashPassword, verifyPassword, newToken, sha256, newId, rateLimiter, SECURITY_HEADERS } from './security.js';
 import { ROLES, permsFor, can } from './roles.js';
+import { vapidKeys, subscribe, unsubscribe, subscriptionsOf, notify } from './push.js';
 import { validate, storageKey, summarise, newestFirst } from './collections.js';
 import { restaurant } from './modules/restaurant.js';
 import { bar } from './modules/bar.js';
@@ -216,7 +217,36 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }, { public: true });
 
   router.add('POST', '/api/auth/logout', (ctx) => {
+    // The phone stops receiving this account's notifications.
+    if (ctx.body?.pushEndpoint) unsubscribe(store, ctx.user, ctx.body.pushEndpoint);
     store.deleteSession(ctx.tokenHash);
+    return { ok: true };
+  });
+
+  // =========================================================================
+  // Push notifications (phone locked or app closed): see src/push.js
+  // =========================================================================
+  router.add('GET', '/api/push', (ctx) => ({
+    publicKey: vapidKeys(store).publicKey,
+    devices: subscriptionsOf(store, ctx.user).length,
+  }));
+  router.add('POST', '/api/push/subscribe', (ctx) => {
+    requireCompany(ctx.company);
+    if (!subscribe(store, ctx.user, ctx.body)) throw new HttpError(400, 'invalid_subscription', 'Abonnement invalide / Invalid subscription');
+    ctx.log = { action: 'push.enabled', detail: '' };
+    return { ok: true };
+  });
+  router.add('POST', '/api/push/unsubscribe', (ctx) => {
+    unsubscribe(store, ctx.user, ctx.body?.endpoint);
+    return { ok: true };
+  });
+  router.add('POST', '/api/push/test', (ctx) => {
+    if (!subscriptionsOf(store, ctx.user).length) throw new HttpError(409, 'no_device', 'Aucun téléphone abonné / No subscribed phone');
+    notify(store, {
+      companyId: ctx.user.companyId, userId: ctx.user.id, type: 'test', url: '/#/app',
+      title: { fr: 'Notifications activées ✅', en: 'Notifications on ✅' },
+      body: { fr: 'Vous serez prévenu ici, même téléphone verrouillé.', en: 'You will be alerted here, even with the phone locked.' },
+    });
     return { ok: true };
   });
 

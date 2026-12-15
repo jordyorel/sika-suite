@@ -5,6 +5,7 @@ import { openStore } from '../../src/db.js';
 import { createApp } from '../../src/app.js';
 import { HttpError } from '../../src/http.js';
 import { toFetchHandler } from '../../src/serverless.js';
+import { pushesInFlight } from '../../src/push.js';
 
 let handler = null;
 
@@ -40,7 +41,11 @@ export default async (request, context) => {
     console.error('[sika-suite] démarrage impossible :', err);
     return Response.json({ error: { code: 'not_configured', message: 'Service indisponible / Service unavailable' } }, { status: 503 });
   }
-  return handler(request, context);
+  const response = await handler(request, context);
+  // Phone notifications leave after the answer: keep the function alive until they are sent.
+  if (context?.waitUntil) context.waitUntil(pushesInFlight());
+  else await pushesInFlight();
+  return response;
 };
 
 export const config = { path: '/api/*' };

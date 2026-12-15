@@ -13,6 +13,7 @@ import { appearancePage } from './views/appearance.js';
 import { sitesPage } from './views/sites.js';
 import { platformPage } from './views/platform.js';
 import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
+import { registerWorker, syncPush, forgetSync, currentEndpoint, pushSwitch } from './push.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
 
 const root = document.getElementById('app');
@@ -109,6 +110,8 @@ function shell(activeMod, activePage) {
       h('label', { class: 'check side-sound' },
         h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }),
         icon('bell'), t('Sons des alertes', 'Alert sounds')),
+      // Real notifications on this phone, even locked (see push.js).
+      pushSwitch(),
       h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
 
   const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
@@ -141,6 +144,7 @@ function shell(activeMod, activePage) {
   const banner = state.meta.company?.demo ? demoBanner() : activePage === 'subscription' ? null : subscriptionBanner();
   if (banner) content.before(banner);
   startAlerts(meta, activePage);
+  syncPush(meta);
   applyBadges();
   return content;
 }
@@ -233,10 +237,18 @@ let sideScroll = 0;
 const brandMark = () => h('span', { class: 'brand-mark' }, icon('sparkle'));
 const initials = (name) => (name || '?').replace(/\(.*?\)/g, ' ').split(/\s+/).filter((p) => /^\p{L}/u.test(p)).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
 
-function logout() {
+async function logout() {
   stopAlerts();
+  forgetSync();
   const token = state.token;
-  if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  // This phone stops receiving the notifications of the account that leaves.
+  const pushEndpoint = await currentEndpoint();
+  if (token) {
+    fetch('/api/auth/logout', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(pushEndpoint ? { pushEndpoint } : {}),
+    }).catch(() => {});
+  }
   setToken(null);
   state.meta = null;
   go('/');
@@ -370,3 +382,4 @@ window.addEventListener('unhandledrejection', (e) => {
 
 window.addEventListener('hashchange', () => route());
 route();
+registerWorker();

@@ -373,3 +373,16 @@ export const download = (name, blob) => {
 };
 
 export const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+/**
+ * "From / To" dates with an apply button. A date picked on a phone applies at once
+ * (the button is then hidden), so there is nothing else to tap.
+ */
+export function dateRange(from, to, apply) {
+  from.addEventListener('change', apply);
+  to.addEventListener('change', apply);
+  return h('div', { class: 'date-range' },
+    h('label', { class: 'date-field' }, h('span', {}, t('Du', 'From')), from),
+    h('label', { class: 'date-field' }, h('span', {}, t('Au', 'To')), to),
+    h('button', { class: 'btn btn-primary btn-sm date-apply', type: 'button', onclick: apply }, t('Afficher', 'Show')));
+}

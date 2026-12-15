@@ -1,6 +1,6 @@
 // Pro screens: margins per dish, deliveries, customer list and SMS promotions.
 import { get, post, patch, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay } from '../core.js';
-import { h, icon, pageHead, kpi, kpiValue, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
+import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
 import { openPayment } from './hospitality.js';
 
@@ -29,12 +29,23 @@ export function periodPicker(onChange, { fromDays = -29 } = {}) {
   });
   const node = h('div', { class: 'toolbar' },
     h('div', { class: 'segmented' }, ...segs),
-    h('div', { class: 'date-range' }, from, h('span', {}, '→'), to,
-      h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => { segs.forEach((x) => x.classList.remove('on')); onChange(); } }, t('Afficher', 'Show'))));
+    dateRange(from, to, () => { segs.forEach((x) => x.classList.remove('on')); onChange(); }));
   return { node, get from() { return from.value; }, get to() { return to.value; } };
 }
 
 /* ============================== Margins per dish ============================== */
+/** One dish on three short lines: name and margin rate, price and cost, sold and margin earned. */
+function marginList(products, tone) {
+  return h('ul', { class: 'margin-list' }, ...products.map((p) => h('li', { class: 'margin-item' },
+    h('div', { class: 'mi-top' }, h('span', { class: 'mi-name' }, p.name), badge(pct(p.marginPct), tone(p.marginPct))),
+    h('div', { class: 'mi-sub' },
+      h('span', {}, `${t('Prix', 'Price')} ${fmtMoney(p.price)}`),
+      h('span', {}, `${t('Coût', 'Cost')} `, p.unitCost == null ? h('em', {}, t('à renseigner', 'missing')) : fmtMoney(p.unitCost))),
+    h('div', { class: 'mi-foot' },
+      h('span', {}, `${p.qty} ${t('vendu(s)', 'sold')}`),
+      p.margin == null ? h('span', { class: 'muted' }, '—') : h('b', {}, `+ ${fmtMoney(p.margin)}`)))));
+}
+
 async function margins(ctx) {
   const { content, mod } = ctx;
   const out = h('div', { class: 'stack' }, loading());
@@ -49,16 +60,22 @@ async function margins(ctx) {
       current = await get(`${apiBase(mod)}/margins?from=${period.from}&to=${period.to}`);
       const r = current;
       const tone = (p) => (p == null ? 'grey' : p < 30 ? 'danger' : p < 55 ? 'warn' : 'ok');
+      // The gross margin leads, with its rate; sales and ingredient cost side by side under it.
+      const hero = kpi({ label: t('Marge brute', 'Gross margin'), value: fmtMoney(r.totals.margin), iconName: 'wallet' });
+      if (r.totals.marginPct != null) hero.append(h('div', { class: 'hero-trend' }, h('span', { class: 'chip-trend up' }, pct(r.totals.marginPct)), h('span', {}, t('de marge sur les ventes', 'margin on sales'))));
       clear(out).append(
-        h('div', { class: 'kpis' },
-          kpi({ label: t('Ventes (plats chiffrés)', 'Sales (costed dishes)'), value: fmtMoney(r.totals.revenue) }),
-          kpi({ label: t('Coût des ingrédients', 'Ingredient cost'), value: fmtMoney(r.totals.cost) }),
-          kpi({ label: t('Marge brute', 'Gross margin'), value: fmtMoney(r.totals.margin) }),
-          kpi({ label: t('Taux de marge', 'Margin rate'), value: pct(r.totals.marginPct) })),
-        r.missingCost ? h('div', { class: 'notice' }, icon('bell'), h('span', {},
-          t(`${r.missingCost} produit(s) sans coût : liez-les à un article de stock (avec son coût unitaire) ou indiquez leur « Coût de revient par portion » dans Produits & prix.`,
-            `${r.missingCost} product(s) have no cost: link them to a stock item (with its unit cost) or fill in “Cost per serving” in Products & prices.`))) : null,
-        h('div', { class: 'card' }, table([
+        h('div', { class: 'kpis report-kpis report-kpis-2' },
+          hero,
+          kpi({ label: t('Ventes (plats chiffrés)', 'Sales (costed dishes)'), value: fmtMoney(r.totals.revenue), iconName: 'cash' }),
+          kpi({ label: t('Coût des ingrédients', 'Ingredient cost'), value: fmtMoney(r.totals.cost), iconName: 'box' })),
+        r.missingCost ? h('a', { class: 'notice notice-link', href: `#/app/${mod.id}/products` }, icon('bell'), h('span', {},
+          h('b', {}, t(`${r.missingCost} produit(s) sans coût. `, `${r.missingCost} product(s) without cost. `)),
+          t('Indiquez leur coût de revient dans Produits & prix pour voir leur marge.', 'Enter their cost in Products & prices to see their margin.')),
+          h('span', { class: 'notice-go' }, '›')) : null,
+        // Phone: one short block per dish. Computer: the full table.
+        h('div', { class: 'card only-narrow' }, h('div', { class: 'card-head' }, h('h3', {}, t('Par plat', 'Per dish'))),
+          r.products.length ? marginList(r.products, tone) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'chart')),
+        h('div', { class: 'card only-wide' }, table([
           { label: t('Produit', 'Product'), render: (p) => p.name },
           { label: t('Prix', 'Price'), className: 'right', render: (p) => fmtMoney(p.price) },
           { label: t('Coût / portion', 'Cost / serving'), className: 'right', render: (p) => (p.unitCost == null ? h('span', { class: 'muted' }, t('à renseigner', 'missing')) : fmtMoney(p.unitCost)) },
@@ -222,7 +239,9 @@ export { fmtDate };
 const SERIES_COLORS = ['var(--p-600, #7c3aed)', '#f59e0b', '#0ea5e9', '#16a34a', '#e11d48', '#64748b'];
 /** Simple SVG line chart: series = [{ label, values: [n…] }], labels = x labels. */
 export function lineChart(series, labels, { money = true } = {}) {
-  const W = 640; const H = 220; const P = { l: 46, r: 10, t: 12, b: 26 };
+  // Drawn at the phone's own scale, so the axis text stays readable instead of shrinking.
+  const narrow = window.innerWidth < 700;
+  const W = narrow ? 340 : 640; const H = narrow ? 190 : 220; const P = { l: narrow ? 36 : 46, r: 8, t: 12, b: 24 };
   const max = Math.max(1, ...series.flatMap((s) => s.values));
   const n = Math.max(2, labels.length);
   const x = (i) => P.l + (i * (W - P.l - P.r)) / (n - 1);
@@ -235,13 +254,13 @@ export function lineChart(series, labels, { money = true } = {}) {
     svg.append(el('line', { x1: P.l, x2: W - P.r, y1: y(v), y2: y(v), stroke: '#e5e7eb' }));
     const tx = el('text', { x: P.l - 6, y: y(v) + 4, 'text-anchor': 'end' }); tx.textContent = compactNum(v); svg.append(tx);
   }
-  const step = Math.ceil(labels.length / 10);
+  const step = Math.ceil(labels.length / (narrow ? 6 : 10));
   labels.forEach((l, i) => { if (i % step) return; const tx = el('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }); tx.textContent = l; svg.append(tx); });
   series.forEach((s, si) => {
     const pts = s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
     svg.append(el('polyline', { points: pts, fill: 'none', stroke: s.color || SERIES_COLORS[si % SERIES_COLORS.length], 'stroke-width': 2.5, 'stroke-dasharray': s.dashed ? '6 5' : '', 'stroke-linejoin': 'round' }));
     s.values.forEach((v, i) => {
-      const c = el('circle', { cx: x(i), cy: y(v), r: 3, fill: s.color || SERIES_COLORS[si % SERIES_COLORS.length] });
+      const c = el('circle', { cx: x(i), cy: y(v), r: narrow && s.values.length > 14 ? 0 : 3, fill: s.color || SERIES_COLORS[si % SERIES_COLORS.length] });
       const title = el('title', {}); title.textContent = `${s.label} · ${labels[i]} : ${money ? fmtMoney(v) : v}`; c.append(title);
       svg.append(c);
     });
