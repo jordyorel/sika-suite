@@ -169,6 +169,21 @@ test('dashboard: an order fully served but not paid counts as "to collect", not 
   assert.equal(await kpi('toCollect'), toCollect);
 });
 
+test('offline orders: sent again with the same key, they are kept once', async () => {
+  const clientKey = 'k'.repeat(10) + Date.now().toString(36) + 'abcdef';
+  const body = { items: [{ productId: ids.prod2, qty: 2 }], clientKey, takenAt: new Date(Date.now() - 60000).toISOString() };
+  const first = await call('POST', '/api/m/restaurant/orders', { token: waiter, body });
+  assert.equal(first.status, 201);
+  assert.ok(first.body.offlineAt, 'the time it was taken offline is kept');
+  const again = await call('POST', '/api/m/restaurant/orders', { token: waiter, body });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.id, first.body.id);
+  assert.equal(again.body.items.length, first.body.items.length, 'no dish added twice');
+  const sameNumber = (await call('GET', '/api/m/restaurant/orders?status=open', { token: owner })).body.filter((o) => o.id === first.body.id);
+  assert.equal(sameNumber.length, 1);
+  await call('POST', `/api/m/restaurant/orders/${first.body.id}/cancel`, { token: cashier });
+});
+
 test('table shows as occupied while the order is open', async () => {
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
   const t = plan.body.find((x) => x.id === ids.table);
@@ -1122,4 +1137,107 @@ test('subscription: offers unlock features, checked by the server', async () => 
 test('an active trial is not flagged as expired', async () => {
   const meta = await call('GET', '/api/meta', { token: owner });
   assert.equal(meta.body.company.trialExpired, false);
+});
+
+test('paid banners: the Sika team runs them on the home page, counts views and clicks, invoices the venue', async () => {
+  const sup = store.getUserByEmail('other@test.io');
+  store.saveUser({ ...sup, superAdmin: true });
+  const png = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex').toString('base64')}`;
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+  // Only the Sika team manages them; a venue owner cannot.
+  assert.equal((await call('POST', '/api/platform/ads', { token: owner, body: { title: 'X', image: png } })).status, 403);
+  // A link must be https or a phone number (no javascript: link on our home page).
+  assert.equal((await call('POST', '/api/platform/ads', { token: other, body: { title: 'X', image: png, link: 'javascript:alert(1)' } })).status, 400);
+  assert.equal((await call('POST', '/api/platform/ads', { token: other, body: { title: 'Sans photo' } })).status, 400);
+
+  const made = await call('POST', '/api/platform/ads', { token: other, body: {
+    title: 'Chez Test · grillades', eyebrow: 'Poto-Poto', link: 'https://wa.me/242060000000', image: png, companyId: ids.companyId, from: day(-1), to: day(10),
+  } });
+  assert.equal(made.status, 200);
+  assert.equal(made.body.live, true);
+  // One that has not started yet is not shown.
+  await call('POST', '/api/platform/ads', { token: other, body: { title: 'Plus tard', image: png, from: day(5), to: day(9) } });
+
+  const shown = await call('GET', '/api/ads');
+  assert.deepEqual(shown.body.map((a) => a.title), ['Chez Test · grillades']);
+  assert.equal(shown.body[0].link, 'https://wa.me/242060000000');
+  const img = await fetch(base + shown.body[0].image);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+
+  // Clicks: one per visitor and hour.
+  await call('POST', `/api/ads/${made.body.id}/click`, { body: {} });
+  await call('POST', `/api/ads/${made.body.id}/click`, { body: {} });
+  const listed = (await call('GET', '/api/platform/ads', { token: other })).body.find((a) => a.id === made.body.id);
+  assert.equal(listed.clicks, 1);
+  assert.equal(listed.views, 1);
+
+  // Payment → a paid invoice in the venue's name, for the banner.
+  const paid = await call('POST', `/api/platform/ads/${made.body.id}/payment`, { token: other, body: { amount: 25000, method: 'mtn' } });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.invoice.kind, 'ad');
+  assert.equal(paid.body.invoice.companyId, ids.companyId);
+  assert.equal(paid.body.ad.paid, 25000);
+
+  // Switched off: gone from the home page at once.
+  await call('PUT', `/api/platform/ads/${made.body.id}`, { token: other, body: { active: false } });
+  assert.equal((await call('GET', '/api/ads')).body.length, 0);
+  assert.equal((await call('DELETE', `/api/platform/ads/${made.body.id}`, { token: other })).status, 200);
+});
+
+
+// A venue and its owner made straight in the database (sign-up is limited to 5 an hour per address).
+async function venueFor(email, name) {
+  const c = store.insertCompany({ name, currency: 'XAF', taxRate: 0, language: 'fr', establishmentType: 'restaurant', modules: ['restaurant'], counters: {},
+    trialEndsAt: new Date(Date.now() + 7 * 864e5).toISOString() });
+  store.insertUser({ companyId: c.id, name: `${name} Owner`, email, role: 'owner', passwordHash: hashPassword('Password123!'), active: true });
+  const token = (await call('POST', '/api/auth/login', { body: { email, password: 'Password123!' } })).body.token;
+  return { cid: c.id, token };
+}
+
+test('security: choosing a plan again never reopens free use, and a paid period is kept', async () => {
+  const { cid, token: tok } = await venueFor('grace@test.io', 'Grace Test');
+  // Trial over, offer chosen long ago, grace over: the account is blocked.
+  const c = store.getCompany(cid);
+  const longAgo = new Date(Date.now() - 60 * 864e5).toISOString();
+  store.saveCompany({ ...c, trialEndsAt: longAgo, plan: 'pro', graceUsedAt: longAgo, subscription: { status: 'payment_pending', chosenAt: longAgo } });
+  assert.equal((await call('GET', '/api/meta', { token: tok })).body.company.subscription.status, 'expired');
+  // Picking an offer again (the same or another) does not open a new free period.
+  await call('PUT', '/api/subscription', { token: tok, body: { plan: 'premium' } });
+  await call('PUT', '/api/subscription', { token: tok, body: { plan: 'pro' } });
+  assert.equal((await call('GET', '/api/meta', { token: tok })).body.company.subscription.status, 'expired');
+  assert.equal((await call('POST', '/api/m/restaurant/categories', { token: tok, body: { name: 'X' } })).status, 402);
+
+  // Paid customer: changing offer keeps the paid period and the current offer until the team switches it.
+  const paid = store.getCompany(cid);
+  store.saveCompany({ ...paid, plan: 'essentiel', subscription: { status: 'active', paidUntil: '2099-12-31' } });
+  const up = await call('PUT', '/api/subscription', { token: tok, body: { plan: 'premium' } });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.requestedPlan, 'premium');
+  const after = (await call('GET', '/api/meta', { token: tok })).body.company.subscription;
+  assert.equal(after.plan, 'essentiel');
+  assert.equal(after.status, 'active');
+  assert.equal(after.paidUntil, '2099-12-31');
+  assert.equal(after.requestedPlan, 'premium');
+});
+
+test('security: a new password ends the other sessions; malformed addresses and odd names are refused', async () => {
+  await venueFor('sess@test.io', 'Sess Test');
+  const a = (await call('POST', '/api/auth/login', { body: { email: 'sess@test.io', password: 'Password123!' } })).body.token;
+  const b = (await call('POST', '/api/auth/login', { body: { email: 'sess@test.io', password: 'Password123!' } })).body.token;
+  assert.equal((await call('POST', '/api/auth/password', { token: a, body: { current: 'Password123!', password: 'Another12345!' } })).status, 200);
+  assert.equal((await call('GET', '/api/meta', { token: a })).status, 200);
+  assert.equal((await call('GET', '/api/meta', { token: b })).status, 401);
+
+  // A member whose password the boss resets is signed out.
+  const m = await call('POST', '/api/members', { token: a, body: { name: 'Wanda Waiter', email: 'wanda@test.io', password: 'Password123', role: 'waiter' } });
+  const w = (await call('POST', '/api/auth/login', { body: { email: 'wanda@test.io', password: 'Password123' } })).body.token;
+  await call('PUT', `/api/members/${m.body.id}`, { token: a, body: { password: 'Reset123456' } });
+  assert.equal((await call('GET', '/api/meta', { token: w })).status, 401);
+
+  for (const name of ['__proto__', 'constructor', 'toString']) {
+    assert.equal((await call('GET', `/api/m/restaurant/${name}`, { token: a })).status, 404);
+  }
+  assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400);
 });

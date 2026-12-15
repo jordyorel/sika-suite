@@ -1,6 +1,7 @@
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
+import { registerAdRoutes } from './ads.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,6 +107,25 @@ function enabledModules(company) {
   return Object.values(MODULES).filter((m) => m.id === ESTABLISHMENT_TYPES[establishmentType(company)].module);
 }
 
+/**
+ * The visitor's address. Behind a tunnel or a host's proxy (Cloudflare, Render…) every request
+ * comes from the proxy itself, so the limits against abuse would hit all visitors at once:
+ * the proxy's own header is trusted, but only when the request really comes from a proxy
+ * (local or private address), never from the open internet where anyone can forge it.
+ */
+const PRIVATE_PEER = /^(::1|127\.|::ffff:127\.|10\.|::ffff:10\.|192\.168\.|::ffff:192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::ffff:172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/i;
+export function clientIp(req) {
+  const peer = req.socket?.remoteAddress || 'unknown';
+  if (!PRIVATE_PEER.test(peer)) return peer;
+  const h = req.headers || {};
+  const cf = String(h['cf-connecting-ip'] || '').trim();
+  if (cf) return cf.slice(0, 64);
+  // Each proxy adds the address it saw at the end: the last one was written by ours.
+  const fwd = String(h['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (fwd.length) return fwd[fwd.length - 1].slice(0, 64);
+  return peer;
+}
+
 export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
@@ -189,6 +209,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     ctx.user.passwordHash = hashPassword(next);
     ctx.user.mustChangePassword = false;
     store.saveUser(ctx.user);
+    // Anyone who knew the old password is signed out everywhere else.
+    store.deleteOtherSessions(ctx.user.id, ctx.tokenHash);
     ctx.log = { action: 'auth.password', detail: '' };
     return { user: publicUser(ctx.user) };
   });
@@ -201,6 +223,32 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const user = store.listUsers(cid).find((u) => u.role === 'owner');
     if (!user) throw new HttpError(503, 'demo_unavailable', 'Démo indisponible / Demo unavailable');
     return { token: issueSession(user), user: publicUser(user), company: publicCompany(store.getCompany(cid)) };
+  }, { public: true });
+
+  // Figures of the demo venue shown on the home page (history, orders, reviews, last 7 days).
+  // Computed at most every 10 minutes: the demo holds thousands of orders.
+  let demoPreview = null;
+  router.add('GET', '/api/demo/preview', () => {
+    if (!demo) throw new HttpError(404, 'demo_off', 'Démo indisponible / Demo unavailable');
+    if (demoPreview && Date.now() - demoPreview.at < 10 * 60e3) return demoPreview.data;
+    const cid = demo.ensure();
+    const company = store.getCompany(cid);
+    const mod = (company.modules || [])[0] || 'restaurant';
+    const paid = store.list(storageKey(mod, 'orders'), cid, (o) => o.status === 'paid' && o.closedAt);
+    const reviews = store.list(storageKey(mod, 'reviews'), cid).length;
+    const first = paid.reduce((m, o) => (o.closedAt < m ? o.closedAt : m), new Date().toISOString());
+    const months = Math.max(1, Math.round((Date.now() - Date.parse(first)) / (30.44 * 86400e3)));
+    // The 7 days up to yesterday: today has only just begun.
+    const day = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+    const days = [...Array(7)].map((_, i) => ({ date: day(7 - i), revenue: 0, sales: 0 }));
+    const byDate = new Map(days.map((d) => [d.date, d]));
+    for (const o of paid) {
+      const d = byDate.get(o.closedAt.slice(0, 10));
+      if (d) { d.revenue += Number(o.total) || 0; d.sales += 1; }
+    }
+    const data = { name: company.name, city: 'Brazzaville · Congo', currency: company.currency, months, orders: paid.length, reviews, days };
+    demoPreview = { at: Date.now(), data };
+    return data;
   }, { public: true });
 
   router.add('POST', '/api/auth/login', (ctx) => {
@@ -475,6 +523,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   });
 
   registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue });
+  registerAdRoutes(router, { store, needSuper });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {
@@ -506,9 +555,22 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (limit != null && staff > limit) {
       throw new HttpError(409, 'too_many_staff', `Vous avez ${staff} comptes personnel actifs ; l’offre ${PLANS[plan].label} en permet ${limit}. Désactivez-en d’abord. / Too many active staff accounts for this plan.`, { staff, limit });
     }
-    company.plan = plan;
-    // Pilot: the offer is active at once; online payment of the subscription is not built yet.
-    company.subscription = { status: 'payment_pending', chosenAt: new Date().toISOString(), chosenBy: ctx.user.id };
+    const current = subscriptionOf(company);
+    if (current.status === 'active' && company.plan !== 'trial') {
+      // Already paid: the paid period is kept. The new offer is noted for the Sika team,
+      // who switch it when the difference is paid (otherwise: Essentiel paid, Premium used).
+      if (plan === company.plan) return publicCompany(company);
+      company.subscription = { ...company.subscription, requestedPlan: plan, requestedAt: new Date().toISOString(), requestedBy: ctx.user.id };
+    } else {
+      // Not paid yet: open until the end of the trial plus the grace days, counted from the
+      // FIRST choice. Choosing again (or another offer) does not start a new grace period.
+      const prev = company.subscription || {};
+      const firstChosenAt = prev.status === 'payment_pending' || prev.status === 'expired' || company.graceUsedAt
+        ? (prev.chosenAt || company.graceUsedAt) : new Date().toISOString();
+      company.plan = plan;
+      company.graceUsedAt ||= firstChosenAt;
+      company.subscription = { status: 'payment_pending', chosenAt: firstChosenAt, chosenBy: ctx.user.id };
+    }
     store.saveCompany(company);
     // One subscription for all the owner's venues.
     for (const site of sitesOf(ctx.user)) {
@@ -518,7 +580,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       store.saveCompany(site);
     }
     ctx.log = { action: 'subscription.chosen', detail: PLANS[plan].label };
-    return publicCompany(company);
+    return { ...publicCompany(company), requestedPlan: company.subscription.requestedPlan && company.plan !== plan ? plan : null };
   });
 
   // =========================================================================
@@ -652,11 +714,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         }
       }
       target.active = !!b.active;
+      if (!target.active) store.deleteUserSessions(target.id);
     }
     if (b.name !== undefined) target.name = String(b.name).trim().slice(0, 120) || target.name;
     if (b.password) {
-      if (String(b.password).length < 8) throw new HttpError(400, 'validation', 'Mot de passe trop court / Password too short', { fields: { password: 'min:8' } });
+      if (String(b.password).length < 8 || String(b.password).length > 200) throw new HttpError(400, 'validation', 'Mot de passe trop court / Password too short', { fields: { password: 'min:8' } });
       target.passwordHash = hashPassword(String(b.password));
+      // A new password set by the boss signs the person out everywhere (lost phone, someone else knew it).
+      if (!self) store.deleteUserSessions(target.id);
     }
     store.saveUser(target);
     ctx.log = { action: 'member.updated', detail: `${target.name} → ${target.role}${target.active ? '' : ' (désactivé)'}` };
@@ -696,7 +761,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // Module collections: generic, schema-driven CRUD
   // =========================================================================
   const collectionDef = (ctx) => {
-    const def = MODULES[ctx.params.mod]?.collections?.[ctx.params.coll];
+    const cols = MODULES[ctx.params.mod]?.collections;
+    const def = cols && Object.hasOwn(cols, ctx.params.coll) ? cols[ctx.params.coll] : null;
     if (!def) throw new HttpError(404, 'collection_not_found', 'Ressource introuvable / Resource not found');
     if (def.feature) ctx.feature(def.feature);
     return def;
@@ -798,9 +864,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }
 
   function serveStatic(req, res, pathname) {
-    const rel = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+    let rel;
+    try { rel = pathname === '/' ? '/index.html' : decodeURIComponent(pathname); } catch { rel = null; }
+    if (rel === null || rel.includes('\0')) return sendError(res, new HttpError(400, 'bad_path', 'Adresse invalide / Invalid address'));
     const file = path.normalize(path.join(publicDir, rel));
-    if (!file.startsWith(publicDir)) return sendError(res, new HttpError(403, 'forbidden', 'Interdit / Forbidden'));
+    const root = path.resolve(publicDir) + path.sep;
+    if (!file.startsWith(root)) return sendError(res, new HttpError(403, 'forbidden', 'Interdit / Forbidden'));
     fs.stat(file, (err, stat) => {
       if (err || !stat.isFile()) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
@@ -839,7 +908,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
       const ctx = {
         req, params, query: Object.fromEntries(url.searchParams), store,
-        ip: req.socket.remoteAddress || 'unknown',
+        ip: clientIp(req),
         user: null, company: null, tokenHash: null, log: null, body: null,
         can(p) { return !!this.user && can(permsFor(this.user.role), p); },
         need(p) { if (!this.can(p)) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied'); },

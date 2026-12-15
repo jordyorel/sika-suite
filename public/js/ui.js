@@ -84,6 +84,12 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21a2 2 0 0 0 4 0"/>',
   play: '<path d="M7 5v14l12-7z"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  prev: '<path d="M15 5l-7 7 7 7"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  trend: '<path d="M4 17L10 11l4 4 6-7"/><path d="M15 8h5v5"/>',
+  badgeCheck: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
@@ -372,7 +378,13 @@ export const download = (name, blob) => {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
 
-export const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+// A cell starting with = + - @ is run as a formula by Excel: a guest name such as
+// "=HYPERLINK(…)" typed on the QR page must stay text (numbers like -500 are left alone).
+export const csvEscape = (v) => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
 
 /**
  * "From / To" dates with an apply button. A date picked on a phone applies at once
@@ -385,4 +397,71 @@ export function dateRange(from, to, apply) {
     h('label', { class: 'date-field' }, h('span', {}, t('Du', 'From')), from),
     h('label', { class: 'date-field' }, h('span', {}, t('Au', 'To')), to),
     h('button', { class: 'btn btn-primary btn-sm date-apply', type: 'button', onclick: apply }, t('Afficher', 'Show')));
+}
+
+/**
+ * Photo carousel: slides of { img, eyebrow, title, href?, cta?, onclick? }. Turns by itself every
+ * 5 s (not when the visitor asked for reduced motion), with dots, previous / pause / next buttons
+ * and a swipe on phones. Stops by itself once taken off the page.
+ */
+export function carousel(slides, { label = 'Carrousel', interval = 5000 } = {}) {
+  // slides may also carry: tag (corner label, e.g. "Sponsorisé"), external (link opens a new tab).
+  let at = 0;
+  let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const track = h('div', { class: 'carousel-track' }, ...slides.map((s, i) => h('div', {
+    class: 'slide', role: 'group', 'aria-roledescription': 'slide', 'aria-label': `${i + 1} / ${slides.length}`,
+    style: { backgroundImage: `url("${s.img}")` },
+  },
+  s.tag ? h('span', { class: 'slide-tag' }, s.tag) : null,
+  h('div', { class: 'slide-text' },
+    s.eyebrow ? h('span', { class: 'slide-eyebrow' }, s.eyebrow) : null,
+    h('h3', {}, s.title),
+    s.cta ? h('a', {
+      class: 'btn slide-cta', href: s.href || '#/', onclick: s.onclick, tabindex: i ? '-1' : null,
+      target: s.external ? '_blank' : null, rel: s.external ? 'noopener sponsored' : null,
+    }, s.cta) : null),
+  // Without a button, the whole photo opens its page.
+  s.href && !s.cta ? h('a', { class: 'slide-link', href: s.href, 'aria-label': s.title, tabindex: i ? '-1' : null }) : null)));
+  const dots = h('div', { class: 'carousel-dots' }, ...slides.map((_, i) => h('button', {
+    type: 'button', 'aria-label': `${i + 1}`, onclick: () => { go(i); restart(); },
+  })));
+  const pauseBtn = h('button', { type: 'button', class: 'carousel-btn', onclick: () => { playing = !playing; paint(); restart(); } });
+  const root = h('section', { class: `carousel${slides.length < 2 ? ' single' : ''}`, 'aria-roledescription': 'carousel', 'aria-label': label },
+    track,
+    h('div', { class: 'carousel-bar' }, dots,
+      h('div', { class: 'carousel-ctrls' },
+        h('button', { type: 'button', class: 'carousel-btn', 'aria-label': t('Précédent', 'Previous'), onclick: () => { go(at - 1); restart(); } }, icon('prev')),
+        pauseBtn,
+        h('button', { type: 'button', class: 'carousel-btn', 'aria-label': t('Suivant', 'Next'), onclick: () => { go(at + 1); restart(); } }, icon('next')))));
+
+  function paint() {
+    track.style.transform = `translateX(${-100 * at}%)`;
+    [...dots.children].forEach((d, i) => { d.classList.toggle('on', i === at); d.setAttribute('aria-current', i === at ? 'true' : 'false'); });
+    [...track.children].forEach((s, i) => { s.setAttribute('aria-hidden', i === at ? 'false' : 'true'); s.querySelector('a')?.setAttribute('tabindex', i === at ? '0' : '-1'); });
+    pauseBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
+    pauseBtn.setAttribute('aria-label', playing ? t('Pause', 'Pause') : t('Lecture', 'Play'));
+  }
+  function go(i) { at = (i + slides.length) % slides.length; paint(); }
+  let timer = null;
+  function restart() {
+    clearInterval(timer);
+    if (!playing || slides.length < 2) return;
+    timer = setInterval(() => {
+      if (!root.isConnected) { clearInterval(timer); return; }
+      if (!document.hidden) go(at + 1);
+    }, interval);
+  }
+  // Swipe with a finger.
+  let x0 = null;
+  track.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  track.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 40) { go(at + (dx < 0 ? 1 : -1)); restart(); }
+  });
+  paint();
+  // Starts once on the page (the interval checks isConnected).
+  setTimeout(restart, 0);
+  return root;
 }

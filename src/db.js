@@ -37,6 +37,7 @@ const SQL = {
   userByEmail: "SELECT data FROM docs WHERE kind = 'user' AND collection = '' AND json_extract(data, '$.email') = ?",
   expireSessions: "DELETE FROM docs WHERE kind = 'session' AND json_extract(data, '$.expiresAt') < ?",
   userSessions: "DELETE FROM docs WHERE kind = 'session' AND collection = '' AND company_id = ?",
+  otherSessions: "DELETE FROM docs WHERE kind = 'session' AND collection = '' AND company_id = ? AND id <> ?",
   trimAudit: `DELETE FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? AND id NOT IN (
     SELECT id FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? ORDER BY json_extract(data, '$.at') DESC LIMIT ${AUDIT_KEEP})`,
 };
@@ -163,6 +164,7 @@ export class Store extends EventEmitter {
   deleteSession(tokenHash) { this._del('session', '', tokenHash); }
   /** Signs a user out everywhere (password reset, account blocked). Sessions are filed under the user id. */
   deleteUserSessions(userId) { this.run(SQL.userSessions, [userId]); }
+  deleteOtherSessions(userId, keepHash) { this.run(SQL.otherSessions, [userId, keepHash || '']); }
   purgeExpiredSessions() { this.run(SQL.expireSessions, [now()]); }
 
   // ---- business records (module collections) ------------------------------

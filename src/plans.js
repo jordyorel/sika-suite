@@ -72,6 +72,7 @@ export function subscriptionOf(c) {
   const until = sub.paidUntil || graceUntil;
   return {
     plan, label: p.label, status, chosenAt: sub.chosenAt || null, paidUntil: sub.paidUntil || null, graceUntil,
+    requestedPlan: sub.requestedPlan && PLANS[sub.requestedPlan] ? sub.requestedPlan : null,
     features: blocked ? [] : p.features, staffLimit: p.staffLimit, trialEndsAt: c.trialEndsAt || null,
     daysLeft: until && !blocked ? Math.max(0, Math.ceil((Date.parse(until.length === 10 ? `${until}T23:59:59Z` : until) - now) / 864e5)) : null,
   };

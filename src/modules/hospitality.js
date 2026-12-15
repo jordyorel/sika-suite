@@ -588,6 +588,13 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     r.add('POST', `${base}/orders`, (ctx) => {
       ctx.need(`${id}.pos`);
       const b = ctx.body || {};
+      // Orders taken without network are sent again when it comes back: the phone's key makes
+      // a second send of the same order return it instead of adding the dishes twice.
+      const clientKey = /^[A-Za-z0-9_-]{16,64}$/.test(String(b.clientKey || '')) ? String(b.clientKey) : null;
+      if (clientKey) {
+        const done = ctx.store.list(S('orders'), ctx.company.id, (o) => (o.clientKeys || []).includes(clientKey))[0];
+        if (done) return new Reply(200, done);
+      }
       const before = b.tableId ? findOpenOrderForTable(ctx.store, ctx.company.id, String(b.tableId)) : null;
       let delivery = null;
       if (b.type === 'delivery') {
@@ -607,6 +614,11 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         tableId: b.type === 'delivery' ? null : b.tableId || null, type: b.type, customerName: delivery?.name || b.customerName,
         source: 'staff', items: b.items, staffId: b.staffId || null, delivery,
       });
+      if (clientKey) {
+        order.clientKeys = [...(order.clientKeys || []), clientKey].slice(-50);
+        if (b.takenAt && !Number.isNaN(Date.parse(b.takenAt))) order.offlineAt = String(b.takenAt).slice(0, 30);
+        ctx.store.save(S('orders'), order);
+      }
       ctx.log = { action: before ? 'order.items_added' : 'order.created', detail: order.number };
       return new Reply(before ? 200 : 201, order);
     });
@@ -1253,6 +1265,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     trackingKey: key, batch: batchView(order, batch, c),
   });
 
+  const QR_MAX_QTY = 30;
+  const QR_MAX_LINES = 40;
   function publicRoutes(r, rateLimit) {
     const company = (store, cid) => {
       const c = store.getCompany(cid);
@@ -1330,6 +1344,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (!rateLimit(`qr:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
       if (!b.tableId) throw new HttpError(400, 'table_not_found', 'Table introuvable / Table not found');
       const table = resolveTable(ctx.store, c, b.tableId);
+      // A guest's phone cannot empty the stock with one huge order: big orders go through the staff.
+      if (Array.isArray(b.items) && (b.items.length > QR_MAX_LINES || b.items.some((i) => Math.floor(Number(i?.qty ?? 1)) > QR_MAX_QTY))) {
+        throw new HttpError(400, 'qr_order_too_big', `Commande trop importante pour le QR code (max ${QR_MAX_QTY} par article) : demandez au serveur. / Order too big for QR ordering: please ask a waiter.`);
+      }
       // Counter, or mobile money straight to the venue's merchant account (checked by the cashier).
       const payment = String(b.payment || 'counter');
       if (payment !== 'counter') {

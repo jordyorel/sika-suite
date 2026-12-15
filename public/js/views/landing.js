@@ -1,6 +1,6 @@
 // Public landing page: value proposition, the kinds of venues served, calls to action.
-import { t, state, post, setToken } from '../core.js';
-import { h, icon, clear, langSwitch, toast } from '../ui.js';
+import { t, state, get, post, setToken } from '../core.js';
+import { h, icon, clear, toast, carousel } from '../ui.js';
 
 const FEATURES = [
   { icon: 'shield', fr: ['Un espace sécurisé par établissement', 'Chaque établissement dispose de son propre espace, isolé et protégé. Mots de passe hachés, sessions expirables.'],
@@ -40,45 +40,95 @@ async function startDemo(e, go) {
   }
 }
 
+// Short weekday name and day/month for the demo preview chart.
+const weekday = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'short' }).replace('.', '');
+const dayMonth = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short' });
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const money = (n, cur = 'XAF') => `${Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} ${cur === 'XAF' ? 'FCFA' : cur}`;
+
 export function renderLanding(root, { changeLang, go }) {
-  const demoBtn = (cls, label) => h('a', { class: cls, href: '#/', onclick: (e) => startDemo(e, go) }, icon('eye'), label);
+  const demoBtn = (cls, ...label) => h('a', { class: cls, href: '#/', onclick: (e) => startDemo(e, go) }, ...label);
+
+  // ---- header: logo, language, menu (links and account buttons fold into it on a phone) ----
+  const langPick = h('label', { class: 'lang-pick' }, icon('globe'),
+    h('select', { 'aria-label': t('Langue', 'Language'), onchange: (e) => changeLang(e.target.value) },
+      h('option', { value: 'fr', selected: state.lang === 'fr' }, 'FR'),
+      h('option', { value: 'en', selected: state.lang === 'en' }, 'EN')),
+    icon('down'));
+  const closeMenu = () => { menu.classList.remove('open'); burger.setAttribute('aria-expanded', 'false'); };
+  const link = (id, text) => h('a', { href: '#/', onclick: (e) => { closeMenu(); jump(id)(e); } }, text);
+  const menu = h('nav', { class: 'nav-links', id: 'landing-menu', 'aria-label': t('Principal', 'Main') },
+    link('modules', t('Établissements', 'Venues')),
+    link('features', t('Fonctionnalités', 'Features')),
+    link('demo', t('Démo', 'Demo')),
+    h('div', { class: 'nav-menu-actions' },
+      h('a', { class: 'btn btn-ghost', href: '#/login' }, t('Se connecter', 'Sign in')),
+      h('a', { class: 'btn btn-primary', href: '#/register' }, t('Créer un compte', 'Create an account'))));
+  const burger = h('button', {
+    class: 'icon-btn nav-burger', type: 'button', 'aria-label': t('Menu', 'Menu'), 'aria-expanded': 'false', 'aria-controls': 'landing-menu',
+    onclick: () => { const open = !menu.classList.contains('open'); menu.classList.toggle('open', open); burger.setAttribute('aria-expanded', String(open)); },
+  }, icon('menu'));
   const nav = h('header', { class: 'topnav' },
     h('div', { class: 'wrap' },
-      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-mark' }, icon('sparkle')), h('span', {}, 'SIKA SUITE')),
-      h('nav', { class: 'nav-links', 'aria-label': t('Principal', 'Main') },
-        h('a', { href: '#/', onclick: jump('features') }, t('Fonctionnalités', 'Features')),
-        h('a', { href: '#/', onclick: jump('modules') }, t('Établissements', 'Venues')),
-        h('a', { href: '#/', onclick: jump('demo') }, t('Démo', 'Demo')),
-        h('a', { href: '#/', onclick: jump('cta') }, t('Tarifs', 'Pricing'))),
+      h('a', { class: 'brand brand-logo', href: '#/' }, logo(), h('span', {}, 'Sika ', h('span', { class: 'grad' }, 'Suite'))),
+      menu,
       h('div', { class: 'nav-actions' },
-        langSwitch((code) => changeLang(code)),
-        h('a', { class: 'btn btn-ghost', href: '#/login' }, t('Se connecter', 'Sign in')),
-        h('a', { class: 'btn btn-primary', href: '#/register' }, t('Créer un compte', 'Create an account')))));
+        langPick,
+        h('a', { class: 'btn btn-ghost only-wide', href: '#/login' }, t('Se connecter', 'Sign in')),
+        h('a', { class: 'btn btn-primary only-wide', href: '#/register' }, t('Créer un compte', 'Create an account')),
+        burger)));
 
-  const hero = h('section', { class: 'hero' },
+  // ---- hero ----
+  const hero = h('section', { class: 'hero hero-v2' },
     h('div', { class: 'wrap hero-grid' },
-      h('div', {},
-        h('span', { class: 'eyebrow' }, icon('sparkle'), t('Restaurants · Bars · Lounges · Boîtes de nuit', 'Restaurants · Bars · Lounges · Nightclubs')),
-        h('h1', {}, t('Pilotez ', 'Run '), h('span', { class: 'grad' }, t('votre restaurant, votre bar ou votre club', 'your restaurant, bar or club')), t(' depuis un seul espace.', ' from one workspace.')),
+      h('div', { class: 'hero-copy' },
+        h('h1', {}, t('Pilotez votre activité', 'Run your business'), h('br'), h('span', { class: 'grad' }, t('en toute simplicité.', 'with ease.'))),
         h('p', { class: 'lead' }, t(
-          'SIKA SUITE est la plateforme pensée pour les lieux de sortie en Afrique : commande par QR code, cuisine, bar, caisse, stocks, équipes et factures, réunis dans une interface simple, rapide et sécurisée.',
-          'SIKA SUITE is built for places people go out to in Africa: QR ordering, kitchen, bar, cashier, stock, teams and invoices, in one fast, simple and secure interface.')),
+          'Restaurant, bar ou boîte de nuit, Sika Suite centralise vos opérations, vos équipes et vos finances dans un seul espace.',
+          'Restaurant, bar or nightclub: Sika Suite brings your operations, your teams and your finances together in one place.')),
         h('div', { class: 'hero-cta' },
-          h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, t('Créer un compte gratuitement', 'Create a free account')),
-          demoBtn('btn btn-lg', t('Essayer la démo', 'Try the demo'))),
-        h('div', { class: 'hero-badges' },
-          h('span', {}, t('Commande par QR code', 'QR code ordering')),
-          h('span', {}, t('Rôles & permissions', 'Roles & permissions')),
-          h('span', {}, t('Français & English', 'Français & English')),
-          h('span', {}, t('Responsive mobile', 'Mobile responsive')))),
-      h('div', { class: 'mock', 'aria-hidden': 'true' },
-        h('div', { class: 'mock-top' }, h('i', {}), h('i', {}), h('i', {})),
-        h('div', { class: 'mock-kpis' },
-          h('div', { class: 'mock-kpi dark' }, h('small', {}, t('Encaissé aujourd’hui', 'Collected today')), h('b', {}, '1 284 500 F')),
-          h('div', { class: 'mock-kpi' }, h('small', {}, t('Tables occupées', 'Occupied tables')), h('b', {}, '7 / 12')),
-          h('div', { class: 'mock-kpi' }, h('small', {}, t('Commandes cuisine', 'Kitchen tickets')), h('b', {}, '4')),
-          h('div', { class: 'mock-kpi' }, h('small', {}, t('Commandes QR', 'QR orders')), h('b', {}, '38'))),
-        h('div', { class: 'mock-chart' }, ...[40, 62, 48, 77, 58, 90, 70].map((v) => h('i', { style: { height: `${v}%` } }))))));
+          h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, t('Créer un compte', 'Create an account')),
+          demoBtn('btn btn-lg btn-outline', icon('play'), t('Voir la démo', 'See the demo'))),
+        h('div', { class: 'hero-trust' },
+          h('span', {}, icon('badgeCheck'), t('Sans engagement', 'No commitment')),
+          h('span', {}, icon('shield'), t('Données sécurisées', 'Secure data')))),
+      h('div', { class: 'hero-visual', 'aria-hidden': 'true' },
+        h('div', { class: 'hero-orbit' }),
+        h('div', { class: 'hero-disc' }, h('img', { src: '/img/hero.jpg', alt: '', loading: 'eager' })),
+        h('span', { class: 'hero-sparkle' }, icon('sparkle')),
+        h('div', { class: 'hero-dots' }),
+        h('div', { class: 'float-card float-revenue' },
+          h('small', {}, t('Chiffre d’affaires', 'Revenue')),
+          h('b', {}, '1 250 000 ', h('em', {}, 'FCFA')),
+          h('span', { class: 'up' }, icon('trend'), '24,5 %'),
+          sparkline()),
+        h('div', { class: 'float-card float-paid' },
+          h('span', { class: 'ok-dot' }, icon('check')),
+          h('div', {}, h('small', {}, t('Paiement reçu', 'Payment received')), h('b', {}, '+ 25 000 FCFA'))))));
+
+  // ---- photo carousel ----
+  const toModules = (e) => jump('modules')(e);
+  const discover = t('Découvrir le module', 'Explore the module');
+  // Our own photos, shown while no venue has a paid banner running.
+  const houseSlides = [
+    { img: '/img/slide-bar.jpg', eyebrow: t('Bar', 'Bar'), title: t('Le comptoir et les consommations', 'The counter and the tabs'), cta: discover, onclick: toModules },
+    { img: '/img/slide-plats.jpg', eyebrow: t('Restaurant', 'Restaurant'), title: t('Les plats à la carte', 'The dishes on the menu'), cta: discover, onclick: toModules },
+    { img: '/img/slide-cuisine.jpg', eyebrow: t('Cuisine', 'Kitchen'), title: t('La préparation des plats', 'Preparing the dishes'), cta: discover, onclick: toModules },
+    { img: '/img/slide-salle.jpg', eyebrow: t('Salle', 'Dining room'), title: t('Le service à table', 'Table service'), cta: discover, onclick: toModules },
+  ];
+  const slidesWrap = h('div', { class: 'wrap' }, carousel(houseSlides, { label: t('Les modules en images', 'The modules in pictures') }));
+  const slides = h('section', { class: 'section slides-section' }, slidesWrap);
+  // Paid banners (set in the platform space) take the carousel while they run.
+  get('/api/ads').then((ads) => {
+    if (!ads?.length) return;
+    const adSlides = ads.map((ad) => ({
+      img: ad.image, eyebrow: ad.eyebrow || t('À découvrir', 'Discover'), title: ad.title, tag: t('Sponsorisé', 'Sponsored'),
+      cta: ad.link ? (ad.link.startsWith('tel:') ? t('Appeler', 'Call') : t('Découvrir', 'Discover')) : null,
+      href: ad.link || null, external: !!ad.link && !ad.link.startsWith('tel:'),
+      onclick: () => { fetch(`/api/ads/${encodeURIComponent(ad.id)}/click`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {}); },
+    }));
+    slidesWrap.replaceChildren(carousel(adSlides, { label: t('Établissements à découvrir', 'Places to discover') }));
+  }).catch(() => {});
 
   const features = h('section', { class: 'section', id: 'features' },
     h('div', { class: 'wrap' },
@@ -108,20 +158,51 @@ export function renderLanding(root, { changeLang, go }) {
           t('Tables VIP, bouteilles, soirées et commandes depuis la table, même quand la musique est forte.', 'VIP tables, bottles, events and table ordering, even when the music is loud.'),
           [t('Tables VIP & consommation minimale', 'VIP tables & minimum spend'), t('Soirées & prix d’entrée', 'Events & entry price'), t('Commande par QR code', 'QR code ordering')]))));
 
+  // ---- demo: live figures of the demo venue, and a preview of its dashboard ----
+  const point = (n, text) => h('li', {}, h('b', {}, n), text);
+  const points = h('ul', { class: 'demo-points' },
+    point('18', t(' mois d’historique', ' months of history')),
+    point('17 000+', t(' commandes', ' orders')),
+    point('300', t(' avis clients', ' guest reviews')),
+    point('0', t(' inscription', ' sign-up')));
+  const amount = h('b', { class: 'dp-amount' }, '—');
+  const pill = h('span', { class: 'dp-pill' }, '…');
+  const bars = h('div', { class: 'dp-bars' }, ...[...Array(7)].map(() => h('div', { class: 'dp-col' }, h('i', { style: { height: '30%' } }), h('span', {}, ''))));
+  const preview = h('div', { class: 'demo-preview' },
+    h('div', { class: 'dp-banner', style: { backgroundImage: 'url("/img/demo.jpg")' } },
+      h('span', { class: 'dp-chip' }, t('Établissement démo', 'Demo venue')),
+      h('b', { class: 'dp-name' }, 'La Terrasse du Fleuve'),
+      h('span', { class: 'dp-city' }, 'Brazzaville · Congo')),
+    h('div', { class: 'dp-body' },
+      h('div', { class: 'dp-head' }, h('div', {}, h('small', {}, t('Montant encaissé', 'Amount collected')), amount), pill),
+      bars,
+      demoBtn('btn btn-block dp-open', icon('play'), t('Ouvrir le tableau de bord', 'Open the dashboard'))));
+  get('/api/demo/preview').then((d) => {
+    const big = (n) => (n >= 1000 ? `${(Math.floor(n / 1000) * 1000).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')}+` : String(n));
+    points.replaceChildren(
+      point(String(d.months), t(' mois d’historique', ' months of history')),
+      point(big(d.orders), t(' commandes', ' orders')),
+      point(String(d.reviews), t(' avis clients', ' guest reviews')),
+      point('0', t(' inscription', ' sign-up')));
+    const last = d.days[d.days.length - 1];
+    amount.textContent = money(last.revenue, d.currency);
+    pill.textContent = `${dayMonth(last.date)} · ${last.sales} ${t(last.sales > 1 ? 'ventes' : 'vente', last.sales > 1 ? 'sales' : 'sale')}`;
+    const max = Math.max(1, ...d.days.map((x) => x.revenue));
+    bars.replaceChildren(...d.days.map((x, i) => h('div', { class: `dp-col${i === d.days.length - 1 ? ' on' : ''}`, title: money(x.revenue, d.currency) },
+      h('i', { style: { height: `${Math.max(6, (x.revenue / max) * 100)}%` } }),
+      h('span', {}, cap(weekday(x.date))))));
+  }).catch(() => { preview.querySelector('.dp-body .dp-head')?.remove(); bars.remove(); });
+
   const demo = h('section', { class: 'section', id: 'demo' },
     h('div', { class: 'wrap' },
       h('div', { class: 'demo-card' },
         h('div', {},
           h('span', { class: 'eyebrow' }, icon('eye'), t('Démo en accès libre', 'Open demo')),
           h('h2', {}, t('Visitez La Terrasse du Fleuve', 'Visit La Terrasse du Fleuve')),
-          h('p', {}, t('Un restaurant fictif ouvert depuis 18 mois : des milliers de tickets, des rapports et graphiques remplis, comparaisons, prévisions, marges, avis clients et tables en service. Sans inscription, en lecture seule.',
-            'A fictional restaurant open for 18 months: thousands of tickets, full reports and charts, comparisons, forecasts, margins, guest reviews and tables in service. No sign-up, read-only.')),
-          h('div', { class: 'hero-cta' }, demoBtn('btn btn-primary btn-lg', t('Essayer la démo', 'Try the demo')))),
-        h('ul', { class: 'demo-points' },
-          h('li', {}, h('b', {}, '18'), t(' mois d’historique', ' months of history')),
-          h('li', {}, h('b', {}, '17 000+'), t(' commandes', ' orders')),
-          h('li', {}, h('b', {}, '300'), t(' avis clients', ' guest reviews')),
-          h('li', {}, h('b', {}, '0'), t(' inscription', ' sign-up'))))));
+          h('p', {}, t('Un restaurant fictif avec des mois d’activité : des milliers de tickets, des rapports et graphiques remplis, comparaisons, prévisions, marges, avis clients et tables en service. Sans inscription, en lecture seule.',
+            'A fictional restaurant with months of activity: thousands of tickets, full reports and charts, comparisons, forecasts, margins, guest reviews and tables in service. No sign-up, read-only.')),
+          points),
+        preview)));
 
   const cta = h('section', { class: 'section', id: 'cta' },
     h('div', { class: 'wrap' },
@@ -132,14 +213,38 @@ export function renderLanding(root, { changeLang, go }) {
         h('div', { class: 'hero-cta', style: { justifyContent: 'center' } },
           h('a', { class: 'btn btn-primary btn-lg', href: '#/register', style: { background: '#fff', color: '#4c1d95' } }, t('Créer un compte', 'Create an account')),
           h('a', { class: 'btn btn-ghost btn-lg', href: '#/login' }, t('J’ai déjà un compte', 'I already have an account')),
-          demoBtn('btn btn-ghost btn-lg', t('Voir la démo', 'See the demo'))))));
+          demoBtn('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
 
   const footer = h('footer', { class: 'footer' },
     h('div', { class: 'wrap' },
       h('span', {}, `© ${new Date().getFullYear()} SIKA SUITE · ${t('Gestion de restaurants, bars et clubs', 'Restaurant, bar and club management')}`),
       h('span', {}, t('Données chiffrées au repos & sessions sécurisées', 'Protected sessions & hashed credentials'))));
 
-  clear(root).append(h('div', { class: 'landing' }, nav, hero, features, modules, demo, cta, footer));
+  clear(root).append(h('div', { class: 'landing' }, nav, hero, slides, modules, features, demo, cta, footer));
+}
+
+// The Sika mark: a swoosh "S" with a few pixels, in the brand gradient.
+function logo() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 40');
+  svg.setAttribute('class', 'logo-mark');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `<defs><linearGradient id="sk-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#4c1d95"/></linearGradient></defs>
+    <path fill="url(#sk-g)" d="M33 7c-9-3-21-1-22 6-1 6 9 7 15 9 6 2 4 7-3 8-6 1-14-1-19-5 3 7 13 11 22 10 10-1 15-6 13-12-2-5-9-6-15-8-5-1-6-4-1-5 4-1 8 0 11 2z"/>
+    <path fill="none" stroke="url(#sk-g)" stroke-width="3" stroke-linecap="round" d="M2 30c10 6 28 5 40-6"/>
+    <rect x="37" y="2" width="4" height="4" rx="1" fill="#a855f7"/><rect x="43" y="6" width="3" height="3" rx=".8" fill="#c084fc"/><rect x="41" y="10" width="2.5" height="2.5" rx=".6" fill="#7c3aed"/>`;
+  return svg;
+}
+
+// Small revenue curve for the floating card of the hero.
+function sparkline() {
+  const span = document.createElement('span');
+  span.className = 'spark';
+  span.innerHTML = `<svg viewBox="0 0 160 36" preserveAspectRatio="none"><defs><linearGradient id="sp-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a78bfa" stop-opacity=".35"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/></linearGradient></defs>
+    <path d="M0 28 C12 22 18 30 30 24 S48 12 60 20 S78 30 92 18 S112 8 124 16 S144 6 160 4 V36 H0Z" fill="url(#sp-g)"/>
+    <path d="M0 28 C12 22 18 30 30 24 S48 12 60 20 S78 30 92 18 S112 8 124 16 S144 6 160 4" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  return span;
 }
 
 function moduleCard(variant, iconName, title, text, bullets) {

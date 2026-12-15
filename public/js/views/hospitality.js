@@ -2,13 +2,14 @@
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, invoiceReceipt, momoReceipt, partialReceipt, receiptSettings, receiptLogo } from '../receipt.js';
-import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
+import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
 import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
+import { keepOrder, pendingOrders } from '../offline.js';
 
 const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
 // Each dashboard figure opens the screen where it is acted on.
@@ -64,8 +65,9 @@ async function dashboard(ctx) {
       ? h('a', { class: 'notice', href: `#/app/${mod.id}/review`, style: { textDecoration: 'none' } }, icon('doc'),
         h('span', {}, h('b', {}, t('Votre bilan du mois dernier est prêt. ', 'Last month’s review is ready. ')), t('Chiffres, comparaison et conseils pour ce mois-ci.', 'Figures, comparison and advice for this month.')))
       : '',
-    pushPrompt(),
+    dashSlides(ctx),
     kpiGrid,
+    pushPrompt(),
     h('div', { class: 'grid-2' }, salesCard, stockCard),
     openCard);
 
@@ -124,6 +126,34 @@ async function dashboard(ctx) {
 
   await refresh();
   ctl.every(refresh, 30000);
+}
+
+/**
+ * Photo strip of the dashboard: each photo opens its screen (only those this person may open).
+ */
+const DASH_SLIDES = {
+  restaurant: [
+    { page: 'plan', img: '/img/slide-salle.jpg', eyebrow: { fr: 'Salle', en: 'Dining room' }, title: { fr: 'Le service à table', en: 'Table service' } },
+    { coll: 'products', img: '/img/slide-plats.jpg', eyebrow: { fr: 'Restaurant', en: 'Restaurant' }, title: { fr: 'Les plats à la carte', en: 'The dishes on the menu' } },
+    { page: 'kitchen', img: '/img/slide-cuisine.jpg', eyebrow: { fr: 'Cuisine', en: 'Kitchen' }, title: { fr: 'La préparation des plats', en: 'Preparing the dishes' } },
+  ],
+  bar: [
+    { page: 'plan', img: '/img/slide-salle.jpg', eyebrow: { fr: 'Salle', en: 'Floor' }, title: { fr: 'Tables et consommations', en: 'Tables and tabs' } },
+    { coll: 'products', img: '/img/slide-bar.jpg', eyebrow: { fr: 'Bar', en: 'Bar' }, title: { fr: 'Les boissons à la carte', en: 'The drinks on the menu' } },
+    { page: 'kitchen', img: '/img/slide-plats.jpg', eyebrow: { fr: 'Préparation', en: 'Preparation' }, title: { fr: 'Les commandes à préparer', en: 'Orders to prepare' } },
+  ],
+};
+function dashSlides(ctx) {
+  const { mod, meta } = ctx;
+  const slides = (DASH_SLIDES[mod.id] || DASH_SLIDES.restaurant).map((s) => {
+    const key = s.page || s.coll;
+    const item = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === key);
+    const open = item && canOpen(mod, key, meta.user.perms) && (!item.feature || hasFeature(item.feature));
+    return { img: s.img, eyebrow: lbl(s.eyebrow), title: lbl(s.title), href: open ? `#/app/${mod.id}/${key}` : null };
+  });
+  const el = carousel(slides, { label: t('Votre établissement en images', 'Your venue in pictures') });
+  el.classList.add('dash-carousel');
+  return el;
 }
 
 export function barChart(items) {
@@ -339,6 +369,13 @@ async function pos(ctx) {
         h('div', {}, h('h3', {}, title), h('span', { class: 'muted small' }, order ? `${order.number} · ${t('ouverte', 'opened')} ${fmtTime(order.openedAt)}` : t('Nouvelle commande', 'New order'))),
         order ? badge(STATUS_LABEL[order.status]?.[state.lang] || order.status, order.status === 'open' ? 'ok' : 'grey') : null),
       deliveryForm,
+      // Taken without network, still on this phone (offline.js).
+      (() => {
+        const waiting = isTakeaway() || isDelivery() ? [] : pendingOrders(S.tableId);
+        if (!waiting.length) return null;
+        return h('div', { class: 'ticket-pending' }, h('b', {}, t('En attente d’envoi (pas de réseau)', 'Waiting to be sent (no network)')),
+          ...waiting.flatMap((e) => (e.lines || []).map((l) => h('div', {}, `${l.qty} × ${l.name}`))));
+      })(),
       sent.length ? h('div', { class: 'ticket-lines' }, ...sent.map((i) => h('div', { class: 'ticket-line sent' },
         h('span', {}, h('b', {}, `${i.qty} × ${i.name}`), i.note ? h('div', { class: 'small', style: { color: 'var(--warn)', fontStyle: 'italic' } }, i.note) : null),
         h('span', { class: 'gap', style: { justifyContent: 'flex-end' } },
@@ -373,8 +410,9 @@ async function pos(ctx) {
   async function sendCart() {
     const lines = cart();
     if (!lines.length) return;
+    let body;
     try {
-      const body = {
+      body = {
         tableId: isTakeaway() ? null : S.tableId,
         type: isDelivery() ? 'delivery' : isTakeaway() ? 'takeaway' : 'dine_in',
         ...(isDelivery() ? { delivery: { ...S.delivery, fee: Number(S.delivery.fee) || 0 } } : {}),
@@ -386,7 +424,16 @@ async function pos(ctx) {
       if (isDelivery()) S.delivery = { name: '', phone: '', address: '', fee: '' };
       toast(isDelivery() ? t(`Livraison ${order.number} envoyée en cuisine`, `Delivery ${order.number} sent to kitchen`) : t(`Envoyé en cuisine · ${order.number}`, `Sent to kitchen · ${order.number}`));
       await refreshAll();
-    } catch (err) { toastError(err); }
+    } catch (err) {
+      if (err.code !== 'network') { toastError(err); return; }
+      // No network: the order stays on this phone and leaves for the kitchen when it comes back.
+      const place = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? t('À emporter', 'Takeaway') : (selectedTable()?.name || '');
+      keepOrder(mod.id, body, place, lines.map((l) => ({ qty: l.qty, name: l.name })));
+      CARTS.set(cartKey(), []);
+      if (isDelivery()) S.delivery = { name: '', phone: '', address: '', fee: '' };
+      toast(t('Pas de réseau : commande gardée sur ce téléphone. Elle partira en cuisine dès le retour du réseau.', 'No network: order kept on this phone. It goes to the kitchen as soon as the network is back.'));
+      renderTicket();
+    }
   }
 
   async function patchItem(item, status) {
@@ -434,6 +481,10 @@ async function pos(ctx) {
   renderCats();
   renderProducts();
   renderTicket();
+  // Orders kept offline have just reached the server: show them on the ticket.
+  const onSent = () => refreshAll();
+  window.addEventListener('sika:outbox-sent', onSent);
+  ctl.onLeave(() => window.removeEventListener('sika:outbox-sent', onSent));
   ctl.every(async () => {
     // Refresh table statuses without wiping what the server has not seen yet.
     try { S.plan = await get(`${base}/plan`); renderTabs(); } catch { /* ignore */ }

@@ -158,10 +158,13 @@ export async function subscriptionPage({ content, refreshMeta, rerender }) {
       `Switch to the ${p.label} plan? It opens at once; then pay it with the payment methods shown below.`), { okLabel: t(`Choisir ${p.label}`, `Choose ${p.label}`), danger: false });
     if (!ok) return;
     try {
-      await put('/api/subscription', { plan: p.id });
+      const res = await put('/api/subscription', { plan: p.id });
       plansCache = null;
       await refreshMeta();
-      toast(t(`Offre ${p.label} activée`, `${p.label} plan active`));
+      // Already paid: the change is noted and made by the Sika team once the difference is paid.
+      toast(res.requestedPlan
+        ? t(`Demande enregistrée : l’équipe Sika passe votre compte à l’offre ${p.label} dès réception de la différence.`, `Request saved: the Sika team switches you to ${p.label} once the difference is paid.`)
+        : t(`Offre ${p.label} activée`, `${p.label} plan active`));
       rerender();
     } catch (err) { toastError(err); }
   }

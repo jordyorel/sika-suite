@@ -41,11 +41,12 @@ function nextInvoiceNumber(store) {
 }
 
 /** Subscription invoice, issued when money for an offer is received (paid invoice = receipt). */
-export function createInvoice(store, company, { plan, months, amount, method, from, to, paymentId, note }, by) {
+// `ad` (a paid banner on the home page) replaces the plan: { title } of the banner.
+export function createInvoice(store, company, { plan, months, amount, method, from, to, paymentId, note, ad }, by) {
   const s = platformSettings(store);
   const amt = Math.round(Number(amount));
   if (!(amt > 0)) throw new HttpError(400, 'validation', 'Montant invalide / Invalid amount', { fields: { amount: 'number' } });
-  if (!PLANS[plan]) throw new HttpError(400, 'validation', 'Offre inconnue / Unknown plan', { fields: { plan: 'option' } });
+  if (!ad && !PLANS[plan]) throw new HttpError(400, 'validation', 'Offre inconnue / Unknown plan', { fields: { plan: 'option' } });
   const owner = store.listUsers(company.id).find((u) => u.role === 'owner');
   const client = store.find(CLIENTS, PLATFORM, company.id) || {};
   return store.insert(INVOICES, {
@@ -54,7 +55,8 @@ export function createInvoice(store, company, { plan, months, amount, method, fr
       name: company.name, address: company.address || client.city || '', phone: client.phone || company.phone || '',
       email: client.email || owner?.email || '', contact: client.contactName || owner?.name || '', reference: paymentReference(company),
     },
-    plan, planLabel: PLANS[plan].label, months: Math.max(1, Math.round(Number(months) || 1)),
+    ...(ad ? { kind: 'ad', plan: 'ad', planLabel: str(ad.title, 80), adId: ad.id } : { plan, planLabel: PLANS[plan].label }),
+    months: Math.max(1, Math.round(Number(months) || 1)),
     periodFrom: day(from) || day(new Date().toISOString()), periodTo: day(to) || null,
     amount: amt, currency: s.currency, method: str(method, 20) || 'cash', paymentId: paymentId || null,
     note: str(note, 300), issuedBy: by,

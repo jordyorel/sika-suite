@@ -136,6 +136,20 @@ Mêmes mécanismes que le restaurant, plus :
   Mobile Money à vérifier, commande servie à encaisser ; propriétaire/manager → commande QR, Mobile Money,
   à encaisser, stock bas, nouvel avis ; barman → tout le service du bar.
 
+## Appli installable et mode hors ligne
+
+- **Installer l’appli** (menu) : sur Android et ordinateur, le navigateur propose l’installation ;
+  sur iPhone, les étapes Safari › Partager › Sur l’écran d’accueil s’affichent. Adresse https requise.
+- **Hors ligne** (`public/sw.js`, `public/js/offline.js`) : l’appli et les dernières données vues
+  restent sur le téléphone. Sans réseau, l’appli s’ouvre quand même, avec un bandeau
+  « Hors ligne · données de HH:MM ».
+- **Commandes sans réseau** : la prise de commande les garde sur le téléphone (bloc « En attente d’envoi »
+  sur le ticket) et les envoie en cuisine au retour du réseau. Chaque commande porte une clé :
+  renvoyée deux fois, le serveur ne l’enregistre qu’une fois. Une commande refusée au retour
+  (plat retiré, stock) est signalée pour être reprise à la main.
+- Les autres actions (encaisser, annuler, modifier le menu…) demandent le réseau.
+- À la déconnexion, la copie des données de ce compte est effacée du téléphone.
+
 ## Rôles et autorisations
 
 | Rôle | Accès |
@@ -381,3 +395,17 @@ comparaisons, prévisions et le bilan mensuel sont donc remplis.
 - Lecture seule : toute modification renvoie 403 `demo_readonly` (y compris la page client QR de la démo).
 - Isolée : marquée `demo` et `internal`, invisible dans l’espace plateforme et ses chiffres.
 - Ajoute environ 65 Mo à la base. Pour la désactiver : `SIKA_DEMO=off npm start`.
+
+## Bannières publicitaires sur la page d'accueil
+
+Le carrousel de photos de la page d'accueil peut mettre en avant des établissements contre paiement.
+
+- **Où :** Espace plateforme → onglet **Publicités** (réservé à l'équipe Sika).
+- **Une bannière :**
+  - une photo, un titre et un petit texte ;
+  - un lien pour le bouton « Découvrir » : site, WhatsApp, Google Maps, Facebook, ou un numéro à appeler ;
+  - l'établissement qui paie ;
+  - des dates de diffusion.
+- **Affichage :** pendant ses dates, la bannière remplace les photos du carrousel, avec la mention « Sponsorisé ». Sans bannière en cours, nos propres photos s'affichent.
+- **Paiement :** le bouton « Paiement » crée une facture payée au nom de l'établissement. Elle apparaît dans l'onglet Factures.
+- **Suivi :** vues et clics (chacun compté une fois par visiteur et par heure), pour montrer à l'établissement ce qu'il a obtenu.

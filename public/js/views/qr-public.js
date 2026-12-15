@@ -744,5 +744,9 @@ export async function renderPublicQr(root, parts, query, ctl) {
 }
 
 function fatal(root, message) {
-  clear(root).append(h('div', { class: 'qr-page' }, h('div', { class: 'qr-empty', style: { paddingTop: '5rem' } }, icon('lock'), h('p', {}, message))));
+  clear(root).append(h('div', { class: 'qr-page' }, h('div', { class: 'qr-empty', style: { paddingTop: '5rem' } }, icon('lock'),
+    h('p', {}, h('b', {}, message)),
+    h('p', { class: 'muted' }, t('Scannez à nouveau le QR code posé sur votre table. S’il ne fonctionne toujours pas, un membre du personnel peut prendre votre commande.',
+      'Scan the QR code on your table again. If it still does not work, a member of staff can take your order.')),
+    h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, t('Réessayer', 'Try again')))));
 }

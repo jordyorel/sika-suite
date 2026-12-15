@@ -14,6 +14,8 @@ import { sitesPage } from './views/sites.js';
 import { platformPage } from './views/platform.js';
 import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
 import { registerWorker, syncPush, forgetSync, currentEndpoint, pushSwitch } from './push.js';
+import { installButton } from './install.js';
+import { startOffline, forgetData } from './offline.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
 
 const root = document.getElementById('app');
@@ -105,6 +107,7 @@ function shell(activeMod, activePage) {
     h('nav', { 'aria-label': t('Modules', 'Modules') }, ...navItems),
     h('div', { class: 'side-foot' },
       // On a phone the language choice lives here, to leave the top bar to the page title.
+      installButton(),
       h('div', { class: 'side-lang' }, h('span', { class: 'muted small' }, t('Langue', 'Language')), langSwitch((code) => { setLang(code); rerender(); })),
       // Live alerts (new QR order, dish ready, payment to check…): the chime can be muted here.
       h('label', { class: 'check side-sound' },
@@ -145,6 +148,7 @@ function shell(activeMod, activePage) {
   if (banner) content.before(banner);
   startAlerts(meta, activePage);
   syncPush(meta);
+  startOffline();
   applyBadges();
   return content;
 }
@@ -249,6 +253,7 @@ async function logout() {
       body: JSON.stringify(pushEndpoint ? { pushEndpoint } : {}),
     }).catch(() => {});
   }
+  forgetData();
   setToken(null);
   state.meta = null;
   go('/');
@@ -347,8 +352,13 @@ async function route() {
     return renderModulePage(content, mod, page, query, ctl);
   }
 
-  // admin pages
+  // admin pages: same rule as the menu, typing the address does not open a page the role cannot use.
   const page = parts[1] || 'supervision';
+  const perms = state.meta.user.perms;
+  const has = (p) => perms.includes('*') || perms.includes(p);
+  const ADMIN_NEED = { supervision: () => has('core.supervise'), members: () => has('core.users'), settings: () => has('core.settings'),
+    appearance: () => has('core.settings'), subscription: () => has('core.settings'), sites: () => state.meta.user.role === 'owner', platform: () => !!state.meta.user.superAdmin };
+  if (!ADMIN_NEED[page]?.()) return go('/app');
   const content = shell('admin', page);
   const ctxBase = { content, ctl, query, rerender, go, user: state.meta.user, company: state.meta.company };
   if (page === 'supervision') return hasFeature('supervision') ? supervisionPage({ ...ctxBase }) : lockedPage(content, 'supervision');

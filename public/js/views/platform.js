@@ -2,8 +2,8 @@
 // conversion), client files (contacts, accounts, passwords, activity), subscription invoices,
 // renewals to follow up with prepared reminders (WhatsApp / SMS / e-mail / call), reported
 // payments and the platform's payment details and prices.
-import { get, put, post, t, fmtDate, fmtDateTime, isoDay, state } from '../core.js';
-import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog } from '../ui.js';
+import { get, put, post, del, t, fmtDate, fmtDateTime, isoDay, state } from '../core.js';
+import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, readImageField } from '../ui.js';
 import { barChart } from './hospitality.js';
 
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
@@ -50,7 +50,7 @@ export function invoiceHtml(inv) {
   <div class="cols"><div><div class="lbl">Client</div><b>${esc(inv.client?.name)}</b><br>${esc(inv.client?.contact)}<br>${esc(inv.client?.address)}<br>${esc([inv.client?.phone, inv.client?.email].filter(Boolean).join(' · '))}</div>
   <div><div class="lbl">Référence client</div>${esc(inv.client?.reference)}<br><br><div class="lbl">Règlement</div>${esc(METHOD[inv.method] || inv.method)}</div></div>
   <table><thead><tr><th>Désignation</th><th>Période</th><th class="r">Montant</th></tr></thead>
-  <tbody><tr><td><b>Abonnement Sika Suite · offre ${esc(inv.planLabel)}</b><br><span class="muted">${esc(inv.months)} mois${inv.note ? ` · ${esc(inv.note)}` : ''}</span></td><td>${esc(period)}</td><td class="r">${esc(amt)}</td></tr></tbody></table>
+  <tbody><tr><td><b>${inv.kind === 'ad' ? `Bannière publicitaire sur la page d’accueil Sika Suite · ${esc(inv.planLabel)}` : `Abonnement Sika Suite · offre ${esc(inv.planLabel)}`}</b><br><span class="muted">${inv.kind === 'ad' ? '' : `${esc(inv.months)} mois`}${inv.note ? `${inv.kind === 'ad' ? '' : ' · '}${esc(inv.note)}` : ''}</span></td><td>${esc(period)}</td><td class="r">${esc(amt)}</td></tr></tbody></table>
   <div class="total"><div><span>Total payé</span><span>${esc(amt)}</span></div></div>
   <div class="foot">Facture acquittée, établie par ${esc(inv.issuedBy || 'l’équipe Sika')}. Merci de votre confiance.</div>
   </body></html>`;
@@ -67,7 +67,7 @@ export function invoicesTable(list, { showClient = true } = {}) {
     { label: t('Numéro', 'Number'), render: (i) => h('b', {}, i.number) },
     { label: t('Date', 'Date'), render: (i) => fmtDate(i.createdAt) },
     showClient ? { label: t('Client', 'Client'), render: (i) => h('a', { href: `#/admin/platform?tab=client&id=${i.companyId}` }, i.client?.name) } : null,
-    { label: t('Offre', 'Plan'), render: (i) => `${i.planLabel} · ${i.months} ${t('mois', 'mo')}` },
+    { label: t('Offre', 'Plan'), render: (i) => (i.kind === 'ad' ? `${t('Publicité', 'Ad')} · ${i.planLabel}` : `${i.planLabel} · ${i.months} ${t('mois', 'mo')}`) },
     { label: t('Période', 'Period'), render: (i) => (i.periodTo ? `${fmtDate(i.periodFrom)} → ${fmtDate(i.periodTo)}` : fmtDate(i.periodFrom)) },
     { label: t('Règlement', 'Paid by'), render: (i) => METHOD[i.method] || i.method },
     { label: t('Montant', 'Amount'), className: 'right', render: (i) => h('b', {}, money(i.amount)) },
@@ -170,7 +170,7 @@ export async function platformPage({ content, query }) {
   const tab = query.tab || 'overview';
   const TABS = {
     overview: t('Tableau de bord', 'Dashboard'), venues: t('Clients', 'Clients'), renewals: t('Échéances & relances', 'Renewals & reminders'),
-    invoices: t('Factures', 'Invoices'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
+    invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
   };
   const out = h('div', { class: 'stack' }, loading());
   content.append(pageHead(t('Espace plateforme', 'Platform space'),
@@ -182,7 +182,7 @@ export async function platformPage({ content, query }) {
     clear(out).append(loading());
     try {
       const s = await get('/api/platform/settings'); CURRENCY = s.currency || 'XAF';
-      await ({ overview, venues, renewals, invoices, payments, settings, client }[tab] || overview)();
+      await ({ overview, venues, renewals, invoices, ads, payments, settings, client }[tab] || overview)();
     } catch (err) { clear(out).append(empty(err.message)); }
   };
 
@@ -301,7 +301,8 @@ export async function platformPage({ content, query }) {
         { label: t('Établissement', 'Venue'), render: (c) => h('a', { href: `#/admin/platform?tab=client&id=${c.id}`, class: 'pf-link' }, h('b', {}, c.name), h('div', { class: 'small muted' }, `${TYPE_LABEL[c.establishmentType] || c.establishmentType} · ${c.reference}`)) },
         { label: t('Propriétaire', 'Owner'), render: (c) => (c.owner ? h('div', {}, c.owner.name, h('div', { class: 'small muted' }, c.owner.email)) : '—') },
         { label: t('Offre', 'Plan'), render: (c) => PLAN_LABEL[c.subscription.plan] || c.subscription.plan },
-        { label: t('État', 'Status'), render: (c) => statusBadge(c.subscription) },
+        { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription),
+          c.subscription.requestedPlan ? badge(t(`Demande : ${PLAN_LABEL[c.subscription.requestedPlan]}`, `Asks: ${PLAN_LABEL[c.subscription.requestedPlan]}`), 'warn') : null) },
         { label: t('Fin', 'Ends'), render: (c) => fmtDate(c.subscription.paidUntil || c.subscription.graceUntil || c.subscription.trialEndsAt) },
         { label: t('Dernière activité', 'Last activity'), render: (c) => (c.lastSeenAt ? fmtDateTime(c.lastSeenAt) : '—') },
         { label: '', className: 'right', render: (c) => h('div', { class: 'gap', style: { justifyContent: 'flex-end', flexWrap: 'nowrap' } },
@@ -487,6 +488,112 @@ export async function platformPage({ content, query }) {
   }
 
   /* ---------------------------------------------------------------- invoices */
+  /* ------------------------------------------------- paid banners (home page) */
+  async function ads() {
+    const [list, venuesList] = await Promise.all([get('/api/platform/ads'), get('/api/platform/companies')]);
+    const live = list.filter((a) => a.live);
+    const rate = (a) => (a.views ? `${((a.clicks / a.views) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
+    const state_ = (a) => (a.live ? badge(t('En ligne', 'Live'), 'ok')
+      : !a.active ? badge(t('Arrêtée', 'Stopped'), '')
+        : a.from && a.from > isoDay(0) ? badge(t(`Prévue le ${fmtDate(a.from)}`, `From ${fmtDate(a.from)}`), 'warn')
+          : badge(t('Terminée', 'Ended'), ''));
+    clear(out).append(
+      h('div', { class: 'notice' }, icon('image'), h('span', {},
+        t('Les bannières en ligne remplacent les photos du carrousel de la page d’accueil, avec la mention « Sponsorisé ». Sans bannière en cours, nos propres photos s’affichent.',
+          'Live banners replace the photos of the home page carousel, marked “Sponsored”. With none running, our own photos are shown.'))),
+      h('div', { class: 'kpis kpis-4' },
+        kpi({ label: t('Bannières en ligne', 'Live banners'), value: live.length, iconName: 'image' }),
+        kpi({ label: t('Vues (en ligne)', 'Views (live)'), value: live.reduce((n, a) => n + a.views, 0).toLocaleString('fr-FR'), iconName: 'eye' }),
+        kpi({ label: t('Clics (en ligne)', 'Clicks (live)'), value: live.reduce((n, a) => n + a.clicks, 0).toLocaleString('fr-FR'), iconName: 'check' }),
+        kpi({ label: t('Encaissé (publicités)', 'Collected (ads)'), value: money(list.reduce((n, a) => n + a.paid, 0)), iconName: 'wallet' })),
+      h('div', { class: 'card stack pf-ads' },
+        h('div', { class: 'toolbar' }, h('h3', { style: { margin: 0 } }, t('Bannières', 'Banners')),
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: () => editAd(null) }, icon('plus'), t('Nouvelle bannière', 'New banner'))),
+        list.length ? table([
+          { label: '', render: (a) => (a.image ? h('img', { src: a.image, alt: '', class: 'ad-thumb' }) : '') },
+          { label: t('Bannière', 'Banner'), render: (a) => h('div', {}, h('b', {}, a.title), h('div', { class: 'small muted' }, a.companyName || t('Sans établissement', 'No venue'))) },
+          { label: t('Période', 'Period'), render: (a) => `${a.from ? fmtDate(a.from) : '…'} → ${a.to ? fmtDate(a.to) : '…'}` },
+          { label: t('État', 'State'), render: state_ },
+          { label: t('Vues', 'Views'), className: 'right', render: (a) => a.views.toLocaleString('fr-FR') },
+          { label: t('Clics', 'Clicks'), className: 'right', render: (a) => `${a.clicks.toLocaleString('fr-FR')} (${rate(a)})` },
+          { label: t('Payé', 'Paid'), className: 'right', render: (a) => money(a.paid) },
+          { label: '', className: 'right', render: (a) => h('div', { class: 'gap', style: { justifyContent: 'flex-end' } },
+            h('button', { class: 'btn btn-sm', type: 'button', onclick: () => payAd(a) }, icon('wallet'), t('Paiement', 'Payment')),
+            h('button', { class: 'btn btn-sm', type: 'button', onclick: () => editAd(a) }, icon('edit'), t('Modifier', 'Edit'))) },
+        ], list) : empty(t('Aucune bannière. Créez-en une pour mettre un établissement en avant sur la page d’accueil.', 'No banner yet. Create one to feature a venue on the home page.'), 'image')));
+
+    function editAd(a) {
+      const title = h('input', { maxlength: 80, value: a?.title || '', placeholder: t('ex. Le Mbongui · grillades au feu de bois', 'e.g. Le Mbongui · wood-fired grill') });
+      const eyebrow = h('input', { maxlength: 40, value: a?.eyebrow || '', placeholder: t('ex. Brazzaville · Poto-Poto', 'e.g. Brazzaville · Poto-Poto') });
+      const link = h('input', { maxlength: 500, value: a?.link || '', placeholder: 'https://wa.me/242… · https://… · +242 06…' });
+      const venue = h('select', {}, h('option', { value: '' }, t('— Aucun (pas de facture) —', '— None (no invoice) —')),
+        ...venuesList.filter((c) => !c.internal && !c.demo).map((c) => h('option', { value: c.id, selected: a?.companyId === c.id }, c.name)));
+      const from = h('input', { type: 'date', value: a?.from || isoDay(0) });
+      const to = h('input', { type: 'date', value: a?.to || isoDay(30) });
+      const active = h('input', { type: 'checkbox', checked: a ? a.active : true });
+      const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
+      const preview = h('img', { class: 'ad-preview', alt: '', src: a?.image || '', style: { display: a?.image ? '' : 'none' } });
+      file.onchange = () => { const f = file.files[0]; if (f) { preview.src = URL.createObjectURL(f); preview.style.display = ''; } };
+      const m = openModal({
+        title: a ? t('Modifier la bannière', 'Edit banner') : t('Nouvelle bannière', 'New banner'),
+        wide: true,
+        body: h('div', { class: 'stack' },
+          h('label', {}, t('Photo (format paysage, belle et lumineuse)', 'Picture (landscape, bright)'), file), preview,
+          h('label', {}, t('Titre affiché', 'Title shown'), title),
+          h('label', {}, t('Petit texte au-dessus (quartier, spécialité…)', 'Small text above (area, speciality…)'), eyebrow),
+          h('label', {}, t('Lien du bouton « Découvrir » : site, WhatsApp, Google Maps, Facebook, ou un numéro à appeler', 'Link of the “Discover” button: website, WhatsApp, Google Maps, Facebook, or a phone number'), link),
+          h('label', {}, t('Établissement qui paie (pour la facture)', 'Paying venue (for the invoice)'), venue),
+          h('div', { class: 'form-row' }, h('label', {}, t('Du', 'From'), from), h('label', {}, t('Au', 'To'), to)),
+          h('label', { class: 'check' }, active, t('Afficher sur la page d’accueil', 'Show on the home page'))),
+        actions: [
+          a ? h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => {
+            if (!(await confirmDialog(t(`Supprimer la bannière « ${a.title} » ? Ses statistiques seront perdues (les factures restent).`, `Delete the banner “${a.title}”? Its figures are lost (invoices stay).`), { okLabel: t('Supprimer', 'Delete') }))) return;
+            try { await del(`/api/platform/ads/${a.id}`); toast(t('Bannière supprimée', 'Banner deleted')); m.close(); load(); } catch (err) { toastError(err); }
+          } }, t('Supprimer', 'Delete')) : null,
+          h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Annuler', 'Cancel')),
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+            try {
+              const img = await readImageField(file, { maxSide: 1600 });
+              const body = { title: title.value, eyebrow: eyebrow.value, link: link.value, companyId: venue.value || null, from: from.value || null, to: to.value || null, active: active.checked };
+              if (img) body.image = img.data;
+              if (a) await put(`/api/platform/ads/${a.id}`, body); else await post('/api/platform/ads', body);
+              toast(t('Bannière enregistrée', 'Banner saved'));
+              m.close();
+              load();
+            } catch (err) { toastError(err); }
+          } }, t('Enregistrer', 'Save')),
+        ],
+      });
+    }
+
+    function payAd(a) {
+      if (!a.companyId) { toast(t('Choisissez d’abord l’établissement qui paie (bouton Modifier).', 'Pick the paying venue first (Edit button).'), 'err'); return; }
+      const amount = h('input', { type: 'number', min: 1, placeholder: t('ex. 25000', 'e.g. 25000') });
+      const method = h('select', {}, ...Object.entries(METHOD).filter(([k]) => k !== 'online').map(([k, l]) => h('option', { value: k }, l)));
+      const note = h('input', { maxlength: 300, placeholder: t('Note (facultatif)', 'Note (optional)') });
+      const m = openModal({
+        title: `${a.title} · ${t('paiement reçu', 'payment received')}`,
+        body: h('div', { class: 'stack' },
+          h('p', { class: 'muted small', style: { margin: 0 } }, t(`Une facture payée au nom de ${a.companyName} est créée pour la période ${a.from ? fmtDate(a.from) : '…'} → ${a.to ? fmtDate(a.to) : '…'}.`,
+            `A paid invoice for ${a.companyName} is issued for ${a.from ? fmtDate(a.from) : '…'} → ${a.to ? fmtDate(a.to) : '…'}.`)),
+          h('div', { class: 'form-row' }, h('label', {}, t('Montant', 'Amount'), amount), h('label', {}, t('Règlement', 'Paid by'), method)),
+          note),
+        actions: [
+          h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Annuler', 'Cancel')),
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+            try {
+              const res = await post(`/api/platform/ads/${a.id}/payment`, { amount: Number(amount.value), method: method.value, note: note.value });
+              toast(t(`Paiement enregistré · facture ${res.invoice.number}`, `Payment saved · invoice ${res.invoice.number}`));
+              m.close();
+              load();
+              printPlatformInvoice(res.invoice);
+            } catch (err) { toastError(err); }
+          } }, t('Enregistrer et imprimer la facture', 'Save and print the invoice')),
+        ],
+      });
+    }
+  }
+
   async function invoices() {
     const list = await get('/api/platform/invoices');
     const search = h('input', { type: 'search', placeholder: t('Numéro, client…', 'Number, client…'), oninput: () => draw() });

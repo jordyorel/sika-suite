@@ -88,7 +88,18 @@ export async function api(method, path, body) {
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw Object.assign(new Error(t('Connexion au serveur impossible', 'Cannot reach the server')), { code: 'network' });
+    window.dispatchEvent(new CustomEvent('sika:network', { detail: { online: false } }));
+    throw Object.assign(new Error(navigator.onLine
+      ? t('Connexion au serveur impossible', 'Cannot reach the server')
+      : t('Pas de réseau : réessayez quand la connexion revient.', 'No network: try again when the connection is back.')), { code: 'network' });
+  }
+  // Answer from the copy kept on the phone (offline mode, see sw.js), or fresh from the server.
+  window.dispatchEvent(new CustomEvent('sika:network', { detail: res.headers.get('X-Sika-Offline')
+    ? { online: false, savedAt: res.headers.get('X-Sika-Saved-At') }
+    : { online: true } }));
+  if (res.status === 503 && res.headers.get('X-Sika-Offline')) {
+    const data = await res.json().catch(() => null);
+    throw Object.assign(new Error(pickMsg(data?.error?.message) || t('Hors ligne', 'Offline')), { code: 'network' });
   }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }

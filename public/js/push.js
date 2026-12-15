@@ -75,17 +75,21 @@ export async function syncPush(meta) {
 export function forgetSync() { synced = ''; }
 
 /** How to install on iPhone, shown instead of the permission request when Safari cannot ask yet. */
-export function iosInstallHelp() {
+export function iosInstallHelp(title) {
   openModal({
-    title: t('Notifications sur iPhone', 'Notifications on iPhone'),
+    title: title || t('Notifications sur iPhone', 'Notifications on iPhone'),
     body: h('div', { class: 'stack' },
-      h('p', {}, t('Sur iPhone, les notifications ne marchent qu’avec l’appli installée sur l’écran d’accueil (iOS 16.4 ou plus récent) :',
-        'On iPhone, notifications only work with the app on the Home Screen (iOS 16.4 or later):')),
+      h('p', {}, title
+        ? t('Sur iPhone, l’installation se fait depuis Safari :', 'On iPhone, install from Safari:')
+        : t('Sur iPhone, les notifications ne marchent qu’avec l’appli installée sur l’écran d’accueil (iOS 16.4 ou plus récent) :',
+          'On iPhone, notifications only work with the app on the Home Screen (iOS 16.4 or later):')),
       h('ol', { class: 'steps' },
         h('li', {}, t('Ouvrez ce site dans Safari.', 'Open this site in Safari.')),
         h('li', {}, t('Touchez le bouton Partager (le carré avec une flèche vers le haut).', 'Tap the Share button (square with an up arrow).')),
         h('li', {}, t('Choisissez « Sur l’écran d’accueil », puis « Ajouter ».', 'Choose “Add to Home Screen”, then “Add”.')),
-        h('li', {}, t('Ouvrez SIKA depuis la nouvelle icône, connectez-vous, puis activez les notifications dans le menu.', 'Open SIKA from the new icon, sign in, then turn notifications on in the menu.')))),
+        h('li', {}, title
+          ? t('Ouvrez SIKA depuis la nouvelle icône : elle s’ouvre en plein écran, comme une vraie appli.', 'Open SIKA from the new icon: it opens full screen, like a real app.')
+          : t('Ouvrez SIKA depuis la nouvelle icône, connectez-vous, puis activez les notifications dans le menu.', 'Open SIKA from the new icon, sign in, then turn notifications on in the menu.')))),
   });
 }
 
