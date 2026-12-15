@@ -3,13 +3,15 @@
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, invoiceReceipt, momoReceipt, partialReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { h, icon, pageHead, kpi, kpiValue, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape } from '../ui.js';
-import { canUse } from './nav.js';
+import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
 import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 
-const KPI_ICON = { openOrders: 'cart', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
+const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
+// Each dashboard figure opens the screen where it is acted on.
+const KPI_PAGE = { openOrders: 'pos', toCollect: 'cashier', openValue: 'plan', occupied: 'plan', revenueToday: 'cashier', ordersToday: 'invoices', kitchen: 'kitchen', lowStock: 'stock' };
 const KIND_LABEL = {
   food: { fr: 'Plat', en: 'Dish' }, dessert: { fr: 'Dessert', en: 'Dessert' }, drink: { fr: 'Boisson', en: 'Drink' },
   cocktail: { fr: 'Cocktail', en: 'Cocktail' }, beer: { fr: 'Bière', en: 'Beer' }, wine: { fr: 'Vin', en: 'Wine' },
@@ -23,6 +25,10 @@ const STATUS_LABEL = {
 };
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const dayShort = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'short' });
+const servedAll = (o) => {
+  const live = o.items.filter((i) => i.status !== 'cancelled');
+  return live.length > 0 && live.every((i) => i.status === 'served');
+};
 const first = (name) => (name || '').split(' ')[0];
 
 const apiBase = (mod) => `/api/m/${mod.id}`;
@@ -64,8 +70,16 @@ async function dashboard(ctx) {
   async function refresh() {
     try {
       const s = await get(`${base}/summary`);
+      // A figure links to its screen only if this user may open it (role and offer).
+      const pageFor = (key) => {
+        const page = KPI_PAGE[key];
+        if (!page || !canOpen(mod, page, meta.user.perms)) return null;
+        const feature = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page)?.feature || mod.collections[page]?.locked?.feature;
+        if (feature && !hasFeature(feature)) return null;
+        return `#/app/${mod.id}/${page}`;
+      };
       clear(kpiGrid).append(...s.kpis.map((k) => kpi({
-        label: lbl(k.label), value: k.money ? fmtMoney(k.value) : k.value, alert: k.alert, iconName: KPI_ICON[k.key],
+        label: lbl(k.label), value: k.money ? fmtMoney(k.value) : k.value, alert: k.alert, iconName: KPI_ICON[k.key], href: pageFor(k.key),
       })));
       clear(stockCard).append(
         h('div', { class: 'card-head' }, h('h3', {}, t('Alertes de stock', 'Stock alerts'))),
@@ -99,6 +113,7 @@ async function dashboard(ctx) {
             { label: t('Lieu', 'Place'), render: (o) => o.tableName || t('À emporter', 'Takeaway') },
             { label: t('Articles', 'Items'), render: (o) => o.items.filter((i) => i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0) },
             { label: t('Ouverte', 'Opened'), render: (o) => `${fmtTime(o.openedAt)} · ${elapsed(o.openedAt)}` },
+            { label: t('État', 'State'), render: (o) => (servedAll(o) ? badge(t('Servie · à encaisser', 'Served · to collect'), 'warn') : badge(t('En cours', 'In progress'))) },
             { label: t('Total', 'Total'), className: 'right', render: (o) => fmtMoney(o.total) },
           ], open)
           : empty(t('Aucune commande en cours.', 'No open orders.'), 'cart'));
@@ -195,13 +210,32 @@ async function pos(ctx) {
   const tabsEl = h('div', { class: 'chips wrap', role: 'tablist', 'aria-label': t('Tables', 'Tables') });
   const catsEl = h('div', { class: 'chips', role: 'tablist', 'aria-label': t('Catégories', 'Categories') });
   const productsEl = h('div', { class: 'product-groups' }, loading());
-  const ticketEl = h('aside', { class: 'card ticket' }, loading());
+  const ticketEl = h('aside', { class: 'card ticket', id: 'ticket' }, loading());
+  // Phone / tablet: the ticket sits below the whole menu, so a bar stays at the bottom of the
+  // screen with the count and the total; one tap jumps to the ticket to send the order.
+  const cartBar = h('button', { class: 'cart-bar hidden', type: 'button', onclick: () => ticketEl.scrollIntoView({ behavior: 'smooth', block: 'start' }) });
 
   content.append(h('div', { class: 'pos' },
     h('div', { class: 'stack' },
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Table ou emporter', 'Table or takeaway'))), tabsEl),
       h('div', { class: 'card' }, catsEl, h('div', { class: 'mt' }, productsEl))),
-    ticketEl));
+    ticketEl), cartBar);
+  let ticketVisible = false;
+  if ('IntersectionObserver' in window) {
+    const seen = new IntersectionObserver(([e]) => { ticketVisible = e.isIntersecting; renderCartBar(); }, { threshold: 0.15 });
+    seen.observe(ticketEl);
+    ctl.onLeave(() => seen.disconnect());
+  }
+  function renderCartBar() {
+    const n = cart().reduce((s, l) => s + l.qty, 0);
+    const show = n > 0 && !ticketVisible;
+    cartBar.classList.toggle('hidden', !show);
+    if (!show) return;
+    clear(cartBar).append(
+      h('span', { class: 'cart-bar-count' }, String(n)),
+      h('span', { class: 'cart-bar-label' }, t('Voir la commande', 'View order')),
+      h('b', {}, fmtMoney(cartTotals().total)));
+  }
 
   const cartKey = () => `${mod.id}:${S.tableId}`;
   const cart = () => {
@@ -224,6 +258,11 @@ async function pos(ctx) {
   }
 
   function renderTabs() {
+    // On a phone the tables scroll sideways: keep the chosen one in view (sideways only, the page stays put).
+    requestAnimationFrame(() => {
+      const on = tabsEl.querySelector('.chip.on');
+      if (on && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = on.offsetLeft - (tabsEl.clientWidth - on.offsetWidth) / 2;
+    });
     clear(tabsEl).append(
       h('button', { class: `chip${S.tableId === 'takeaway' ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': S.tableId === 'takeaway', onclick: () => select('takeaway') }, t('À emporter', 'Takeaway')),
       hasFeature('delivery') ? h('button', { class: `chip${isDelivery() ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': isDelivery(), onclick: () => select('delivery') }, icon('truck'), t('Livraison', 'Delivery')) : null,
@@ -285,6 +324,7 @@ async function pos(ctx) {
     const dueNow = order ? round2(order.total - (order.paidAmount || 0)) : 0;
     const title = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? t('Commande à emporter', 'Takeaway order') : `${tb?.name || ''}`;
     const dv = S.delivery;
+    renderCartBar();
     const dInput = (key, ph, extra = {}) => h('input', { value: dv[key], placeholder: ph, 'aria-label': ph, oninput: (e) => { dv[key] = e.target.value; }, ...extra });
     const deliveryForm = isDelivery() ? h('div', { class: 'delivery-form' },
       dInput('name', t('Nom du client', 'Customer name')),

@@ -155,13 +155,16 @@ export function confirmDialog(message, { okLabel, danger = true } = {}) {
 
 /* ---------- Layout helpers ---------- */
 export function pageHead(title, subtitle, ...actions) {
+  // Same words as the top bar: on a phone the top bar is enough (CSS hides this one).
+  const same = typeof title === 'string' && document.querySelector('.topbar h1')?.textContent.trim() === title.trim();
   return h('div', { class: 'page-head' },
-    h('div', {}, h('h2', {}, title), subtitle ? h('p', {}, subtitle) : null),
+    h('div', {}, h('h2', { class: same ? 'same-as-title' : null }, title), subtitle ? h('p', {}, subtitle) : null),
     h('div', { class: 'gap' }, ...actions));
 }
 
-export function kpi({ label, value, alert = false, iconName }) {
-  return h('div', { class: `kpi${alert ? ' alert' : ''}` },
+/** KPI card; with href the whole card is a link to the screen behind the figure. */
+export function kpi({ label, value, alert = false, iconName, href }) {
+  return h(href ? 'a' : 'div', { class: `kpi${alert ? ' kpi-alert' : ''}${href ? ' kpi-link' : ''}`, href },
     iconName ? icon(iconName, 'kpi-icon') : null,
     h('div', { class: 'label' }, label),
     kpiValue(value));
@@ -192,11 +195,19 @@ export function loading() {
 }
 
 /** Generic table. columns: [{ label, render(row) -> node|string, className }] */
-export function table(columns, rows, { rowClass, rowKey } = {}) {
+/**
+ * Data table. On a phone each row becomes a card: the first column is its title, the others are
+ * "label: value" lines and the action buttons sit at the bottom (CSS, `table.data.cards`).
+ * mobile: 'scroll' keeps a real table that scrolls sideways instead.
+ */
+export function table(columns, rows, { rowClass, rowKey, mobile = 'cards' } = {}) {
   const head = h('tr', {}, ...columns.map((c) => h('th', { class: c.className || '' }, c.label)));
   const body = rows.map((r) => h('tr', { class: rowClass ? rowClass(r) : '', 'data-id': rowKey ? rowKey(r) : undefined },
-    ...columns.map((c) => h('td', { class: c.className || '' }, c.render ? c.render(r) : (r[c.key] ?? '')))));
-  return h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, head), h('tbody', {}, ...body)));
+    ...columns.map((c) => h('td', {
+      class: c.className || '',
+      'data-label': typeof c.label === 'string' && c.label ? c.label : undefined,
+    }, c.render ? c.render(r) : (r[c.key] ?? '')))));
+  return h('div', { class: 'table-wrap' }, h('table', { class: `data${mobile === 'cards' ? ' cards' : ''}` }, h('thead', {}, head), h('tbody', {}, ...body)));
 }
 
 /* ---------- Forms ---------- */

@@ -154,6 +154,21 @@ test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps 
   assert.equal(served.status, 403, 'only front-of-house may mark served');
 });
 
+test('dashboard: an order fully served but not paid counts as "to collect", not "in progress"', async () => {
+  const kpi = async (key) => (await call('GET', '/api/m/restaurant/summary', { token: owner })).body.kpis.find((k) => k.key === key).value;
+  const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { items: [{ productId: ids.prod2, qty: 1 }] } });
+  const inProgress = await kpi('openOrders');
+  const toCollect = await kpi('toCollect');
+  for (const st of ['preparing', 'ready']) await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: kitchen, body: { status: st } });
+  const served = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: waiter, body: { status: 'served' } });
+  assert.equal(served.status, 200);
+  assert.equal(await kpi('openOrders'), inProgress - 1);
+  assert.equal(await kpi('toCollect'), toCollect + 1);
+  const paid = await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: o.body.total }] } });
+  assert.equal(paid.status, 200);
+  assert.equal(await kpi('toCollect'), toCollect);
+});
+
 test('table shows as occupied while the order is open', async () => {
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
   const t = plan.body.find((x) => x.id === ids.table);
@@ -419,6 +434,25 @@ test('each role only gets the screens and actions of its job', async () => {
   assert.equal(o.status, 201);
   assert.equal(await st(waiter, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 403);
   assert.equal(await st(cashier, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 200);
+});
+
+test('live alerts: each role only gets the events of its job', async () => {
+  const own = await call('GET', '/api/m/restaurant/alerts', { token: owner });
+  assert.equal(own.status, 200);
+  // The QR order of the previous test is there for the floor, with its table and guest name.
+  assert.ok(own.body.qr.some((b) => b.place === 'T1' && b.name === 'Visiteur' && b.count === 2));
+  assert.ok(Array.isArray(own.body.lowStock) && Array.isArray(own.body.reviews) && Array.isArray(own.body.momo));
+  const cook = await call('GET', '/api/m/restaurant/alerts', { token: kitchen });
+  assert.ok(cook.body.toCook.some((i) => i.name === 'Eau' && i.place === 'T1'));
+  assert.ok(cook.body.cooking >= 1);
+  for (const k of ['qr', 'momo', 'lowStock', 'reviews', 'ready']) assert.equal(cook.body[k], undefined, `the cook does not get ${k}`);
+  const serve = await call('GET', '/api/m/restaurant/alerts', { token: waiter });
+  assert.ok(Array.isArray(serve.body.ready) && Array.isArray(serve.body.qr));
+  for (const k of ['toCook', 'momo', 'lowStock', 'reviews']) assert.equal(serve.body[k], undefined, `the waiter does not get ${k}`);
+  const till = await call('GET', '/api/m/restaurant/alerts', { token: cashier });
+  assert.ok(Array.isArray(till.body.momo));
+  assert.equal(till.body.toCook, undefined);
+  assert.equal((await call('GET', '/api/m/restaurant/alerts')).status, 401);
 });
 
 test('mobile money (pilot): guest pays the venue directly, the cashier confirms', async () => {

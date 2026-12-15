@@ -12,6 +12,7 @@ import { supervisionPage, membersPage, settingsPage } from './views/admin.js';
 import { appearancePage } from './views/appearance.js';
 import { sitesPage } from './views/sites.js';
 import { platformPage } from './views/platform.js';
+import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
 
 const root = document.getElementById('app');
@@ -102,10 +103,22 @@ function shell(activeMod, activePage) {
       (meta.sites || []).length > 1 ? siteSwitch(meta.sites) : null),
     h('nav', { 'aria-label': t('Modules', 'Modules') }, ...navItems),
     h('div', { class: 'side-foot' },
+      // On a phone the language choice lives here, to leave the top bar to the page title.
+      h('div', { class: 'side-lang' }, h('span', { class: 'muted small' }, t('Langue', 'Language')), langSwitch((code) => { setLang(code); rerender(); })),
+      // Live alerts (new QR order, dish ready, payment to check…): the chime can be muted here.
+      h('label', { class: 'check side-sound' },
+        h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }),
+        icon('bell'), t('Sons des alertes', 'Alert sounds')),
       h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
 
   const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
-  const toggleSidebar = (open) => { sidebar.classList.toggle('open', open); overlay.classList.toggle('hidden', !open); };
+  const toggleSidebar = (open) => {
+    sidebar.classList.toggle('open', open);
+    overlay.classList.toggle('hidden', !open);
+    document.body.classList.toggle('menu-open', open); // the page behind does not scroll
+  };
+  document.body.classList.remove('menu-open');
+  const tabbar = bottomTabs(meta, activeMod, activePage, () => toggleSidebar(!sidebar.classList.contains('open')));
 
   const title = pageTitle(activeMod, activePage);
   const content = h('div', { class: 'content', id: 'content' });
@@ -120,13 +133,15 @@ function shell(activeMod, activePage) {
     content);
 
   root.dataset.view = 'app';
-  clear(root).append(h('div', { class: 'shell' }, sidebar, main), overlay);
+  clear(root).append(h('div', { class: `shell${tabbar ? ' has-tabbar' : ''}` }, sidebar, main), overlay, tabbar);
   // The menu is rebuilt on every page: keep where it was scrolled, and keep the active entry in view.
   sidebar.scrollTop = sideScroll;
   sidebar.querySelector('.side-link.active')?.scrollIntoView({ block: 'nearest' });
   sidebar.addEventListener('scroll', () => { sideScroll = sidebar.scrollTop; }, { passive: true });
   const banner = state.meta.company?.demo ? demoBanner() : activePage === 'subscription' ? null : subscriptionBanner();
   if (banner) content.before(banner);
+  startAlerts(meta, activePage);
+  applyBadges();
   return content;
 }
 
@@ -180,11 +195,46 @@ function pageTitle(mod, page) {
   return m ? lbl(m.name) : 'SIKA SUITE';
 }
 
+/**
+ * Phone and tablet: the screens used all day are one tap away in a bar at the bottom of the
+ * screen (the thumb's reach); everything else stays in the "Menu" tab. Which screens depends on
+ * the role: the owner gets home / tables / order / till, a cook gets the kitchen, and so on.
+ */
+const TAB_LABELS = {
+  dashboard: { fr: 'Accueil', en: 'Home' },
+  plan: { fr: 'Tables', en: 'Tables' },
+  pos: { fr: 'Commande', en: 'Order' },
+  kitchen: { restaurant: { fr: 'Cuisine', en: 'Kitchen' }, bar: { fr: 'Bar', en: 'Bar' } },
+  cashier: { fr: 'Caisse', en: 'Till' },
+  deliveries: { fr: 'Livraisons', en: 'Deliveries' },
+  reservations: { fr: 'Résas', en: 'Bookings' },
+};
+function bottomTabs(meta, activeMod, activePage, toggleMenu) {
+  const m = meta.modules[0];
+  if (!m) return null;
+  const perms = meta.user.perms;
+  const tabs = [];
+  for (const key of ['dashboard', 'plan', 'pos', 'kitchen', 'cashier', 'deliveries', 'reservations']) {
+    if (tabs.length === 4) break;
+    const item = (NAV[m.id] || []).find((x) => (x.coll || x.page) === key);
+    if (!item || !canOpen(m, key, perms)) continue;
+    if (item.feature && !hasFeature(item.feature)) continue;
+    const label = TAB_LABELS[key][m.id] || TAB_LABELS[key];
+    const active = activeMod === m.id && activePage === key;
+    tabs.push(h('a', { class: `tab${active ? ' active' : ''}`, href: `#/app/${m.id}/${key}`, 'aria-current': active ? 'page' : null }, icon(item.icon), h('span', {}, lbl(label))));
+  }
+  if (!tabs.length) return null;
+  const elsewhere = !tabs.some((x) => x.classList.contains('active'));
+  return h('nav', { class: 'tabbar', 'aria-label': t('Raccourcis', 'Shortcuts') }, ...tabs,
+    h('button', { class: `tab${elsewhere ? ' active' : ''}`, type: 'button', onclick: toggleMenu }, icon('menu'), h('span', {}, t('Menu', 'Menu'))));
+}
+
 let sideScroll = 0;
 const brandMark = () => h('span', { class: 'brand-mark' }, icon('sparkle'));
 const initials = (name) => (name || '?').replace(/\(.*?\)/g, ' ').split(/\s+/).filter((p) => /^\p{L}/u.test(p)).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
 
 function logout() {
+  stopAlerts();
   const token = state.token;
   if (token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   setToken(null);

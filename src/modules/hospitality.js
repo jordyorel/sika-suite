@@ -235,6 +235,11 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   }
 
   const openOrdersOf = (store, cid) => store.list(S('orders'), cid, (o) => o.status === 'open');
+  // Everything ordered has been served: the ticket now only waits to be paid.
+  const allServed = (o) => {
+    const live = o.items.filter((i) => i.status !== 'cancelled');
+    return live.length > 0 && live.every((i) => i.status === 'served');
+  };
 
   function findOpenOrderForTable(store, cid, tableId) {
     return openOrdersOf(store, cid).find((o) => o.tableId === tableId) || null;
@@ -455,8 +460,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const lowStockItems = store.list(S('stock'), cid, (s) => s.minQty > 0 && s.qty <= s.minQty)
       .map((s) => ({ id: s.id, name: s.name, qty: s.qty, minQty: s.minQty, unit: s.unit }));
     const pending = open.reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
+    const toCollect = open.filter(allServed);
     const kpis = [
-      { key: 'openOrders', label: { fr: 'Commandes ouvertes', en: 'Open orders' }, value: open.length },
+      { key: 'openOrders', label: { fr: 'Commandes en cours', en: 'Orders in progress' }, value: open.length - toCollect.length },
+      { key: 'toCollect', label: { fr: 'Servies, à encaisser', en: 'Served, to collect' }, value: toCollect.length, alert: toCollect.length > 0 },
       { key: 'openValue', label: { fr: 'Valeur en cours', en: 'Open value' }, value: round2(open.reduce((s, o) => s + o.total, 0)), money: true },
       { key: 'occupied', label: { fr: 'Tables occupées', en: 'Occupied tables' }, value: `${occupiedIds.size}/${tables.length}` },
       { key: 'revenueToday', label: { fr: 'Encaissé aujourd’hui', en: 'Collected today' }, value: round2(paidToday.reduce((s, o) => s + o.total, 0)), money: true },
@@ -473,6 +480,39 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       ctx.need(cfgRead);
       const s = summary(ctx.store, ctx.company);
       return { kpis: s.kpis, lowStockItems: s.lowStockItems };
+    });
+
+    // Live alerts of the staff app (sound, banner, badges on the tabs). A light snapshot that the
+    // phone compares with the previous one; each part is only sent to the roles concerned.
+    r.add('GET', `${base}/alerts`, (ctx) => {
+      const cid = ctx.company.id;
+      const open = openOrdersOf(ctx.store, cid);
+      const place = (o) => o.tableName || (o.type === 'delivery' ? 'Livraison' : 'À emporter');
+      const items = (pred) => open.flatMap((o) => o.items.filter(pred)
+        .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id })));
+      const out = { at: new Date().toISOString() };
+      if (ctx.can(`${id}.kitchen`)) {
+        out.toCook = items((i) => i.status === 'new');
+        out.cooking = open.reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
+      }
+      if (ctx.can([`${id}.serve`, `${id}.pos`, cash])) out.ready = items((i) => i.status === 'ready');
+      if (ctx.can(floor)) {
+        out.qr = open.flatMap((o) => (o.batches || []).map((b) => ({
+          id: b.id, orderId: o.id, place: place(o), name: b.customerName || '',
+          count: o.items.filter((i) => i.batchId === b.id && i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0),
+        })));
+      }
+      if (ctx.can(cash)) {
+        out.momo = open.flatMap((o) => (o.batches || []).filter((b) => b.momo?.status === 'pending').map((b) => ({
+          id: b.id, orderId: o.id, place: place(o), provider: b.momo.provider, amount: b.momo.amount, reference: b.momo.reference,
+        })));
+      }
+      if (ctx.can(cfgRead)) {
+        out.lowStock = ctx.store.list(S('stock'), cid, (s) => s.minQty > 0 && s.qty <= s.minQty).map((s) => ({ id: s.id, name: s.name }));
+        out.reviews = ctx.store.list(S('reviews'), cid).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 10)
+          .map((v) => ({ id: v.id, rating: v.rating, name: v.name || '' }));
+      }
+      return out;
     });
 
     r.add('GET', `${base}/plan`, (ctx) => {
