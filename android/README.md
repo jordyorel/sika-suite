@@ -28,6 +28,15 @@ L'adresse du serveur proposée au premier lancement se règle dans `gradle.prope
 (`sika.server`). Elle se change ensuite dans Sika : *Mon établissement > Impression des tickets >
 Changer l'adresse du serveur*.
 
+## Essayer avant la mise en ligne (serveur sur le Mac)
+
+Le Mac et la caisse sur le même Wi-Fi : lancer `npm start` sur le Mac, noter son adresse
+(Réglages > Wi-Fi > Détails, par exemple 192.168.1.10), puis saisir `192.168.1.10:3000` au
+premier lancement de l'appli. L'impression et le tiroir marchent pareil. Limite de ce mode :
+en simple http, Android n'active pas le service worker, donc l'appli ne peut pas être *rouverte*
+sans réseau ; tant qu'elle reste ouverte, les commandes et paiements hors ligne sont bien gardés.
+Une fois Sika en ligne en https, tout le mode hors ligne fonctionne.
+
 ## Installer sur la caisse
 
 Copier l'APK sur la caisse (clé USB ou lien), l'ouvrir et autoriser l'installation depuis cette

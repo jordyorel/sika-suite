@@ -1680,6 +1680,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           location: onlineOf(c).origin || null,
           logo: c.logo ? img('logo') : null, cover: c.cover ? img('cover') : null,
           theme: themeOf(c),
+          // Kind of venue (restaurant, bar, lounge, nightclub): one line under the name on the guest page.
+          profile: { type: venueProfile(c).type },
         },
         ordering: c.qrOrdering !== false,
         online: onlineInfo(c),

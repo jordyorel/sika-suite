@@ -3,6 +3,7 @@ import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.
 import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
+import { renderClientApp } from './views/client-app.js';
 import { renderPublicQr, renderPublicVenue } from './views/qr-public.js';
 import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
@@ -332,6 +333,11 @@ async function route() {
   if (first === 'r') {
     root.dataset.view = 'public';
     return renderPublicVenue(root, parts.slice(1), query, ctl);
+  }
+  // Sika, the customer app (all the venues that sell online). Not the managers' home ('#/').
+  if (first === 'sika' || first === 'explore') {
+    root.dataset.view = 'public';
+    return renderClientApp(root, parts.slice(1), query, ctl);
   }
 
   if (!first) {

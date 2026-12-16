@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Sika Caisse</string>
     <string name="server_title">Adresse du serveur Sika</string>
-    <string name="server_hint">https://votre-sika.exemple</string>
+    <string name="server_hint">http://192.168.1.10:3000</string>
     <string name="ok">Valider</string>
     <string name="offline_title">Pas de réseau</string>
     <string name="offline_text">Sika Caisse n’a encore jamais été ouverte avec du réseau sur cette caisse. Connectez-la une première fois, ensuite elle fonctionnera aussi pendant les coupures.</string>

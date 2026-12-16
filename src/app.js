@@ -1,11 +1,12 @@
 import { onlineOf, parseOnline } from './online.js';
 import { createGeo } from './geo.js';
-import { venueProfile } from './venue.js';
+import { venueProfile, venueType } from './venue.js';
 import { createSandboxes, isSandbox, sandboxEndsAt, DEMO_ROLES, DEMO_KINDS, HISTORY_DAYS, MAX_SANDBOXES } from './sandbox.js';
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
 import { registerAdRoutes } from './ads.js';
+import { registerDirectoryRoutes } from './directory.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -83,13 +84,23 @@ export const publicCompany = (c) => ({
 export const THEME_FONTS = ['system', 'inter', 'playfair', 'lora', 'poppins', 'montserrat', 'dmserif', 'grotesk', 'pacifico'];
 export const THEME_RADII = ['sharp', 'soft', 'round'];
 export const THEME_PATTERNS = ['none', 'dots', 'grid', 'diagonal', 'waves'];
+/**
+ * Default looks, used until the manager picks one in "Apparence" (same values as the first two
+ * presets of public/js/theme.js): "Sika épuré" (off-white, ink, deep green), and "Nuit" for nightclubs.
+ */
+export const THEME_DEFAULTS = {
+  epure: { preset: 'epure', primary: '#171717', secondary: '#1F4A3C', background: '#F4F4F1' },
+  nuit: { preset: 'nuit', primary: '#F5F3EE', secondary: '#3FA37A', background: '#0E0E10' },
+};
 export const themeOf = (c) => {
   const th = c.theme || {};
+  const base = THEME_DEFAULTS[venueType(c) === 'nightclub' ? 'nuit' : 'epure'];
+  const chosen = !!(th.primary || c.accentColor);
   return {
-    preset: th.preset || 'custom',
-    primary: th.primary || c.accentColor || '#6d28d9',
-    secondary: th.secondary || '#f59e0b',
-    background: th.background || '#f6f5f9',
+    preset: th.preset || (chosen ? 'custom' : base.preset),
+    primary: th.primary || c.accentColor || base.primary,
+    secondary: th.secondary || (chosen ? '#f59e0b' : base.secondary),
+    background: th.background || (chosen ? '#f6f5f9' : base.background),
     font: THEME_FONTS.includes(th.font) ? th.font : 'system',
     radius: THEME_RADII.includes(th.radius) ? th.radius : 'soft',
     pattern: THEME_PATTERNS.includes(th.pattern) ? th.pattern : 'none',
@@ -650,6 +661,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
   registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue });
   registerAdRoutes(router, { store, needSuper });
+  // The customer app's list of venues (#/sika): only those that sell online.
+  registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {

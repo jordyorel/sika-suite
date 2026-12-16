@@ -7,6 +7,15 @@ import { createInvoice } from './platform.js';
 import { rateLimiter } from './security.js';
 
 export const ADS = 'platform_ads';
+/**
+ * Where a banner shows: the Sika home page (landing), the customer app's photo carousel
+ * (app_home) and its "À la une" row of promoted venues (app_featured, needs the paying venue).
+ * Banners made before the app have no list: they are on the landing page.
+ */
+export const PLACEMENTS = ['landing', 'app_home', 'app_featured'];
+export const placementsOf = (ad) => (Array.isArray(ad.placements) && ad.placements.length ? ad.placements : ['landing']);
+/** Highest priority first, then the order set by hand, then the oldest. */
+export const byPriority = (a, b) => (b.priority || 0) - (a.priority || 0) || (a.sortOrder || 0) - (b.sortOrder || 0) || String(a.createdAt).localeCompare(String(b.createdAt));
 const MAX_IMAGE = 700 * 1024;
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -33,6 +42,8 @@ export const isLive = (ad, day = today()) => ad.active !== false && !!ad.image &
 const adView = (ad) => ({
   id: ad.id, title: ad.title, eyebrow: ad.eyebrow || '', link: ad.link || '', companyId: ad.venueId || null, companyName: ad.venueName || '',
   from: ad.from || null, to: ad.to || null, active: ad.active !== false, sortOrder: ad.sortOrder || 0,
+  placements: placementsOf(ad), priority: ad.priority || 0,
+  stats: Object.fromEntries(placementsOf(ad).map((p) => [p, { views: ad.stats?.[p]?.views || 0, clicks: ad.stats?.[p]?.clicks || 0 }])),
   views: ad.views || 0, clicks: ad.clicks || 0, paid: ad.paid || 0, invoices: ad.invoices || [],
   image: ad.image ? `/api/ads/${ad.id}/image?v=${encodeURIComponent(ad.updatedAt || '')}` : null,
   live: isLive(ad), createdAt: ad.createdAt, updatedAt: ad.updatedAt,
@@ -68,6 +79,17 @@ export function registerAdRoutes(router, { store, needSuper }) {
       ad[k] = b[k] || null;
     }
     if (ad.from && ad.to && ad.to < ad.from) throw new HttpError(400, 'validation', 'La fin est avant le début / The end is before the start', { fields: { to: 'date' } });
+    if (b.placements !== undefined) {
+      const list = Array.isArray(b.placements) ? [...new Set(b.placements.map(String))] : [];
+      if (!list.length || list.some((x) => !PLACEMENTS.includes(x))) throw new HttpError(400, 'validation', 'Choisissez où la bannière s’affiche / Choose where the banner shows', { fields: { placements: 'option' } });
+      ad.placements = list;
+    }
+    if (placementsOf(ad).includes('app_featured') && !ad.venueId) throw new HttpError(400, 'validation', '« À la une » met un établissement en avant : choisissez-le / “Featured” promotes a venue: pick it', { fields: { companyId: 'required' } });
+    if (b.priority !== undefined) {
+      const n = Math.round(Number(b.priority));
+      if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'validation', 'Priorité : de 0 à 100 / Priority: 0 to 100', { fields: { priority: 'number' } });
+      ad.priority = n;
+    }
     if (b.active !== undefined) ad.active = !!b.active;
     if (b.sortOrder !== undefined) ad.sortOrder = Math.round(Number(b.sortOrder) || 0);
     if (b.image !== undefined) {
@@ -84,7 +106,7 @@ export function registerAdRoutes(router, { store, needSuper }) {
   router.add('GET', '/api/platform/ads', (ctx) => {
     needSuper(ctx);
     flushViews();
-    return store.list(ADS, PLATFORM).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || b.createdAt.localeCompare(a.createdAt)).map(adView);
+    return store.list(ADS, PLATFORM).sort(byPriority).map(adView);
   });
   router.add('POST', '/api/platform/ads', (ctx) => {
     needSuper(ctx);
@@ -134,10 +156,12 @@ export function registerAdRoutes(router, { store, needSuper }) {
     if (!pending.size) return;
     const counts = [...pending];
     pending.clear();
-    for (const [id, n] of counts) {
+    for (const [key, n] of counts) {
+      const [id, place = 'landing'] = key.split('|');
       const ad = store.find(ADS, PLATFORM, id);
       if (!ad) continue;
       ad.views = (ad.views || 0) + n;
+      ad.stats = { ...(ad.stats || {}), [place]: { views: (ad.stats?.[place]?.views || 0) + n, clicks: ad.stats?.[place]?.clicks || 0 } };
       store.save(ADS, ad);
     }
   }
@@ -145,12 +169,20 @@ export function registerAdRoutes(router, { store, needSuper }) {
   timer.unref?.();
 
   const viewOnce = rateLimiter({ max: 1, windowMs: 60 * 60e3 });
+  /** The promoted venue, when it sells online (its page in the app), else null. */
+  const venueOf = (ad) => {
+    const c = ad.venueId ? store.getCompany(ad.venueId) : null;
+    return c && c.online?.enabled && c.online?.slug && !c.demo ? { slug: c.online.slug, name: c.name } : null;
+  };
   router.add('GET', '/api/ads', (ctx) => {
-    const live = store.list(ADS, PLATFORM, (a) => isLive(a)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.createdAt.localeCompare(b.createdAt));
-    // One view per visitor and banner per hour: reloading the page does not inflate the figures.
-    for (const ad of live) if (viewOnce(`${ctx.ip}:${ad.id}`)) pending.set(ad.id, (pending.get(ad.id) || 0) + 1);
+    const place = PLACEMENTS.includes(ctx.query?.placement) ? ctx.query.placement : 'landing';
+    let live = store.list(ADS, PLATFORM, (a) => isLive(a) && placementsOf(a).includes(place)).sort(byPriority);
+    // "À la une" shows venues: only those the guest can order from.
+    if (place === 'app_featured') live = live.filter((ad) => venueOf(ad));
+    // One view per visitor, banner and place per hour: reloading the page does not inflate the figures.
+    for (const ad of live) if (viewOnce(`${ctx.ip}:${ad.id}:${place}`)) pending.set(`${ad.id}|${place}`, (pending.get(`${ad.id}|${place}`) || 0) + 1);
     if (Date.now() - lastFlush > 60e3) { try { flushViews(); } catch { /* next time */ } }
-    return live.map((ad) => ({ id: ad.id, title: ad.title, eyebrow: ad.eyebrow || '', link: ad.link || '', image: adView(ad).image }));
+    return live.map((ad) => ({ id: ad.id, title: ad.title, eyebrow: ad.eyebrow || '', link: ad.link || '', image: adView(ad).image, venue: venueOf(ad), sponsored: true }));
   }, { public: true });
 
   router.add('GET', '/api/ads/:id/image', (ctx) => {
@@ -164,8 +196,10 @@ export function registerAdRoutes(router, { store, needSuper }) {
   const clickOnce = rateLimiter({ max: 1, windowMs: 60 * 60e3 });
   router.add('POST', '/api/ads/:id/click', (ctx) => {
     const ad = find(ctx.params.id);
-    if (isLive(ad) && clickOnce(`${ctx.ip}:${ad.id}`)) {
+    const place = PLACEMENTS.includes(ctx.body?.placement) ? ctx.body.placement : 'landing';
+    if (isLive(ad) && placementsOf(ad).includes(place) && clickOnce(`${ctx.ip}:${ad.id}:${place}`)) {
       ad.clicks = (ad.clicks || 0) + 1;
+      ad.stats = { ...(ad.stats || {}), [place]: { views: ad.stats?.[place]?.views || 0, clicks: (ad.stats?.[place]?.clicks || 0) + 1 } };
       store.save(ADS, ad);
     }
     return { ok: true };

@@ -27,7 +27,10 @@ export const PATTERNS = {
   waves: ['Vagues', 'Waves'],
 };
 
+// The first one is the default look (src/app.js THEME_DEFAULTS); "Nuit" is the nightclubs' default.
 export const PRESETS = [
+  { id: 'epure', name: ['Sika épuré', 'Sika clean'], primary: '#171717', secondary: '#1F4A3C', background: '#F4F4F1', font: 'system', radius: 'soft', pattern: 'none' },
+  { id: 'nuit', name: ['Nuit', 'Night'], primary: '#F5F3EE', secondary: '#3FA37A', background: '#0E0E10', font: 'system', radius: 'soft', pattern: 'none' },
   { id: 'sika', name: ['Sika violet', 'Sika violet'], primary: '#6d28d9', secondary: '#f59e0b', background: '#f6f5f9', font: 'system', radius: 'soft', pattern: 'none' },
   { id: 'sombre', name: ['Élégant sombre', 'Dark elegance'], primary: '#d4a64a', secondary: '#e8d5a8', background: '#121212', font: 'playfair', radius: 'soft', pattern: 'none' },
   { id: 'tropical', name: ['Tropical', 'Tropical'], primary: '#0f9d58', secondary: '#ff8a00', background: '#f3fbf6', font: 'poppins', radius: 'round', pattern: 'dots' },
@@ -71,7 +74,10 @@ export function themeVars(th = {}) {
   const t = { ...PRESETS[0], ...Object.fromEntries(Object.entries(th).filter(([, v]) => v)) };
   const dark = isDark(t.background);
   const surface = dark ? mix(t.background, '#ffffff', 0.07) : '#ffffff';
-  const ink = dark ? '#f4f2f8' : '#1e1b2e';
+  const ink = dark ? '#f4f2f8' : '#171717';
+  // Soft tinted boxes ("Vous êtes à la Table 4"): the main colour, or the second one when the main is near black or white.
+  const plain = luminance(t.primary) < 0.02 || luminance(t.primary) > 0.8;
+  const tintOf = plain ? t.secondary : t.primary;
   const r = RADII[t.radius] || RADII.soft;
   const patternColor = dark ? 'rgba(255,255,255,.07)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
   return {
@@ -85,9 +91,11 @@ export function themeVars(th = {}) {
       '--qr-surface': surface,
       '--qr-surface-2': dark ? mix(t.background, '#ffffff', 0.12) : mix(t.background, '#000000', 0.03),
       '--ink': ink,
-      '--ink-2': dark ? '#d8d4e4' : '#3f3a56',
-      '--muted': dark ? '#a29db5' : '#6b6785',
-      '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#1e1b2e', 0.09),
+      '--ink-2': dark ? '#d8d4e4' : '#3a3a3a',
+      '--muted': dark ? '#a29db5' : '#6b6b6b',
+      '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#171717', 0.08),
+      '--tint': dark ? mix(surface, tintOf, 0.22) : mix('#ffffff', tintOf, 0.08),
+      '--tint-ink': dark ? mix(tintOf, '#ffffff', 0.55) : mix(tintOf, '#000000', 0.1),
       '--p-50': dark ? mix(surface, t.primary, 0.18) : mix('#ffffff', t.primary, 0.08),
       '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(t.primary, '#0b0718', 0.65),
       '--qr-title-font': (FONTS[t.font] || FONTS.system).css,

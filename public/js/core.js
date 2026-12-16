@@ -38,7 +38,8 @@ export function pickMsg(msg) {
 const NO_CENTS = new Set(['XAF', 'XOF', 'GNF', 'RWF', 'BIF', 'CDF', 'KMF', 'DJF', 'UGX']);
 const money = () => {
   const currency = state.meta?.company?.currency || state.currency || 'XOF';
-  return new Intl.NumberFormat(state.lang === 'en' ? 'en-GB' : 'fr-FR', {
+  // Same writing in French and English ("1 500 FCFA"), as prices are shown in the venue.
+  return new Intl.NumberFormat('fr-FR', {
     style: 'currency', currency, maximumFractionDigits: NO_CENTS.has(currency) ? 0 : 2,
   });
 };

@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Store } from '../src/db.js';
-import { createApp } from '../src/app.js';
+import { createApp, themeOf } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
 import { nightOf, stationFor } from '../src/venue.js';
@@ -171,4 +171,34 @@ test('demo: three choices, each its own fictional venue and private copy', async
   const resto = await start('restaurant', null, '10.1.0.2');
   assert.equal(resto.body.company.name, 'La Terrasse du Fleuve');
   assert.equal(resto.body.company.online.enabled, true);
+});
+
+test('guest page look: "Sika épuré" by default, "Nuit" for nightclubs, the manager\'s choice always wins', () => {
+  const plain = themeOf({ establishmentType: 'lounge' });
+  assert.equal(plain.preset, 'epure');
+  assert.equal(plain.primary, '#171717');
+  assert.equal(plain.background, '#F4F4F1');
+  const club = themeOf({ establishmentType: 'nightclub' });
+  assert.equal(club.preset, 'nuit');
+  assert.equal(club.background, '#0E0E10');
+  // A colour chosen in "Apparence" (or the older main colour) is kept as it was.
+  const chosen = themeOf({ establishmentType: 'nightclub', theme: { preset: 'tropical', primary: '#0f9d58', background: '#f3fbf6', font: 'poppins' } });
+  assert.deepEqual([chosen.preset, chosen.primary, chosen.background, chosen.font], ['tropical', '#0f9d58', '#f3fbf6', 'poppins']);
+  const accent = themeOf({ accentColor: '#B45309' });
+  assert.deepEqual([accent.preset, accent.primary, accent.background], ['custom', '#B45309', '#f6f5f9']);
+});
+
+test('Sika app directory: only real venues that sell online (no demo, no internal, no blocked)', async () => {
+  const { listedVenues } = await import('../src/directory.js');
+  const companies = [
+    { id: 'a', name: 'En ligne', online: { enabled: true, slug: 'en-ligne' } },
+    { id: 'b', name: 'Pas en ligne', online: { enabled: false, slug: 'pas-en-ligne' } },
+    { id: 'c', name: 'Démo', demo: true, online: { enabled: true, slug: 'demo' } },
+    { id: 'd', name: 'Interne', internal: true, online: { enabled: true, slug: 'interne' } },
+    { id: 'e', name: 'Suspendu', online: { enabled: true, slug: 'suspendu' } },
+    { id: 'f', name: 'Sans adresse web', online: { enabled: true } },
+  ];
+  const store = { listCompanies: () => companies };
+  const listed = listedVenues(store, { enabledModules: () => [{ id: 'restaurant' }], blocked: (c) => c.id === 'e' });
+  assert.deepEqual(listed.map((c) => c.id), ['a']);
 });

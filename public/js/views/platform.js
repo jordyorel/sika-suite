@@ -492,6 +492,7 @@ export async function platformPage({ content, query }) {
   async function ads() {
     const [list, venuesList] = await Promise.all([get('/api/platform/ads'), get('/api/platform/companies')]);
     const live = list.filter((a) => a.live);
+    const PLACE = { landing: t('Accueil du site', 'Website home'), app_home: t('Appli : carrousel', 'App: carousel'), app_featured: t('Appli : À la une', 'App: Featured') };
     const rate = (a) => (a.views ? `${((a.clicks / a.views) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
     const state_ = (a) => (a.live ? badge(t('En ligne', 'Live'), 'ok')
       : !a.active ? badge(t('Arrêtée', 'Stopped'), '')
@@ -511,10 +512,12 @@ export async function platformPage({ content, query }) {
           h('button', { class: 'btn btn-primary', type: 'button', onclick: () => editAd(null) }, icon('plus'), t('Nouvelle bannière', 'New banner'))),
         list.length ? table([
           { label: '', render: (a) => (a.image ? h('img', { src: a.image, alt: '', class: 'ad-thumb' }) : '') },
-          { label: t('Bannière', 'Banner'), render: (a) => h('div', {}, h('b', {}, a.title), h('div', { class: 'small muted' }, a.companyName || t('Sans établissement', 'No venue'))) },
+          { label: t('Bannière', 'Banner'), render: (a) => h('div', {}, h('b', {}, a.title), h('div', { class: 'small muted' }, a.companyName || t('Sans établissement', 'No venue')),
+            h('div', { class: 'small muted' }, a.placements.map((p) => PLACE[p]).join(' · '), a.priority ? ` · ${t('priorité', 'priority')} ${a.priority}` : '')) },
           { label: t('Période', 'Period'), render: (a) => `${a.from ? fmtDate(a.from) : '…'} → ${a.to ? fmtDate(a.to) : '…'}` },
           { label: t('État', 'State'), render: state_ },
-          { label: t('Vues', 'Views'), className: 'right', render: (a) => a.views.toLocaleString('fr-FR') },
+          { label: t('Vues', 'Views'), className: 'right', render: (a) => h('div', {}, a.views.toLocaleString('fr-FR'),
+            a.placements.length > 1 ? h('div', { class: 'small muted' }, a.placements.map((p) => `${PLACE[p]} ${a.stats[p].views}/${a.stats[p].clicks}`).join(' · ')) : null) },
           { label: t('Clics', 'Clicks'), className: 'right', render: (a) => `${a.clicks.toLocaleString('fr-FR')} (${rate(a)})` },
           { label: t('Payé', 'Paid'), className: 'right', render: (a) => money(a.paid) },
           { label: '', className: 'right', render: (a) => h('div', { class: 'gap', style: { justifyContent: 'flex-end' } },
@@ -531,6 +534,9 @@ export async function platformPage({ content, query }) {
       const from = h('input', { type: 'date', value: a?.from || isoDay(0) });
       const to = h('input', { type: 'date', value: a?.to || isoDay(30) });
       const active = h('input', { type: 'checkbox', checked: a ? a.active : true });
+      // Where it shows: the website home, the customer app's carousel, its "À la une" row (a venue is needed).
+      const places = Object.entries(PLACE).map(([k, label]) => [k, h('input', { type: 'checkbox', value: k, checked: (a?.placements || ['landing']).includes(k) }), label]);
+      const priority = h('input', { type: 'number', min: 0, max: 100, value: a?.priority || 0 });
       const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
       const preview = h('img', { class: 'ad-preview', alt: '', src: a?.image || '', style: { display: a?.image ? '' : 'none' } });
       file.onchange = () => { const f = file.files[0]; if (f) { preview.src = URL.createObjectURL(f); preview.style.display = ''; } };
@@ -544,7 +550,11 @@ export async function platformPage({ content, query }) {
           h('label', {}, t('Lien du bouton « Découvrir » : site, WhatsApp, Google Maps, Facebook, ou un numéro à appeler', 'Link of the “Discover” button: website, WhatsApp, Google Maps, Facebook, or a phone number'), link),
           h('label', {}, t('Établissement qui paie (pour la facture)', 'Paying venue (for the invoice)'), venue),
           h('div', { class: 'form-row' }, h('label', {}, t('Du', 'From'), from), h('label', {}, t('Au', 'To'), to)),
-          h('label', { class: 'check' }, active, t('Afficher sur la page d’accueil', 'Show on the home page'))),
+          h('div', {}, h('div', { class: 'small', style: { fontWeight: 600, marginBottom: '.3rem' } }, t('Où l’afficher', 'Where to show it')),
+            ...places.map(([, box, label]) => h('label', { class: 'check' }, box, label)),
+            h('p', { class: 'small muted', style: { margin: '.2rem 0 0' } }, t('« À la une » met l’établissement qui paie en avant dans l’appli client, avec la mention « Sponsorisé ».', '“Featured” promotes the paying venue in the customer app, marked “Sponsored”.'))),
+          h('label', {}, t('Priorité (0 à 100 : la plus haute passe en premier)', 'Priority (0 to 100: highest first)'), priority),
+          h('label', { class: 'check' }, active, t('Bannière active', 'Banner active'))),
         actions: [
           a ? h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => {
             if (!(await confirmDialog(t(`Supprimer la bannière « ${a.title} » ? Ses statistiques seront perdues (les factures restent).`, `Delete the banner “${a.title}”? Its figures are lost (invoices stay).`), { okLabel: t('Supprimer', 'Delete') }))) return;
@@ -554,7 +564,8 @@ export async function platformPage({ content, query }) {
           h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
             try {
               const img = await readImageField(file, { maxSide: 1600 });
-              const body = { title: title.value, eyebrow: eyebrow.value, link: link.value, companyId: venue.value || null, from: from.value || null, to: to.value || null, active: active.checked };
+              const body = { title: title.value, eyebrow: eyebrow.value, link: link.value, companyId: venue.value || null, from: from.value || null, to: to.value || null, active: active.checked,
+                placements: places.filter(([, box]) => box.checked).map(([k]) => k), priority: Number(priority.value || 0) };
               if (img) body.image = img.data;
               if (a) await put(`/api/platform/ads/${a.id}`, body); else await post('/api/platform/ads', body);
               toast(t('Bannière enregistrée', 'Banner saved'));

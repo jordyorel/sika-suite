@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private fun askServer() {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_TEXT_VARIATION_URI
+            setHint(R.string.server_hint)
             setText(server ?: BuildConfig.DEFAULT_SERVER)
             setSelection(text.length)
         }
@@ -136,7 +137,9 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(server != null)
             .setPositiveButton(R.string.ok) { _, _ ->
                 var url = input.text.toString().trim().trimEnd('/')
-                if (!url.startsWith("http")) url = "https://$url"
+                if (url.isEmpty()) { askServer(); return@setPositiveButton }
+                // An address on the venue's own network (192.168…, 10…, 172…) is plain http; anything else https.
+                if (!url.startsWith("http")) url = if (Regex("^(192\\.168\\.|10\\.|172\\.)").containsMatchIn(url)) "http://$url" else "https://$url"
                 val changed = url != server
                 prefs.edit().putString("server", url).apply()
                 if (changed && bridged) recreate() else start()
