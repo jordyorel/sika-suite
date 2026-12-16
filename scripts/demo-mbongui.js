@@ -1,6 +1,6 @@
 // Builds the "Le Mbongui" demo restaurant (Brazzaville): menu with photos, stock, 13 tables,
 // staff accounts, no sales. Usage: npm run demo   (env: SIKA_DB; stop the server first).
-// Accounts (password Mbongui2026): proprietaire@, gerante@, caisse@, serveuse@, serveur@, cuisine@lembongui.test
+// Accounts (password Mbongui2026): proprietaire@, gerante@, caisse@, serveuse@, serveur@, cuisine@, livreur@lembongui.test
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,11 +12,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DB = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
 const IMG = path.join(root, 'scripts', 'demo-img');
 const store = openStore(DB); // Turso if TURSO_DATABASE_URL is set
-if (store.getUserByEmail('proprietaire@lembongui.test')) {
-  console.log('Le Mbongui existe déjà dans cette base : connectez-vous avec proprietaire@lembongui.test / Mbongui2026');
-  store.close();
-  process.exit(0);
-}
+const existing = !!store.getUserByEmail('proprietaire@lembongui.test');
 const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public') }));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const B = `http://127.0.0.1:${server.address().port}`;
@@ -28,6 +24,38 @@ const img = (n) => `data:image/${n.endsWith('png') ? 'png' : 'jpeg'};base64,` + 
 const photo = (n) => ({ name: `${n}.jpg`, type: 'image/jpeg', data: img(`${n}.jpg`) });
 const PASS = 'Mbongui2026';
 
+// Mobile Money (example numbers) and online ordering: takeaway + delivery by the venue's riders.
+const ONLINE = {
+  mobileMoney: {
+    mtn: { enabled: true, merchant: '06 555 12 34', name: 'LE MBONGUI', ussd: '*105#' },
+    airtel: { enabled: true, merchant: '05 777 98 76', name: 'LE MBONGUI', ussd: '*128#' },
+  },
+  online: {
+    enabled: true, slug: 'le-mbongui', takeaway: true, delivery: true, payOnPickup: true, minOrder: 3000, prepMinutes: 25,
+    zones: [['Moungali', 1000, 15], ['Poto-Poto', 1000, 20], ['Centre-ville', 1500, 25], ['Bacongo', 1500, 30], ['Talangaï', 2000, 35]].map(([name, fee, minutes]) => ({ name, fee, minutes })),
+    schedule: Array.from({ length: 7 }, () => ({ open: '11:00', close: '23:30' })),
+  },
+};
+
+// Already there (older demo): only add what is new, online ordering and a rider account.
+if (existing) {
+  const login = await fetch(`${B}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'proprietaire@lembongui.test', password: PASS }) });
+  const tok = (await login.json()).token;
+  if (!tok) console.log('Le Mbongui existe déjà, mais le mot de passe a changé : réglez la commande en ligne à la main (Clients → Commande en ligne).');
+  else {
+    const me = (await call('GET', '/api/company', null, tok));
+    const patchOnline = { online: ONLINE.online };
+    if (!Object.values(me.mobileMoney || {}).some((m) => m.enabled)) patchOnline.mobileMoney = ONLINE.mobileMoney;
+    if (me.online?.enabled) delete patchOnline.online;
+    if (Object.keys(patchOnline).length) await call('PUT', '/api/company', patchOnline, tok);
+    if (!store.getUserByEmail('livreur@lembongui.test')) await call('POST', '/api/members', { name: 'Junior Moukoko', email: 'livreur@lembongui.test', role: 'driver', password: PASS }, tok);
+    console.log('Le Mbongui existe déjà : commande en ligne activée (/r/le-mbongui) et compte livreur@lembongui.test ajouté (mot de passe Mbongui2026).');
+  }
+  server.close();
+  store.close();
+  process.exit(0);
+}
+
 const reg = await call('POST', '/api/auth/register', { companyName: 'Le Mbongui', name: 'Hierat (propriétaire)', email: 'proprietaire@lembongui.test', password: PASS, currency: 'XAF', language: 'fr', establishmentType: 'restaurant' });
 const T = reg.token; const cid = reg.company.id; const M = '/api/m/restaurant';
 await call('PUT', '/api/company', {
@@ -36,6 +64,7 @@ await call('PUT', '/api/company', {
   hours: 'Tous les jours, 11h – 23h30', accentColor: '#B45309', qrOrdering: true,
   logo: img('logo.png'), cover: img('cover.jpg'),
 }, T);
+await call('PUT', '/api/company', ONLINE, T);
 
 // Stock
 const stock = {};
@@ -108,6 +137,7 @@ const accounts = [
   ['Merveille Okemba', 'serveuse@lembongui.test', 'waiter', 'server'],
   ['Prince Mabiala', 'serveur@lembongui.test', 'waiter', 'server'],
   ['Maman Pauline Bouesso', 'cuisine@lembongui.test', 'kitchen', 'cook'],
+  ['Junior Moukoko', 'livreur@lembongui.test', 'driver', 'driver'],
 ];
 for (const [name, email, role, fn] of accounts) {
   await call('POST', '/api/members', { name, email, role, password: PASS }, T);
@@ -118,6 +148,6 @@ for (const [name, email, role, fn] of accounts) {
 const c = store.getCompany(cid);
 store.saveCompany({ ...c, plan: 'trial', trialEndsAt: new Date(Date.now() + 365 * 864e5).toISOString() });
 console.log('Le Mbongui est prêt. Connexion : proprietaire@lembongui.test / Mbongui2026');
-console.log('Autres comptes (même mot de passe) : gerante@, caisse@, serveuse@, serveur@, cuisine@lembongui.test');
+console.log('Autres comptes (même mot de passe) : gerante@, caisse@, serveuse@, serveur@, cuisine@, livreur@lembongui.test');
 await new Promise((r) => server.close(r));
 store.close();

@@ -1,7 +1,8 @@
 // Restaurant & bar operations: dashboard, table plan, order taking (POS), kitchen display,
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
-import { printReceipt, invoiceReceipt, momoReceipt, partialReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+import { printReceipt, printKitchen, cashDrawer, invoiceReceipt, momoReceipt, partialReceipt, refundReceipt, offlineReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+import { hasDevice } from '../printer.js';
 import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
@@ -9,7 +10,7 @@ import { lineChart, trend } from './growth.js';
 import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
-import { keepOrder, pendingOrders } from '../offline.js';
+import { keepOrder, keepPayment, pendingOrders, pendingPaid } from '../offline.js';
 
 const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
 // Each dashboard figure opens the screen where it is acted on.
@@ -353,7 +354,8 @@ async function pos(ctx) {
     const lines = cart();
     const ct = cartTotals();
     const sent = order ? order.items.filter((i) => i.status !== 'cancelled') : [];
-    const dueNow = order ? round2(order.total - (order.paidAmount || 0)) : 0;
+    // Payments taken on this till without network count already (they leave when it comes back).
+    const dueNow = order ? round2(order.total - (order.paidAmount || 0) - pendingPaid(order.id)) : 0;
     const title = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? t('Commande à emporter', 'Takeaway order') : `${tb?.name || ''}`;
     const dv = S.delivery;
     renderCartBar();
@@ -371,10 +373,17 @@ async function pos(ctx) {
       deliveryForm,
       // Taken without network, still on this phone (offline.js).
       (() => {
-        const waiting = isTakeaway() || isDelivery() ? [] : pendingOrders(S.tableId);
+        const waiting = isDelivery() ? [] : pendingOrders(isTakeaway() ? null : S.tableId);
         if (!waiting.length) return null;
         return h('div', { class: 'ticket-pending' }, h('b', {}, t('En attente d’envoi (pas de réseau)', 'Waiting to be sent (no network)')),
-          ...waiting.flatMap((e) => (e.lines || []).map((l) => h('div', {}, `${l.qty} × ${l.name}`))));
+          ...waiting.map((e) => {
+            const left = round2((e.total || 0) - pendingPaid(e.key));
+            return h('div', { class: 'ticket-pending-order' },
+              ...(e.lines || []).map((l) => h('div', {}, `${l.qty} × ${l.name}`)),
+              e.total ? h('div', { class: 'gap', style: { justifyContent: 'space-between', alignItems: 'center' } },
+                h('span', { class: 'small' }, left > 0 ? `${t('À payer', 'To pay')} ${fmtMoney(left)}` : t('Payé (hors ligne)', 'Paid (offline)')),
+                left > 0 && canPay ? h('button', { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => openPayment(ctx, null, { offline: e, onDone: () => renderTicket() }) }, icon('cash'), t('Encaisser', 'Take payment')) : null) : null);
+          }));
       })(),
       sent.length ? h('div', { class: 'ticket-lines' }, ...sent.map((i) => h('div', { class: 'ticket-line sent' },
         h('span', {}, h('b', {}, `${i.qty} × ${i.name}`), i.note ? h('div', { class: 'small', style: { color: 'var(--warn)', fontStyle: 'italic' } }, i.note) : null),
@@ -400,9 +409,9 @@ async function pos(ctx) {
       h('div', { class: 'stack mt' },
         h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', disabled: !lines.length || !canOrder, onclick: sendCart }, icon('kitchen'), t('Envoyer en cuisine', 'Send to kitchen')),
         order && order.status === 'open' && dueNow > 0 && canPay
-          ? h('button', { class: 'btn btn-soft btn-block btn-lg', type: 'button', onclick: () => openPayment(ctx, order.id, { onDone: () => refreshAll() }) }, icon('cash'), t('Encaisser', 'Take payment'))
+          ? h('button', { class: 'btn btn-soft btn-block btn-lg', type: 'button', onclick: () => openPayment(ctx, order.id, { order, onDone: () => refreshAll() }) }, icon('cash'), t('Encaisser', 'Take payment'))
           : null,
-        order && canPay && (order.paidAmount || 0) === 0 && order.status === 'open'
+        order && canPay && (order.paidAmount || 0) === 0 && !pendingPaid(order.id) && order.status === 'open'
           ? h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: cancelOrder }, t('Annuler la commande', 'Cancel order'))
           : null));
   }
@@ -420,6 +429,7 @@ async function pos(ctx) {
       };
       const order = await post(`${base}/orders`, body);
       S.order = order;
+      printKitchen({ place: order.tableName || (isDelivery() ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')), order: order.number, at: new Date().toISOString(), by: meta.user?.name, lines: lines.map((l) => ({ qty: l.qty, name: l.name, note: l.note })) }, company);
       CARTS.set(cartKey(), []);
       if (isDelivery()) S.delivery = { name: '', phone: '', address: '', fee: '' };
       toast(isDelivery() ? t(`Livraison ${order.number} envoyée en cuisine`, `Delivery ${order.number} sent to kitchen`) : t(`Envoyé en cuisine · ${order.number}`, `Sent to kitchen · ${order.number}`));
@@ -428,7 +438,10 @@ async function pos(ctx) {
       if (err.code !== 'network') { toastError(err); return; }
       // No network: the order stays on this phone and leaves for the kitchen when it comes back.
       const place = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? t('À emporter', 'Takeaway') : (selectedTable()?.name || '');
-      keepOrder(mod.id, body, place, lines.map((l) => ({ qty: l.qty, name: l.name })));
+      const total = round2(cartTotals().total + (isDelivery() ? Number(S.delivery.fee) || 0 : 0));
+      keepOrder(mod.id, body, place, lines.map((l) => ({ qty: l.qty, name: l.name, price: l.price, note: l.note })), total);
+      // The kitchen still gets the order on paper while the network is down.
+      printKitchen({ place, at: new Date().toISOString(), by: meta.user?.name, offline: true, lines: lines.map((l) => ({ qty: l.qty, name: l.name, note: l.note })) }, company);
       CARTS.set(cartKey(), []);
       if (isDelivery()) S.delivery = { name: '', phone: '', address: '', fee: '' };
       toast(t('Pas de réseau : commande gardée sur ce téléphone. Elle partira en cuisine dès le retour du réseau.', 'No network: order kept on this phone. It goes to the kitchen as soon as the network is back.'));
@@ -473,7 +486,11 @@ async function pos(ctx) {
       renderCats();
       renderProducts();
       renderTicket();
-    } catch (err) { toastError(err); }
+    } catch (err) {
+      // No network: what is on screen stays, with the payments kept on the till taken into account.
+      if (err.code === 'network') { renderTicket(); return; }
+      toastError(err);
+    }
   }
 
   await loadAll();
@@ -494,18 +511,81 @@ async function pos(ctx) {
 /* ============================================================================
    Payment (shared by order taking and cashier)
    ============================================================================ */
-export async function openPayment(ctx, orderId, { onDone } = {}) {
+/** A paid order not handed over yet, paid by mobile money: it may be cancelled and refunded. */
+export const canRefund = (o) => o.status === 'open' && !o.refund && o.delivery?.status !== 'delivered'
+  && (o.paid || []).some((p) => p.method === 'mobile' && p.amount > 0);
+
+const REFUND_REASONS = [
+  ['dish_unavailable', 'Plat indisponible', 'Dish unavailable'],
+  ['no_rider', 'Pas de livreur disponible', 'No rider available'],
+  ['unreachable', 'Client injoignable', 'Guest unreachable'],
+  ['other', 'Autre', 'Other'],
+];
+/**
+ * "Annuler et rembourser": the manager sends the money back by MoMo themselves, then records it
+ * here (reason, amount, MoMo reference). Dishes go back to stock and the run is called off.
+ */
+export function openRefund(ctx, o, { onDone } = {}) {
+  const paidMomo = (o.paid || []).filter((p) => p.method === 'mobile').reduce((t2, p) => t2 + p.amount, 0);
+  const provider = (o.paid || []).find((p) => p.method === 'mobile' && p.provider)?.provider;
+  const phone = o.delivery?.phone || o.customerPhone || '';
+  const reason = h('select', { required: true }, h('option', { value: '' }, t('— Choisir —', '— Choose —')), ...REFUND_REASONS.map(([v, fr, en]) => h('option', { value: v }, t(fr, en))));
+  const note = h('input', { type: 'text', maxlength: 200, placeholder: t('Précisez (obligatoire pour « Autre »)', 'Details (required for “Other”)') });
+  const amount = h('input', { type: 'number', min: 1, max: paidMomo, step: 1, value: paidMomo, inputmode: 'numeric' });
+  const reference = h('input', { type: 'text', maxlength: 40, placeholder: t('ID de la transaction de remboursement', 'Refund transaction ID'), autocomplete: 'off' });
+  const sent = h('input', { type: 'checkbox' });
+  const go = h('button', { class: 'btn btn-danger', type: 'button', disabled: true }, t('Annuler et rembourser', 'Cancel and refund'));
+  const check = () => { go.disabled = !(sent.checked && reason.value && reference.value.trim().length >= 3 && Number(amount.value) >= 1 && Number(amount.value) <= paidMomo && (reason.value !== 'other' || note.value.trim().length >= 3)); };
+  [reason, note, amount, reference, sent].forEach((el) => { el.addEventListener('input', check); el.addEventListener('change', check); });
+  const field = (label, el) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), el);
+  const m = openModal({
+    title: `${t('Annuler et rembourser', 'Cancel and refund')} · ${o.number}`,
+    body: h('div', { class: 'stack' },
+      h('p', { class: 'muted small' }, t('Envoyez d’abord l’argent au client depuis le téléphone Mobile Money de l’établissement, puis notez-le ici. Les plats reviennent en stock et la course est annulée.',
+        'First send the money back from the venue’s mobile money phone, then record it here. Dishes go back to stock and the run is cancelled.')),
+      h('p', {}, `${t('Payé par', 'Paid with')} : `, h('b', {}, `${provider === 'airtel' ? 'Airtel Money' : provider === 'mtn' ? 'MTN MoMo' : 'Mobile Money'} · ${fmtMoney(paidMomo)}`)),
+      phone ? h('p', {}, `${t('Téléphone du client', 'Guest phone')} : `, h('a', { href: `tel:${phone}` }, h('b', {}, phone))) : null,
+      field(t('Motif', 'Reason'), reason), note,
+      field(t('Montant remboursé', 'Amount refunded'), amount),
+      field(t('Référence du remboursement MoMo', 'MoMo refund reference'), reference),
+      h('label', { class: 'check' }, sent, h('span', {}, t('J’ai remboursé le client par Mobile Money', 'I refunded the guest by mobile money')))),
+    actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Retour', 'Back')), go],
+  });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    try {
+      const done = await post(`/api/m/${ctx.mod.id}/orders/${o.id}/refund`, { amount: Number(amount.value), reason: reason.value, note: note.value.trim(), reference: reference.value.trim() });
+      m.close();
+      toast(t('Remboursement enregistré', 'Refund recorded'), 'ok');
+      printReceipt(refundReceipt(done), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
+      onDone?.(done);
+    } catch (err) { toastError(err); check(); }
+  });
+}
+
+/**
+ * Payment window. Without network it still works: `order` (the copy already on screen) stands in
+ * for the server's, or `offline` (an order taken offline, still on the till) is paid directly.
+ * The payment is then kept on the till and sent when the network is back (offline.js).
+ */
+export async function openPayment(ctx, orderId, { onDone, order: shown, offline } = {}) {
   const base = apiBase(ctx.mod);
+  const company = ctx.meta.company;
   const body = h('div', {}, loading());
   const modal = openModal({ title: t('Encaissement', 'Payment'), body, wide: false });
   let order;
-  try {
-    order = await get(`${base}/orders/${orderId}`);
-  } catch (err) {
-    modal.close();
-    return toastError(err);
+  if (offline) {
+    order = { id: null, number: '', tableName: offline.place, total: offline.total, paidAmount: 0, customerName: '', items: offline.lines };
+  } else {
+    try {
+      order = await get(`${base}/orders/${orderId}`);
+    } catch (err) {
+      if (err.code !== 'network' || !shown) { modal.close(); return toastError(err); }
+      order = shown;
+    }
   }
-  const due = round2(order.total - (order.paidAmount || 0));
+  const ref = offline ? offline.key : order.id;
+  const due = round2(order.total - (order.paidAmount || 0) - pendingPaid(ref));
   const rows = [{ method: 'cash', amount: due }];
   const rowsEl = h('div', { class: 'stack' });
   const summary = h('div', { class: 'totals' });
@@ -549,11 +629,41 @@ export async function openPayment(ctx, orderId, { onDone } = {}) {
     recompute();
   }
 
+  // No network: the payment stays on the till, the drawer opens, a provisional ticket prints.
+  function payOffline(paid) {
+    const entered = paid.reduce((s, p) => s + p.amount, 0);
+    const applied = round2(Math.min(entered, due));
+    const change = round2(Math.max(0, entered - due));
+    const remaining = round2(due - applied);
+    const place = order.tableName || t('À emporter', 'Takeaway');
+    const key = keepPayment(ctx.mod.id, offline ? { orderKey: offline.key } : { orderId: order.id }, paid, { name: customer.value.trim() }, { place, number: order.number, applied });
+    cashDrawer(company, paid);
+    const items = offline ? offline.lines : (order.items || []).filter((i) => i.status !== 'cancelled');
+    if (receiptSettings(company).auto) {
+      printReceipt(offlineReceipt({ key, place, order: order.number, lines: items, total: due }, paid, change, remaining), company, { logoUrl: receiptLogo(company, ctx.mod.id) });
+    }
+    onDone?.({ offline: true, remaining });
+    clear(body).append(h('div', { class: 'center', style: { padding: '.5rem 0 1rem' } },
+      h('div', { class: 'badge warn', style: { fontSize: '.95rem', padding: '.5rem .9rem' } }, icon('check'), t('Paiement gardé sur la caisse', 'Payment kept on the till')),
+      h('p', { class: 'muted' }, t('Pas de réseau : la facture sera émise automatiquement au retour de la connexion.', 'No network: the invoice will be issued automatically when the connection is back.')),
+      change > 0 ? h('p', { class: 'lead', style: { fontSize: '1.1rem' } }, `${t('Rendu monnaie', 'Change')} : ${fmtMoney(change)}`) : null,
+      remaining > 0 ? h('p', {}, `${t('Reste à payer', 'Balance due')} : ${fmtMoney(remaining)}`) : null,
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done'))));
+  }
+
   submit.addEventListener('click', async () => {
     submit.disabled = true;
     try {
       const paid = rows.filter((r) => Number(r.amount) > 0).map((r) => ({ method: r.method, amount: Number(r.amount) }));
-      const res = await post(`${base}/orders/${order.id}/pay`, { payments: paid, customer: { name: customer.value.trim() } });
+      let res;
+      try {
+        if (offline) throw Object.assign(new Error('offline'), { code: 'network' });
+        res = await post(`${base}/orders/${order.id}/pay`, { payments: paid, customer: { name: customer.value.trim() } });
+      } catch (err) {
+        if (err.code !== 'network') throw err;
+        return payOffline(paid);
+      }
+      cashDrawer(company, paid);
       onDone?.(res);
       // Till receipt on the thermal printer, whatever the payment method (setting in "My venue").
       const auto = receiptSettings(ctx.meta.company).auto;
@@ -639,7 +749,9 @@ async function kitchen(ctx) {
     return h('article', { class: `kcard${minutes > 15 ? ' late' : ''}` },
       h('div', { class: 'khead' },
         h('div', {}, h('b', {}, first.tableName), h('span', {}, first.orderNumber)),
-        h('span', { class: 'ktime' }, icon('clock'), elapsed(new Date(oldest).toISOString()))),
+        h('span', { class: 'ktime' }, icon('clock'), elapsed(new Date(oldest).toISOString()),
+          h('button', { class: 'icon-btn', type: 'button', title: t('Imprimer le bon', 'Print ticket'), 'aria-label': t('Imprimer le bon', 'Print ticket'),
+            onclick: () => printKitchen({ place: first.tableName, order: first.orderNumber, at: new Date(oldest).toISOString(), lines: list.map((i) => ({ qty: i.qty, name: i.name, note: i.note })) }, ctx.meta.company, { force: true }) }, icon('print')))),
       first.source === 'qr' ? h('div', { class: 'ksource' }, badge('QR', ''), guest ? h('span', {}, guest.customerName) : null) : null,
       h('ul', { class: 'klines' }, ...list.map((i) => h('li', {},
         h('div', {}, h('b', { class: 'kqty' }, `${i.qty}×`), h('span', {}, i.name), i.note ? h('div', { class: 'note' }, i.note) : null),
@@ -676,51 +788,75 @@ async function cashier(ctx) {
   const momoList = h('div', {});
   const closingCard = h('div', { class: 'card' });
   const dateInput = h('input', { type: 'date', value: isoDay(0), 'aria-label': t('Date de clôture', 'Closing date') });
-  content.append(pageHead(t('Caisse', 'Cashier'), t('Encaissez les commandes ouvertes et clôturez la journée.', 'Take payment on open orders and close the day.')),
+  // In the Sika Caisse app, the drawer can be opened by hand (change, float at the start of the day).
+  const drawerBtn = hasDevice() ? h('button', { class: 'btn', type: 'button', onclick: () => cashDrawer(ctx.meta.company, [], { force: true }) }, icon('cash'), t('Ouvrir le tiroir', 'Open drawer')) : null;
+  content.append(pageHead(t('Caisse', 'Cashier'), t('Encaissez les commandes ouvertes et clôturez la journée.', 'Take payment on open orders and close the day.'), drawerBtn),
     momoList,
     h('div', { class: 'grid-2' },
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Commandes à encaisser', 'Orders to collect'))), openList),
       closingCard));
 
   const MOMO = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
-  const momoWaiting = (o) => (o.batches || []).filter((b) => b.momo && b.momo.status !== 'confirmed');
+  const momoOf = (o, status) => (o.batches || []).filter((b) => b.momo?.status === status);
+  // Ordered from the public page and paid in advance, money not in yet: nothing to collect at the
+  // till, the order only waits for its mobile money (or is cancelled after a while).
+  const heldForMomo = (o) => !!o.prepaid && (o.paidAmount || 0) + 0.001 < (o.total || 0);
+  const place = (o) => o.tableName || (o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'));
+  let showRejected = false;
 
   async function refresh() {
     try {
       const open = await get(`${base}/orders?status=open`);
-      const waiting = open.flatMap((o) => momoWaiting(o).map((b) => ({ o, b })));
-      clear(momoList).append(...(waiting.length ? [h('div', { class: 'card momo-check', style: { marginBottom: '1rem', borderLeft: '4px solid #f59e0b' } },
+      const waiting = open.flatMap((o) => momoOf(o, 'pending').map((b) => ({ o, b })));
+      // Reported as not received: out of the way, but kept at hand in case the SMS arrives late.
+      const rejected = open.flatMap((o) => momoOf(o, 'rejected').map((b) => ({ o, b })));
+      const momoCols = (actions) => [
+        { label: t('Commande', 'Order'), render: ({ o }) => h('span', {}, h('b', {}, o.number), h('span', { class: 'muted small' }, ` · ${place(o)}`)) },
+        { label: t('Client', 'Guest'), render: ({ b }) => b.customerName || '—' },
+        { label: t('Opérateur', 'Operator'), render: ({ b }) => badge(MOMO[b.momo.provider] || b.momo.provider, b.momo.status === 'rejected' ? 'danger' : 'warn') },
+        { label: t('Référence', 'Reference'), render: ({ b }) => h('b', {}, b.momo.reference) },
+        { label: t('Montant', 'Amount'), className: 'right', render: ({ b }) => h('b', {}, fmtMoney(b.momo.amount)) },
+        { label: t('Envoyée', 'Sent'), render: ({ b }) => elapsed(b.createdAt) },
+        { label: '', className: 'right', render: actions },
+      ];
+      const rejectedBlock = rejected.length ? h('div', { class: 'momo-rejected' },
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'aria-expanded': String(showRejected), onclick: () => { showRejected = !showRejected; refresh(); } },
+          icon('bell'), showRejected ? t('Masquer les paiements signalés non reçus', 'Hide payments marked not received')
+            : t(`Paiements signalés non reçus (${rejected.length})`, `Payments marked not received (${rejected.length})`)),
+        showRejected ? [
+          h('p', { class: 'muted small' }, t('Le client a été prévenu. Si l’argent arrive finalement, confirmez-le ici. Sinon, rien à faire : une commande en ligne non payée s’annule seule.',
+            'The guest has been told. If the money finally arrives, confirm it here. Otherwise nothing to do: an unpaid online order cancels itself.')),
+          table(momoCols(({ o, b }) => h('div', { class: 'row-actions' },
+            badge(t('Signalé non reçu', 'Marked not received'), 'danger'),
+            h('button', { class: 'btn btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'confirm') }, icon('check'), t('Reçu finalement', 'Received after all')))), rejected, { rowKey: ({ b }) => b.id }),
+        ] : null) : null;
+      clear(momoList).append(...(waiting.length || rejected.length ? [h('div', { class: 'card momo-check', style: { marginBottom: '1rem', borderLeft: `4px solid ${waiting.length ? '#f59e0b' : 'var(--line)'}` } },
         h('div', { class: 'card-head' }, h('h3', {}, `${t('Mobile Money à vérifier', 'Mobile money to check')} (${waiting.length})`),
           h('span', { class: 'muted small' }, t('Vérifiez le SMS reçu sur le téléphone de l’établissement : montant et référence.', 'Check the SMS on the venue’s phone: amount and reference.'))),
-        table([
-          { label: t('Table', 'Table'), render: ({ o }) => o.tableName || t('À emporter', 'Takeaway') },
-          { label: t('Client', 'Guest'), render: ({ b }) => b.customerName || '—' },
-          { label: t('Opérateur', 'Operator'), render: ({ b }) => badge(MOMO[b.momo.provider] || b.momo.provider, b.momo.status === 'rejected' ? 'danger' : 'warn') },
-          { label: t('Référence', 'Reference'), render: ({ b }) => h('b', {}, b.momo.reference) },
-          { label: t('Montant', 'Amount'), className: 'right', render: ({ b }) => h('b', {}, fmtMoney(b.momo.amount)) },
-          { label: t('Envoyée', 'Sent'), render: ({ b }) => elapsed(b.createdAt) },
-          { label: '', className: 'right', render: ({ o, b }) => h('div', { class: 'row-actions' },
-            h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'confirm') }, icon('check'), t('Paiement reçu', 'Payment received')),
-            b.momo.status === 'rejected' ? badge(t('Signalé non reçu', 'Marked not received'), 'danger')
-              : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'reject') }, t('Pas reçu', 'Not received'))) },
-        ], waiting, { rowKey: ({ b }) => b.id }))] : []));
-      clear(openList).append(open.length ? table([
-        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoWaiting(o).length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null) },
-        { label: t('Lieu', 'Place'), render: (o) => o.tableName || t('À emporter', 'Takeaway') },
+        waiting.length ? table(momoCols(({ o, b }) => h('div', { class: 'row-actions' },
+          h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'confirm') }, icon('check'), t('Paiement reçu', 'Payment received')),
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'reject') }, t('Pas reçu', 'Not received')))), waiting, { rowKey: ({ b }) => b.id })
+          : h('p', { class: 'muted' }, t('Aucun paiement en attente.', 'No payment waiting.')),
+        rejectedBlock)] : []));
+      const toCollect = open.filter((o) => !heldForMomo(o));
+      clear(openList).append(toCollect.length ? table([
+        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null) },
+        { label: t('Lieu', 'Place'), render: place },
         { label: t('Ouverte', 'Opened'), render: (o) => elapsed(o.openedAt) },
-        { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(o.total - (o.paidAmount || 0)) },
-        { label: '', className: 'right', render: (o) => (o.total - (o.paidAmount || 0) <= 0
-          ? badge(t('Payée d’avance', 'Paid in advance'), 'ok')
-          : h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => openPayment(ctx, o.id, { onDone: refresh }) }, icon('cash'), t('Encaisser', 'Collect'))) },
-      ], open) : empty(t('Aucune commande à encaisser.', 'Nothing to collect.'), 'cash'));
+        { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(o.total - (o.paidAmount || 0) - pendingPaid(o.id)) },
+        { label: '', className: 'right', render: (o) => (o.total - (o.paidAmount || 0) - pendingPaid(o.id) <= 0
+          ? h('div', { class: 'row-actions' }, pendingPaid(o.id) > 0 ? badge(t('Payée hors ligne', 'Paid offline'), 'warn') : badge(t('Payée d’avance', 'Paid in advance'), 'ok'),
+            canRefund(o) ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler et rembourser', 'Cancel and refund')) : null)
+          : h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => openPayment(ctx, o.id, { order: o, onDone: refresh }) }, icon('cash'), t('Encaisser', 'Collect'))) },
+      ], toCollect) : empty(t('Aucune commande à encaisser.', 'Nothing to collect.'), 'cash'));
     } catch (err) { clear(openList).append(empty(err.message)); }
   }
 
   async function checkMomo(o, b, action) {
     const label = MOMO[b.momo.provider] || b.momo.provider;
     const ok = await confirmDialog(action === 'confirm'
-      ? t(`Confirmez-vous avoir reçu ${fmtMoney(b.momo.amount)} par ${label}, référence ${b.momo.reference} (${o.tableName || ''}) ? Le paiement sera enregistré et le client le verra tout de suite.`,
-        `Do you confirm you received ${fmtMoney(b.momo.amount)} by ${label}, reference ${b.momo.reference} (${o.tableName || ''})? The payment is recorded and the guest sees it at once.`)
+      ? t(`Confirmez-vous avoir reçu ${fmtMoney(b.momo.amount)} par ${label}, référence ${b.momo.reference} (${o.number} · ${place(o)}) ? Le paiement sera enregistré et le client le verra tout de suite.`,
+        `Do you confirm you received ${fmtMoney(b.momo.amount)} by ${label}, reference ${b.momo.reference} (${o.number} · ${place(o)})? The payment is recorded and the guest sees it at once.`)
       : t(`Signaler au client que le paiement ${label} de ${fmtMoney(b.momo.amount)} (réf. ${b.momo.reference}) n’est pas arrivé ?`,
         `Tell the guest the ${label} payment of ${fmtMoney(b.momo.amount)} (ref. ${b.momo.reference}) has not arrived?`),
     { okLabel: action === 'confirm' ? t('Paiement reçu', 'Payment received') : t('Pas reçu', 'Not received'), danger: action !== 'confirm' });

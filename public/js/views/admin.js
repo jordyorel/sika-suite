@@ -1,7 +1,8 @@
 // Administration: remote supervision, team & roles, company settings and modules.
 import { get, post, put, state, t, lbl, fmtMoney, fmtDateTime, fmtTime, ROLE_LABEL } from '../core.js';
 import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, readImageField } from '../ui.js';
-import { printReceipt, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+import { printReceipt, printKitchen, cashDrawer, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+import { hasDevice, deviceInfo, changeServer } from '../printer.js';
 
 const PERM_AREAS = {
   read: { fr: 'Consultation du back-office', en: 'Back-office view' }, pos: { fr: 'Prise de commande', en: 'Order taking' },
@@ -173,6 +174,7 @@ const ROLE_PERMS = {
   waiter: ['restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve'],
   kitchen: ['restaurant.kitchen'],
   barman: ['bar.pos', 'bar.serve', 'bar.kitchen', 'bar.cash'],
+  driver: ['restaurant.deliver', 'bar.deliver'],
   accountant: ['restaurant.reports', 'bar.reports'],
   employee: ['restaurant.read', 'bar.read'],
 };
@@ -237,24 +239,45 @@ function receiptSettingsCard(company, canEdit) {
     h('button', { class: `seg${chosen === v ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(chosen === v), disabled: !canEdit, onclick: () => { chosen = v; drawWidth(); } }, label)));
   drawWidth();
   const auto = h('input', { type: 'checkbox', checked: r.auto, disabled: !canEdit });
+  const kitchen = h('input', { type: 'checkbox', checked: r.kitchen, disabled: !canEdit });
+  const drawer = h('input', { type: 'checkbox', checked: r.drawer, disabled: !canEdit });
+  const device = hasDevice();
+  // Inside the Sika Caisse app: what the till reports about its printer.
+  const status = h('span', { class: 'muted small' }, device ? t('Caisse Sunmi : vérification…', 'Sunmi till: checking…') : t('Imprimante thermique USB ou Bluetooth', 'USB or Bluetooth thermal printer'));
+  if (device) deviceInfo(true).then((d) => {
+    const state = { ready: t('prête', 'ready'), 'no-paper': t('plus de papier', 'out of paper'), error: t('en erreur', 'error'), none: t('absente', 'missing') }[d?.printer] || t('inconnue', 'unknown');
+    status.textContent = d ? `${d.model || 'Sunmi'} · ${t('imprimante', 'printer')} ${state}${d.paper ? ` · ${d.paper} mm` : ''}` : t('Caisse : imprimante injoignable', 'Till: printer unreachable');
+  });
   const footer = h('input', { type: 'text', maxlength: 120, value: r.footer, disabled: !canEdit, placeholder: t('Merci de votre visite !', 'Thank you for your visit!') });
   const test = h('button', { class: 'btn', type: 'button', onclick: () => {
     const preview = { ...company, receipt: { width: chosen, auto: auto.checked, footer: footer.value } };
     printReceipt(sampleReceipt(), preview, { logoUrl: receiptLogo(company, company.modules?.[0] || 'restaurant') });
   } }, icon('print'), t('Imprimer un ticket test', 'Print a test receipt'));
+  const testKitchen = h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => printKitchen({
+    place: 'T1', order: 'CMD-000000', at: new Date().toISOString(),
+    lines: [{ qty: 2, name: t('Poulet braisé', 'Grilled chicken'), note: t('Bien cuit', 'Well done') }, { qty: 1, name: t('Saka-saka', 'Saka-saka') }],
+  }, { ...company, receipt: { width: chosen } }, { force: true }) }, t('Bon cuisine test', 'Test kitchen ticket'));
+  const testDrawer = device ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => cashDrawer(company, [], { force: true }) }, icon('cash'), t('Ouvrir le tiroir', 'Open drawer')) : null;
+  const server = device ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => changeServer() }, t('Changer l’adresse du serveur', 'Change server address')) : null;
   const node = h('div', { class: 'card' },
     h('div', { class: 'card-head' }, h('h3', {}, t('Impression des tickets', 'Receipt printing')),
-      h('span', { class: 'muted small' }, t('Imprimante thermique USB ou Bluetooth', 'USB or Bluetooth thermal printer'))),
+      status),
     h('div', { class: 'form-grid' },
       h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Largeur du papier', 'Paper width')), width),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Message en bas du ticket', 'Line at the bottom of the receipt')), footer),
       h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, auto,
-        h('span', {}, t('Imprimer le ticket automatiquement à chaque encaissement (espèces, carte, MoMo ou Airtel confirmé)', 'Print the receipt automatically on every payment (cash, card, confirmed MoMo or Airtel)'))))),
+        h('span', {}, t('Imprimer le ticket automatiquement à chaque encaissement (espèces, carte, MoMo ou Airtel confirmé)', 'Print the receipt automatically on every payment (cash, card, confirmed MoMo or Airtel)')))),
+      h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, kitchen,
+        h('span', {}, t('Imprimer un bon cuisine à chaque envoi en cuisine (aussi sans réseau)', 'Print a kitchen ticket each time an order is sent (also without network)')))),
+      h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, drawer,
+        h('span', {}, t('Ouvrir le tiroir-caisse à chaque encaissement en espèces (caisse Sunmi)', 'Open the cash drawer on every cash payment (Sunmi till)'))))),
     h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
-      h('p', { class: 'muted small', style: { margin: 0, maxWidth: '60ch' } }, t('L’impression passe par la fenêtre d’impression de l’ordinateur ou de la tablette : choisissez l’imprimante de tickets une fois, elle sera reproposée ensuite.',
-        'Printing goes through the computer or tablet print window: pick the receipt printer once and it is offered again next time.')),
-      test));
-  return { node, collect: () => ({ width: chosen, auto: auto.checked, footer: footer.value.trim() }) };
+      h('p', { class: 'muted small', style: { margin: 0, maxWidth: '60ch' } }, device
+        ? t('Caisse Sunmi : les tickets sortent directement sur l’imprimante intégrée, sans fenêtre d’impression.', 'Sunmi till: tickets print directly on the built-in printer, with no print window.')
+        : t('L’impression passe par la fenêtre d’impression de l’ordinateur ou de la tablette : choisissez l’imprimante de tickets une fois, elle sera reproposée ensuite. Sur une caisse Sunmi, installez l’appli Sika Caisse pour imprimer sans fenêtre et ouvrir le tiroir.',
+          'Printing goes through the computer or tablet print window: pick the receipt printer once and it is offered again next time. On a Sunmi till, install the Sika Caisse app to print without a window and open the drawer.')),
+      h('div', { class: 'gap' }, server, testDrawer, testKitchen, test)));
+  return { node, collect: () => ({ width: chosen, auto: auto.checked, footer: footer.value.trim(), kitchen: kitchen.checked, drawer: drawer.checked }) };
 }
 
 /** Settings of the page guests see after scanning a table QR code (branding, ordering switch). */

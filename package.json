@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js test/tickets.test.js",
     "superadmin": "node --disable-warning=ExperimentalWarning scripts/superadmin.js",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js",
     "turso:import": "node --disable-warning=ExperimentalWarning scripts/turso-import.js",

@@ -9,7 +9,7 @@ import { barChart } from './hospitality.js';
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
 const METHOD = { mtn: 'MTN MoMo', airtel: 'Airtel Money', bank: 'Virement', cash: 'Espèces', online: 'En ligne' };
 const TYPE_LABEL = { restaurant: 'Restaurant', bar: 'Bar', lounge: 'Lounge bar', nightclub: 'Boîte de nuit' };
-const ROLE = { owner: 'Propriétaire', admin: 'Administrateur', manager: 'Gérant', cashier: 'Caissier', waiter: 'Serveur', kitchen: 'Cuisine', bartender: 'Barman' };
+const ROLE = { owner: 'Propriétaire', admin: 'Administrateur', manager: 'Gérant', cashier: 'Caissier', waiter: 'Serveur', kitchen: 'Cuisine', bartender: 'Barman', barman: 'Barman', driver: 'Livreur' };
 const STATUS = {
   trial: [() => t('Essai', 'Trial'), 'ok'], active: [() => t('Payé', 'Paid'), 'ok'], payment_pending: [() => t('En attente de paiement', 'Awaiting payment'), 'warn'],
   expired: [() => t('Échu / bloqué', 'Ended / locked'), 'danger'], suspended: [() => t('Suspendu', 'Suspended'), 'danger'],

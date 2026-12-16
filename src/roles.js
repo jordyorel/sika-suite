@@ -40,6 +40,12 @@ export const ROLES = {
     perms: ['bar.pos', 'bar.serve', 'bar.kitchen', 'bar.cash'],
     assignable: true,
   },
+  driver: {
+    label: { fr: 'Livreur', en: 'Rider' },
+    // Delivery runs only: takes a free run, leaves, hands it over.
+    perms: ['restaurant.deliver', 'bar.deliver'],
+    assignable: true,
+  },
   accountant: {
     label: { fr: 'Comptable', en: 'Accountant' },
     perms: ['restaurant.reports', 'bar.reports'],

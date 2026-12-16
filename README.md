@@ -409,3 +409,24 @@ Le carrousel de photos de la page d'accueil peut mettre en avant des établissem
 - **Affichage :** pendant ses dates, la bannière remplace les photos du carrousel, avec la mention « Sponsorisé ». Sans bannière en cours, nos propres photos s'affichent.
 - **Paiement :** le bouton « Paiement » crée une facture payée au nom de l'établissement. Elle apparaît dans l'onglet Factures.
 - **Suivi :** vues et clics (chacun compté une fois par visiteur et par heure), pour montrer à l'établissement ce qu'il a obtenu.
+
+## Commande en ligne et livraison (page publique sans QR)
+
+- Réglages : menu **Clients → Commande en ligne**. On ouvre la page, on choisit son adresse (`/r/le-mbongui`), la vente à emporter (paiement au retrait possible), la livraison (zones avec frais et durée de trajet), le minimum de commande, le temps de préparation et les horaires (une fermeture avant l’ouverture passe minuit).
+- Le client ouvre `https://<site>/r/<adresse>`, choisit **Livraison** (par défaut) ou **Je passe la chercher**, donne son nom, son téléphone et, en livraison, sa zone et son adresse.
+- La livraison se paie **d’avance** par MTN ou Airtel Money, directement sur le compte marchand du restaurant. Tant que la caisse n’a pas confirmé le paiement, la commande n’apparaît pas en cuisine.
+- Livreurs : rôle **Livreur** dans l’équipe. Ils voient seulement leurs courses et les courses libres (« Prendre la course », « Je pars », « Livrée »). Le gérant peut aussi choisir le livreur dans l’écran **Livraisons**.
+- Au QR d’une table, trois choix : **Sur place** (par défaut), **À emporter** (emballée, remise au comptoir, réglée au comptoir) ou **Livraison** à une adresse (mêmes règles que la page en ligne).
+- `npm run demo` (serveur arrêté) : sur une base qui a déjà Le Mbongui, active la commande en ligne d’exemple et ajoute livreur@lembongui.test.
+- Le client suit sa commande en direct : Reçue → En cuisine → En route → Livrée, avec l’heure d’arrivée estimée.
+- API : `GET /api/public/venue/:slug`, `POST /api/public/<module>/<id>/order` avec `mode: "takeaway" | "delivery"`, `GET /api/m/<module>/riders`.
+
+### Carte et adresses de livraison
+
+- **Prix selon la distance** (recommandé) : le restaurant place son établissement sur la carte et fixe des paliers (jusqu’à 3 km : 1 000 F, etc.). Le client touche « Choisir l’adresse de livraison » : une carte plein écran s’ouvre avec un point fixe au centre ; il déplace la carte, cherche une rue / un quartier / un lieu ou touche « Ma position ». L’adresse sous le point s’affiche toute seule, avec la distance, les frais et l’heure d’arrivée. Il ajoute un repère pour le livreur et confirme. Les 5 dernières adresses restent sur son téléphone (« Récentes »). Hors zone ou hors Congo-Brazzaville : la confirmation est bloquée. **Par quartiers** reste possible.
+- Le livreur voit l’adresse, le repère et ouvre l’itinéraire dans Google Maps ou Waze.
+- Carte : [MapLibre GL](https://maplibre.org) (copiée dans `public/vendor/maplibre`, licence BSD) avec les fonds de carte gratuits d’[OpenFreeMap](https://openfreemap.org) (données OpenStreetMap), sans clé.
+- Adresses (recherche et nom du lieu sous le point) : le navigateur appelle **uniquement notre serveur** (`GET /api/public/geo/reverse?lat=&lng=`, `GET /api/public/geo/search?q=&lat=&lng=`, voir `src/geo.js`), limité à 60 requêtes par minute et par adresse IP.
+  - Par défaut : OpenStreetMap (Nominatim pour le nom du lieu, Photon pour la recherche), gratuit, limité au Congo, en français, une requête par seconde au plus, réponses gardées 24 h.
+  - Pour une meilleure couverture : définir `GOOGLE_MAPS_API_KEY` (variable d’environnement du serveur ou de Netlify) avec les API **Geocoding** et **Places** activées. Le serveur utilise alors Google, sans autre changement ; la clé ne quitte jamais le serveur.
+- Pour changer de fond de carte : `STYLE` dans `public/js/map.js` et la politique de sécurité (`src/security.js` et `netlify.toml`).

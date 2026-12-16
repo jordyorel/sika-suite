@@ -3,7 +3,7 @@ import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.
 import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
-import { renderPublicQr } from './views/qr-public.js';
+import { renderPublicQr, renderPublicVenue } from './views/qr-public.js';
 import { NAV, canUse, firstPage, canOpen } from './views/nav.js';
 import { crudPage } from './views/crud.js';
 import { hospitalityPage } from './views/hospitality.js';
@@ -300,6 +300,10 @@ async function route() {
     root.dataset.view = 'public';
     return renderPublicQr(root, parts.slice(1), query, ctl);
   }
+  if (first === 'r') {
+    root.dataset.view = 'public';
+    return renderPublicVenue(root, parts.slice(1), query, ctl);
+  }
 
   if (!first) {
     if (state.token) return go('/app');
@@ -391,5 +395,10 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 window.addEventListener('hashchange', () => route());
+// A venue's short address (/r/le-mbongui) opens its public page.
+{
+  const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(location.pathname);
+  if (short && !location.hash) history.replaceState(null, '', `/#/r/${short[1].toLowerCase()}`);
+}
 route();
 registerWorker();

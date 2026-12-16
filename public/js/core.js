@@ -75,7 +75,7 @@ export const ROLE_LABEL = {
   owner: { fr: 'Propriétaire', en: 'Owner' }, admin: { fr: 'Administrateur', en: 'Administrator' },
   manager: { fr: 'Manager', en: 'Manager' }, cashier: { fr: 'Caissier', en: 'Cashier' },
   waiter: { fr: 'Serveur', en: 'Waiter' }, kitchen: { fr: 'Cuisinier', en: 'Cook' },
-  barman: { fr: 'Barman', en: 'Bartender' }, accountant: { fr: 'Comptable', en: 'Accountant' },
+  barman: { fr: 'Barman', en: 'Bartender' }, driver: { fr: 'Livreur', en: 'Rider' }, accountant: { fr: 'Comptable', en: 'Accountant' },
   hr: { fr: 'Responsable RH', en: 'HR manager' }, employee: { fr: 'Employé', en: 'Employee' },
 };
 

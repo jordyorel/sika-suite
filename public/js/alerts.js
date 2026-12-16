@@ -13,6 +13,7 @@ const ROLE_EVENTS = {
   kitchen: ['toCook'],
   barman: ['toCook', 'ready', 'qr', 'momo'],
   waiter: ['ready', 'qr'],
+  driver: ['ready'],
   cashier: ['qr', 'momo'],
   manager: ['qr', 'momo', 'lowStock', 'review'],
   admin: ['qr', 'momo', 'lowStock', 'review'],

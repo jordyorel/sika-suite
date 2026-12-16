@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.SikaCaisse" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">#111827</item>
+    </style>
+</resources>

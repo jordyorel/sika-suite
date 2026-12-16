@@ -25,11 +25,12 @@ const ROLE_EVENTS = {
   waiter: ['ready', 'qr'],
   kitchen: ['toCook'],
   barman: ['toCook', 'ready', 'qr', 'momo', 'toCollect'],
+  driver: ['run'],
 };
 // …and only for a module the user works in.
 const AREA = {
   toCook: ['kitchen'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash'],
-  momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], review: ['read'],
+  momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], review: ['read'], run: ['deliver'],
 };
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');

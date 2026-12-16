@@ -1,3 +1,5 @@
+import { onlineOf, parseOnline } from './online.js';
+import { createGeo } from './geo.js';
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
@@ -32,7 +34,7 @@ const CURRENCIES = ['XOF', 'XAF', 'GNF', 'CDF', 'MAD', 'NGN', 'GHS', 'KES', 'ZAR
 const SESSION_MS = 7 * 24 * 3600 * 1000;
 const ONLINE_MS = 10 * 60 * 1000;
 const MIME = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
@@ -57,6 +59,7 @@ export const publicCompany = (c) => ({
   theme: themeOf(c),
   mobileMoney: mobileMoneyOf(c),
   receipt: receiptOf(c),
+  online: onlineOf(c),
   demo: !!c.demo,
 });
 
@@ -82,6 +85,8 @@ export const receiptOf = (c) => ({
   width: c.receipt?.width === '58' ? '58' : '80',
   auto: c.receipt?.auto !== false,
   footer: c.receipt?.footer ?? 'Merci de votre visite !',
+  kitchen: c.receipt?.kitchen === true,
+  drawer: c.receipt?.drawer !== false,
 });
 
 /** Look of the printed table QR codes. */
@@ -126,7 +131,7 @@ export function clientIp(req) {
   return peer;
 }
 
-export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null }) {
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null, geo = createGeo() }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
@@ -136,6 +141,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     register: rateLimiter({ max: 5, windowMs: 60 * 60e3 }),
     qr: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
     demo: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+    geo: rateLimiter({ max: 60, windowMs: 60e3 }),
   };
 
   const issueSession = (user) => {
@@ -303,6 +309,44 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // =========================================================================
   // Meta: everything the front-end needs to build screens for this user
   // =========================================================================
+  // Public page of a venue at a fixed address (/r/<slug>): which engine and which venue it is.
+  router.add('GET', '/api/public/venue/:slug', (ctx) => {
+    const slug = String(ctx.params.slug || '').toLowerCase();
+    const c = store.listCompanies().find((x) => x.online?.slug === slug && x.online?.enabled && !x.demo);
+    const mod = c && enabledModules(c)[0];
+    if (!mod) throw new HttpError(404, 'venue_not_found', 'Établissement introuvable ou commande en ligne fermée / Venue not found or online ordering closed');
+    return { module: mod.id, companyId: c.id, slug };
+  }, { public: true });
+
+  // Delivery addresses on the guest's map (src/geo.js): the place under the pin, and the search bar.
+  const coord = (v, max) => {
+    const n = Number(v);
+    return v !== undefined && v !== '' && Number.isFinite(n) && Math.abs(n) <= max ? n : null;
+  };
+  const geoCall = async (ctx, fn) => {
+    if (!limits.geo(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
+    try { return await fn(); } catch { throw new HttpError(503, 'geo_unavailable', 'Recherche d’adresse indisponible pour le moment / Address lookup unavailable right now'); }
+  };
+  router.add('GET', '/api/public/geo/reverse', (ctx) => {
+    const lat = coord(ctx.query.lat, 90);
+    const lng = coord(ctx.query.lng, 180);
+    if (lat === null || lng === null) throw new HttpError(400, 'validation', 'Position invalide / Invalid location');
+    return geoCall(ctx, async () => ({ lat, lng, ...(await geo.reverse(lat, lng)) }));
+  }, { public: true });
+  router.add('GET', '/api/public/geo/nearby', (ctx) => {
+    const lat = coord(ctx.query.lat, 90);
+    const lng = coord(ctx.query.lng, 180);
+    if (lat === null || lng === null) throw new HttpError(400, 'validation', 'Position invalide / Invalid location');
+    return geoCall(ctx, async () => ({ lat, lng, places: await geo.nearby(lat, lng) }));
+  }, { public: true });
+  router.add('GET', '/api/public/geo/search', (ctx) => {
+    const q = String(ctx.query.q || '').trim().slice(0, 100);
+    if (q.length < 3) return { results: [] };
+    const lat = coord(ctx.query.lat, 90);
+    const lng = coord(ctx.query.lng, 180);
+    return geoCall(ctx, async () => ({ results: await geo.search(q, lat !== null && lng !== null ? { lat, lng } : null) }));
+  }, { public: true });
+
   router.add('GET', '/api/health', () => new Reply(200, { ok: true }), { public: true });
   router.add('GET', '/api/meta', (ctx) => {
     const company = requireCompany(ctx.company);
@@ -409,6 +453,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         width: String(r.width ?? company.receipt?.width ?? '80'),
         auto: r.auto === undefined ? company.receipt?.auto !== false : r.auto !== false && r.auto !== 'false',
         footer: String(r.footer ?? company.receipt?.footer ?? 'Merci de votre visite !').slice(0, 120),
+        kitchen: r.kitchen === undefined ? company.receipt?.kitchen === true : r.kitchen === true || r.kitchen === 'true',
+        drawer: r.drawer === undefined ? company.receipt?.drawer !== false : r.drawer !== false && r.drawer !== 'false',
       };
     }
     if (b.mobileMoney !== undefined) {
@@ -425,6 +471,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       }
       company.mobileMoney = next;
     }
+    if (b.online !== undefined) company.online = parseOnline(b.online, company, store.listCompanies());
     for (const key of ['logo', 'cover']) {
       if (b[key] === undefined) continue;
       if (b[key] === null || b[key] === '') { delete company[key]; continue; }
@@ -891,6 +938,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const pathname = url.pathname;
       if (!pathname.startsWith('/api/')) {
         if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, new HttpError(405, 'method_not_allowed', 'Méthode interdite'));
+        // Short address shared by the venue: /r/le-mbongui opens its public page.
+        const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
+        if (short) { res.writeHead(302, { Location: `/#/r/${short[1].toLowerCase()}`, ...SECURITY_HEADERS }); return res.end(); }
         return serveStatic(req, res, pathname);
       }
 
