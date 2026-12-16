@@ -30,14 +30,14 @@ export const ROLES = {
   },
   kitchen: {
     label: { fr: 'Cuisinier', en: 'Cook' },
-    // Kitchen screen only.
-    perms: ['restaurant.kitchen'],
+    // Kitchen screen only (restaurants, and lounges with a kitchen).
+    perms: ['restaurant.kitchen', 'bar.kitchen'],
     assignable: true,
   },
   barman: {
     label: { fr: 'Barman', en: 'Bartender' },
-    // Behind the bar: takes orders, prepares, serves and takes payment.
-    perms: ['bar.pos', 'bar.serve', 'bar.kitchen', 'bar.cash'],
+    // Behind the bar: the drinks screen. In a bar, lounge or club also takes orders, serves and takes payment.
+    perms: ['restaurant.bar', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
     assignable: true,
   },
   driver: {

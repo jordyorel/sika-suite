@@ -8,7 +8,7 @@
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
 import { h, icon, clear, loading, langSwitch, toast } from '../ui.js';
 import { applyTheme } from '../theme.js';
-import { quoteDelivery, fmtKm, newMap, PIN_SVG } from '../map.js';
+import { quoteDelivery, fmtKm, newMap, PIN_SVG, routeButton } from '../map.js';
 import { openAddressSheet } from '../address-sheet.js';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
@@ -238,10 +238,12 @@ async function renderGuest(root, route, query, ctl) {
       panel.append(modeInfo());
     }
     if (c.description) panel.append(h('p', { class: 'gx-desc' }, c.description));
-    const mapUrl = c.address ? `https://www.google.com/maps/search/?api=1&query=${enc(`${c.name}, ${c.address}`)}` : null;
+    // Directions to the venue's exact point on the map (Plans on iPhone, Google Maps elsewhere);
+    // hidden until the venue has placed itself.
+    const route = routeButton(c.location, { cls: 'gx-fact' });
     panel.append(h('div', { class: 'gx-facts' },
       c.hours ? h('span', { class: 'gx-fact' }, icon('clock'), c.hours) : null,
-      mapUrl ? h('a', { class: 'gx-fact', href: mapUrl, target: '_blank', rel: 'noopener' }, icon('pin'), t('Itinéraire', 'Directions')) : null,
+      route,
       c.phone ? h('a', { class: 'gx-fact', href: `tel:${c.phone.replace(/\s+/g, '')}` }, icon('phone'), t('Appeler', 'Call')) : null));
 
     const closed = !venueOpen ? h('div', { class: 'qr-notice gx-notice' }, icon('bell'), online
@@ -559,7 +561,8 @@ async function renderGuest(root, route, query, ctl) {
           where.push(h('div', { class: 'qr-card gx-pickup' }, icon('bag'), h('div', {},
             h('b', {}, online ? t(`Vous passez la chercher chez ${menu.company.name}`, `You pick it up at ${menu.company.name}`) : t('Emballée pour emporter', 'Packed to take away')),
             h('small', {}, online ? [menu.company.address, t(`prête en ~${info.prepMinutes} min`, `ready in ~${info.prepMinutes} min`)].filter(Boolean).join(' · ')
-              : t('Nous vous la remettons au comptoir dès qu’elle est prête : suivez-la sur cette page.', 'We hand it to you at the counter as soon as it is ready: follow it on this page.')))));
+              : t('Nous vous la remettons au comptoir dès qu’elle est prête : suivez-la sur cette page.', 'We hand it to you at the counter as soon as it is ready: follow it on this page.')),
+            online ? routeButton(menu.company.location, { cls: 'gx-route' }) : null)));
         }
       }
 
@@ -889,7 +892,8 @@ async function renderGuest(root, route, query, ctl) {
           o.status === 'on_the_way' && o.delivery.riderAt ? riderMap(liveMap, o.delivery) : null,
           menu.company.phone ? h('a', { class: 'qr-btn', href: `tel:${menu.company.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${menu.company.name}`, `Call ${menu.company.name}`)) : null) : null,
         m === 'takeaway' && !done && o.status !== 'cancelled' ? h('div', { class: 'qr-card gx-delivery' },
-          h('div', { class: 'gx-delivery-row' }, icon('bag'), h('div', {}, h('small', { class: 'muted' }, t('À retirer chez', 'Pick up at')), h('b', {}, menu.company.name), menu.company.address ? h('p', {}, menu.company.address) : null))) : null,
+          h('div', { class: 'gx-delivery-row' }, icon('bag'), h('div', {}, h('small', { class: 'muted' }, t('À retirer chez', 'Pick up at')), h('b', {}, menu.company.name), menu.company.address ? h('p', {}, menu.company.address) : null)),
+          routeButton(menu.company.location, { cls: 'qr-btn' })) : null,
         h('div', { class: 'qr-card gx-receipt' },
           h('h3', {}, t('Détail', 'Details')),
           ...o.items.map((i) => h('div', { class: 'qr-line' },

@@ -20,14 +20,14 @@ const ROLE_EVENTS = {
   owner: ['qr', 'momo', 'lowStock', 'review'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
-const PAGE_EVENTS = { kitchen: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'] };
+const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'] };
 
 let timer = null;
 let modId = null;
 let who = ''; // venue + account: another sign-in starts from scratch
 let prev = null;
 let busy = false;
-let counts = { kitchen: 0, ready: 0, momo: 0 };
+let counts = { kitchen: 0, bar: 0, ready: 0, momo: 0 };
 let currentPage = '';
 
 export const soundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
@@ -57,7 +57,7 @@ export function stopAlerts() {
   modId = null;
   who = '';
   prev = null;
-  counts = { kitchen: 0, ready: 0, momo: 0 };
+  counts = { kitchen: 0, bar: 0, ready: 0, momo: 0 };
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) poll(); });
@@ -67,7 +67,8 @@ async function poll() {
   busy = true;
   try {
     const now = await get(`/api/m/${modId}/alerts`);
-    counts = { kitchen: now.cooking ?? 0, ready: now.ready?.length ?? 0, momo: now.momo?.length ?? 0 };
+    // Each preparation screen its own badge (older servers: everything on the kitchen).
+    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.ready?.length ?? 0, momo: now.momo?.length ?? 0 };
     applyBadges();
     if (prev) notify(diff(prev, now));
     prev = now;
@@ -82,11 +83,13 @@ function diff(before, now) {
   };
   const L = state.lang === 'en';
   const events = [];
-  const toCook = newOnes('toCook');
-  if (toCook.length) {
+  // Dishes ring for the Kitchen screen, drinks for the Bar screen.
+  for (const station of ['kitchen', 'bar']) {
+    const toCook = newOnes('toCook').filter((i) => (i.station || 'kitchen') === station);
+    if (!toCook.length) continue;
     const places = [...new Set(toCook.map((i) => i.place))].join(', ');
-    events.push({ type: 'toCook', urgent: true, page: 'kitchen', icon: 'kitchen',
-      title: L ? 'New order to prepare' : 'Nouvelle commande à préparer',
+    events.push({ type: 'toCook', urgent: true, page: station, icon: station === 'bar' ? 'cocktail' : 'kitchen',
+      title: station === 'bar' ? (L ? 'New drinks to prepare' : 'Nouvelles boissons à préparer') : (L ? 'New order to prepare' : 'Nouvelle commande à préparer'),
       text: `${places} · ${toCook.map((i) => `${i.qty} × ${i.name}`).slice(0, 3).join(', ')}${toCook.length > 3 ? '…' : ''}` });
   }
   for (const i of newOnes('ready')) {
@@ -150,6 +153,7 @@ export function applyBadges() {
     }
   };
   set('kitchen', counts.kitchen);
+  set('bar', counts.bar);
   set('plan', counts.ready);
   set('cashier', counts.momo);
 }

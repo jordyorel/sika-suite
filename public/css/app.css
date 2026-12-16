@@ -2051,3 +2051,64 @@ body.as-open { overflow: hidden; }
 .gx-rider-dot .ico svg { width: 20px; height: 20px; }
 .gx-live-note { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--muted); margin-top: .4rem; }
 .gx-live-note i { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; animation: gxPulse 1.6s infinite; }
+
+/* "Itinéraire": exact point, app of the phone (public/js/directions.js). */
+.gx-route { display: inline-flex; align-items: center; gap: .35rem; margin-top: .45rem; padding: .4rem .8rem; border-radius: var(--qr-r-pill, 999px); border: 1px solid var(--line); background: var(--qr-surface, #fff); color: var(--ink); font-weight: 700; font-size: .88rem; text-decoration: none; }
+.gx-route .ico { color: var(--accent); width: 16px; height: 16px; }
+.gx-delivery .qr-btn .ico { color: var(--accent); }
+.route-btns { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.route-more { position: relative; font-size: .85rem; }
+.route-more > summary { list-style: none; cursor: pointer; color: var(--muted); text-decoration: underline; padding: .3rem .2rem; }
+.route-more > summary::-webkit-details-marker { display: none; }
+.route-more-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem; }
+.route-more-list a { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--line); border-radius: 10px; padding: .35rem .6rem; text-decoration: none; color: var(--ink); background: var(--surface, #fff); }
+.route-more-list a .ico { width: 14px; height: 14px; }
+/* Venue position picker (Mon établissement, Commande en ligne). */
+.venue-picker { display: grid; gap: .5rem; margin-top: .6rem; }
+.venue-search { display: flex; gap: .4rem; }
+.venue-search input { flex: 1; min-width: 0; }
+.venue-results { display: grid; gap: .25rem; }
+.venue-result { display: flex; gap: .5rem; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--surface, #fff); border-radius: 10px; padding: .5rem .7rem; font: inherit; cursor: pointer; color: var(--ink); }
+.venue-result .ico { flex: none; color: var(--accent); }
+
+/* Interactive demo banner: time left, "see as" another team member, start again, sign up. */
+.plan-banner.demo-banner { gap: .5rem .8rem; }
+.demo-banner .demo-left { color: #94a3b8; }
+.demo-banner .demo-as { display: inline-flex; align-items: center; gap: .4rem; margin: 0; }
+.demo-banner .demo-as small { color: #94a3b8; font-size: .8rem; }
+.demo-banner .demo-role { height: 32px; padding: 0 .6rem; border-radius: 999px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font: inherit; font-size: .85rem; width: auto; max-width: 220px; }
+.demo-banner .demo-restart { display: inline-flex; align-items: center; gap: .35rem; height: 32px; padding: 0 .8rem; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #e2e8f0; font: inherit; font-size: .85rem; cursor: pointer; }
+.demo-banner .demo-restart svg { width: 15px; height: 15px; }
+.plan-banner.demo-banner a { margin-left: 0; }
+.demo-banner .demo-signup { margin-left: auto !important; display: inline-flex; align-items: center; height: 32px; padding: 0 .9rem; border-radius: 999px; background: #fff; color: #0f172a !important; text-decoration: none; }
+@media (max-width: 700px) { .demo-banner .demo-signup { margin-left: 0 !important; } .demo-banner .demo-role { max-width: 170px; } }
+@media (max-width: 700px) {
+  .plan-banner.demo-banner { padding: .6rem .8rem; gap: .5rem; }
+  .demo-banner > span:not(.ico) { flex-basis: calc(100% - 2rem) !important; }
+  .demo-banner .demo-as small { display: none; }
+  .demo-banner .demo-restart span { display: none; }
+  .demo-banner .demo-restart { width: 32px; padding: 0; justify-content: center; }
+  .demo-banner .demo-signup { margin-left: auto !important; }
+}
+@media (max-width: 700px) { .demo-banner .demo-signup ~ a { display: none; } }
+
+/* ---- venue modes ---- */
+.mode-list { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .5rem; }
+.mode-list li { display: flex; gap: .6rem; align-items: flex-start; color: var(--ink-2); }
+.mode-list li svg { flex: none; width: 18px; height: 18px; color: var(--brand, var(--ink)); margin-top: 2px; }
+.tbottles { display: inline-flex; gap: .25rem; align-items: center; }
+.tbottles svg { width: 13px; height: 13px; }
+
+/* ---- home page: the three demos ---- */
+.demo-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.2rem; }
+.demo-kind { display: flex; flex-direction: column; gap: .35rem; padding: 1.1rem 1.2rem; border-radius: 18px; background: #fff; border: 1px solid rgba(76, 29, 149, .14); color: inherit; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+.demo-kind:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(76, 29, 149, .12); }
+.demo-kind[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.demo-kind .dk-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #f3efff; color: #6d28d9; }
+.demo-kind .dk-icon svg { width: 22px; height: 22px; }
+.demo-kind .dk-label { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6d28d9; }
+.demo-kind b { font-size: 1.1rem; }
+.demo-kind p { margin: 0; font-size: .9rem; color: #555; flex: 1; }
+.demo-kind .dk-go { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; color: #4c1d95; margin-top: .3rem; }
+.demo-kind .dk-go svg { width: 16px; height: 16px; }
+@media (max-width: 860px) { .demo-kinds { grid-template-columns: 1fr; } }

@@ -40,7 +40,7 @@ const apiBase = (mod) => `/api/m/${mod.id}`;
 const CARTS = new Map();
 
 export async function hospitalityPage(ctx) {
-  const map = { dashboard, plan, pos, kitchen, cashier, qr, invoices, reports, reviews };
+  const map = { dashboard, plan, pos, kitchen: (c) => kitchen(c, 'kitchen'), bar: (c) => kitchen(c, 'bar'), cashier, qr, invoices, reports, reviews };
   return map[ctx.page](ctx);
 }
 
@@ -193,9 +193,11 @@ async function plan(ctx) {
   },
     tb.vip ? h('span', { class: 'vip-tag' }, 'VIP') : null,
     h('span', { class: 'tname' }, tb.name),
-    h('span', { class: 'tmeta' }, `${tb.seats || 0} ${t('pers.', 'seats')}${tb.vip && tb.minSpend ? ` · ${t('min', 'min')} ${fmtMoney(tb.minSpend)}` : ''}`),
+    h('span', { class: 'tmeta' }, `${tb.seats || 0} ${t('pers.', 'seats')}`),
     tb.status === 'occupied'
-      ? [h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`), h('span', { class: 'amount' }, fmtMoney(tb.total))]
+      ? [h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`),
+        tb.bottles ? h('span', { class: 'tmeta tbottles' }, icon('bottle'), t(`${tb.bottles} bouteille${tb.bottles > 1 ? 's' : ''}`, `${tb.bottles} bottle${tb.bottles > 1 ? 's' : ''}`)) : null,
+        h('span', { class: 'amount' }, fmtMoney(tb.total))]
       : h('span', { class: 'tmeta' }, t('Libre', 'Free')));
 
   async function refresh() {
@@ -704,20 +706,23 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
 /* ============================================================================
    Kitchen display (KDS)
    ============================================================================ */
-async function kitchen(ctx) {
+async function kitchen(ctx, station = 'kitchen') {
   const { content, mod, ctl } = ctx;
   const base = apiBase(mod);
   const canServe = can(ctx, [`${mod.id}.serve`, `${mod.id}.cash`]);
   const board = h('div', { class: 'kanban' }, loading());
   const counter = h('span', { class: 'muted small' });
-  content.append(pageHead(t('Cuisine', 'Kitchen'),
-    t('Les commandes apparaissent ici dès l’envoi. Mise à jour automatique.', 'Orders appear here as soon as they are sent. Updates automatically.'), counter), board);
+  const atBar = station === 'bar';
+  // Where each product goes is set on the product ("Préparé en"); drinks go to the bar by default.
+  content.append(pageHead(atBar ? t('Bar', 'Bar') : t('Cuisine', 'Kitchen'),
+    atBar ? t('Les boissons commandées arrivent ici : cocktails, bouteilles, bières, softs. Mise à jour automatique.', 'Drinks ordered arrive here: cocktails, bottles, beers, soft drinks. Updates automatically.')
+      : t('Les plats commandés arrivent ici ; les boissons vont à l’écran Bar. Mise à jour automatique.', 'Dishes ordered arrive here; drinks go to the Bar screen. Updates automatically.'), counter), board);
 
   const COLS = [['new', t('À préparer', 'To prepare')], ['preparing', t('En préparation', 'Preparing')], ['ready', t('Prêt à servir', 'Ready to serve')]];
   async function refresh() {
     try {
-      const items = await get(`${base}/kitchen`);
-      { const n = items.reduce((s, i) => s + i.qty, 0); counter.textContent = t(`${n} plat${n > 1 ? 's' : ''} en cours`, `${n} dish${n > 1 ? 'es' : ''} in progress`); }
+      const items = await get(`${base}/kitchen?station=${station}`);
+      { const n = items.reduce((s, i) => s + i.qty, 0); counter.textContent = atBar ? t(`${n} boisson${n > 1 ? 's' : ''} en cours`, `${n} drink${n > 1 ? 's' : ''} in progress`) : t(`${n} plat${n > 1 ? 's' : ''} en cours`, `${n} dish${n > 1 ? 'es' : ''} in progress`); }
       clear(board).append(...COLS.map(([status, title]) => {
         const list = items.filter((i) => i.status === status);
         // One ticket per order and column, oldest first, like the paper tickets on a kitchen rail.

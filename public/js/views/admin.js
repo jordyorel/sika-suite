@@ -3,6 +3,7 @@ import { get, post, put, state, t, lbl, fmtMoney, fmtDateTime, fmtTime, ROLE_LAB
 import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, readImageField } from '../ui.js';
 import { printReceipt, printKitchen, cashDrawer, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { hasDevice, deviceInfo, changeServer } from '../printer.js';
+import { venuePicker } from '../map.js';
 
 const PERM_AREAS = {
   read: { fr: 'Consultation du back-office', en: 'Back-office view' }, pos: { fr: 'Prise de commande', en: 'Order taking' },
@@ -172,8 +173,8 @@ const ROLE_PERMS = {
   manager: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise'],
   cashier: ['restaurant.pos', 'restaurant.cash', 'bar.pos', 'bar.cash'],
   waiter: ['restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve'],
-  kitchen: ['restaurant.kitchen'],
-  barman: ['bar.pos', 'bar.serve', 'bar.kitchen', 'bar.cash'],
+  kitchen: ['restaurant.kitchen', 'bar.kitchen'],
+  barman: ['restaurant.bar', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
   driver: ['restaurant.deliver', 'bar.deliver'],
   accountant: ['restaurant.reports', 'bar.reports'],
   employee: ['restaurant.read', 'bar.read'],
@@ -199,6 +200,8 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
   const guest = guestPageSettings(company, canEdit);
   const momo = mobileMoneySettings(company, canEdit);
   const receipt = receiptSettingsCard(company, canEdit);
+  const venue = venuePlaceCard(company, canEdit);
+  const how = venueModeCard(company, canEdit, form);
   const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !canEdit }, icon('check'), t('Enregistrer', 'Save'));
   save.onclick = async () => {
     form.clearErrors();
@@ -206,7 +209,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
     momo.form.clearErrors();
     save.disabled = true;
     try {
-      const data = { ...form.collect(), ...(await guest.collect()), mobileMoney: momo.collect(), receipt: receipt.collect() };
+      const data = { ...form.collect(), ...(await guest.collect()), mobileMoney: momo.collect(), receipt: receipt.collect(), ...venue.collect(), ...how.collect() };
       data.taxRate = Number(data.taxRate) || 0;
       await put('/api/company', data);
       await refreshMeta();
@@ -223,11 +226,86 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h3', {}, t('Informations', 'Information'))),
       form.node),
+    how.node,
+    venue.node,
     guest.node,
     momo.node,
     receipt.node,
     canEdit ? h('div', { class: 'gap', style: { justifyContent: 'flex-end' } }, save) : h('p', { class: 'muted' }, t('Seuls les administrateurs peuvent modifier ces paramètres.', 'Only administrators can change these settings.')));
   content.append(pageHead(t('Mon établissement', 'My venue'), t('Identité, type d’établissement, devise, TVA et page client.', 'Identity, kind of venue, currency, tax and guest page.')), settingsForm);
+}
+
+/**
+ * Where the venue is on the map (company.online.origin). The guests' and riders' "Itinéraire"
+ * goes to this exact point: needed for takeaway and dine-in too, so it is set here even when
+ * delivery is off. Same point as in "Commande en ligne".
+ */
+function venuePlaceCard(company, canEdit) {
+  const start = company.online?.origin || null;
+  let point = start;
+  const badgeHolder = h('span');
+  const prompt = h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.')));
+  const okText = h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact (Plans sur iPhone, Google Maps sur Android).', 'The “Directions” button of your customers and riders leads to this exact point (Apple Maps on iPhone, Google Maps on Android).'));
+  const show = () => {
+    clear(badgeHolder).append(point ? badge(t('Placé sur la carte', 'On the map'), 'ok') : badge(t('À placer', 'To place'), 'warn'));
+    prompt.hidden = !!point;
+    okText.hidden = !point;
+  };
+  const picker = venuePicker({ point, editable: canEdit, onPick: (p) => { point = p; show(); } });
+  show();
+  return {
+    node: h('div', { class: 'card', id: 'venue-place' },
+      h('div', { class: 'card-head' }, h('h3', {}, t('Position sur la carte', 'Location on the map')), badgeHolder),
+      prompt, okText, picker.el),
+    collect: () => (point && (point.lat !== start?.lat || point.lng !== start?.lng) ? { online: { origin: point } } : {}),
+  };
+}
+
+/**
+ * How the venue works, in plain words, following its type (server: src/venue.js).
+ * Restaurant: kitchen + bar screens. Bar / lounge: kitchen on or off.
+ * Nightclub: no kitchen, no delivery or online orders; VIP tables and bottles.
+ */
+function venueModeCard(company, canEdit, form) {
+  const kitchen = h('input', { type: 'checkbox', checked: company.profile?.kitchen ?? company.establishmentType === 'lounge', disabled: !canEdit });
+  const body = h('div', {});
+  const typeOf = () => form.controls.establishmentType?.value || company.establishmentType || 'restaurant';
+  const line = (ic, text) => h('li', {}, icon(ic), h('span', {}, text));
+  const draw = () => {
+    const type = typeOf();
+    const lines = {
+      restaurant: [
+        line('kitchen', t('Écran Cuisine : les plats commandés, pour les cuisiniers.', 'Kitchen screen: dishes ordered, for the cooks.')),
+        line('cocktail', t('Écran Bar : les boissons commandées, pour le barman.', 'Bar screen: drinks ordered, for the barman.')),
+        line('truck', t('Livraison et commande en ligne possibles.', 'Delivery and online ordering available.')),
+      ],
+      nightclub: [
+        line('table', t('Tables VIP : cochez « VIP » sur une table (carré, box…).', 'VIP tables: tick “VIP” on a table (lounge area, box…).')),
+        line('bottle', t('Service bouteilles à table, commandes QR depuis la table.', 'Bottle service at the table, QR orders from the table.')),
+        line('cocktail', t('Tout part à l’écran Bar. Pas de cuisine, pas de livraison ni de commande en ligne.', 'Everything goes to the Bar screen. No kitchen, no delivery or online orders.')),
+      ],
+    }[type];
+    const isBar = type === 'bar' || type === 'lounge';
+    clear(body).append(
+      lines ? h('ul', { class: 'mode-list' }, ...lines) : null,
+      isBar ? h('div', { class: 'form-grid' },
+        h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, kitchen,
+          h('span', {}, h('b', {}, t('Notre établissement a une cuisine', 'We have a kitchen')), h('small', { class: 'muted', style: { display: 'block' } },
+            t('Oui : les plats vont à l’écran Cuisine (rôle Cuisinier), les boissons à l’écran Bar (rôle Barman). Non : tout va au Bar.', 'Yes: dishes go to the Kitchen screen (Cook role), drinks to the Bar screen (Barman role). No: everything goes to the Bar.'))))),
+      ) : null,
+    );
+  };
+  draw();
+  form.controls.establishmentType?.addEventListener('change', draw);
+  const node = h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h3', {}, t('Comment fonctionne votre établissement', 'How your venue works'))), body);
+  const collect = () => {
+    const type = typeOf();
+    const out = {};
+    if (type === 'bar' || type === 'lounge') out.kitchen = kitchen.checked;
+    return out;
+  };
+  return { node, collect };
 }
 
 /** Till receipts: paper width of the thermal printer, automatic printing, closing line. */

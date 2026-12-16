@@ -23,13 +23,14 @@ const jump = (id) => (e) => {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
-// Opens the public demo venue (fictional restaurant, read-only) without signing up.
-async function startDemo(e, go) {
+// Opens the visitor's own copy of the demo venue (fictional restaurant) without signing up:
+// everything can be used, and the copy is deleted after a while (src/sandbox.js).
+async function startDemo(e, go, kind = 'restaurant') {
   e?.preventDefault();
   const btn = e?.currentTarget;
   if (btn) btn.setAttribute('aria-busy', 'true');
   try {
-    const res = await post('/api/demo/start');
+    const res = await post('/api/demo/start', { kind });
     setToken(res.token);
     state.meta = null;
     go('/app');
@@ -48,6 +49,8 @@ const money = (n, cur = 'XAF') => `${Math.round(n).toLocaleString('fr-FR').repla
 
 export function renderLanding(root, { changeLang, go }) {
   const demoBtn = (cls, ...label) => h('a', { class: cls, href: '#/', onclick: (e) => startDemo(e, go) }, ...label);
+  // Elsewhere on the page, "Voir la démo" leads to the three choices.
+  const toDemo = (cls, ...label) => h('a', { class: cls, href: '#/', onclick: (e) => jump('demo')(e) }, ...label);
 
   // ---- header: logo, language, menu (links and account buttons fold into it on a phone) ----
   const langPick = h('label', { class: 'lang-pick' }, icon('globe'),
@@ -88,7 +91,7 @@ export function renderLanding(root, { changeLang, go }) {
           'Restaurant, bar or nightclub: Sika Suite brings your operations, your teams and your finances together in one place.')),
         h('div', { class: 'hero-cta' },
           h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, t('Créer un compte', 'Create an account')),
-          demoBtn('btn btn-lg btn-outline', icon('play'), t('Voir la démo', 'See the demo'))),
+          toDemo('btn btn-lg btn-outline', icon('play'), t('Voir la démo', 'See the demo'))),
         h('div', { class: 'hero-trust' },
           h('span', {}, icon('badgeCheck'), t('Sans engagement', 'No commitment')),
           h('span', {}, icon('shield'), t('Données sécurisées', 'Secure data')))),
@@ -161,8 +164,8 @@ export function renderLanding(root, { changeLang, go }) {
   // ---- demo: live figures of the demo venue, and a preview of its dashboard ----
   const point = (n, text) => h('li', {}, h('b', {}, n), text);
   const points = h('ul', { class: 'demo-points' },
-    point('18', t(' mois d’historique', ' months of history')),
-    point('17 000+', t(' commandes', ' orders')),
+    point('2', t(' mois d’historique', ' months of history')),
+    point('1 000+', t(' commandes', ' orders')),
     point('300', t(' avis clients', ' guest reviews')),
     point('0', t(' inscription', ' sign-up')));
   const amount = h('b', { class: 'dp-amount' }, '—');
@@ -197,12 +200,27 @@ export function renderLanding(root, { changeLang, go }) {
     h('div', { class: 'wrap' },
       h('div', { class: 'demo-card' },
         h('div', {},
-          h('span', { class: 'eyebrow' }, icon('eye'), t('Démo en accès libre', 'Open demo')),
-          h('h2', {}, t('Visitez La Terrasse du Fleuve', 'Visit La Terrasse du Fleuve')),
-          h('p', {}, t('Un restaurant fictif avec des mois d’activité : des milliers de tickets, des rapports et graphiques remplis, comparaisons, prévisions, marges, avis clients et tables en service. Sans inscription, en lecture seule.',
-            'A fictional restaurant with months of activity: thousands of tickets, full reports and charts, comparisons, forecasts, margins, guest reviews and tables in service. No sign-up, read-only.')),
+          h('span', { class: 'eyebrow' }, icon('play'), t('Démo à manipuler', 'Hands-on demo')),
+          h('h2', {}, t('Essayez SIKA avec votre type d’établissement', 'Try SIKA with your kind of venue')),
+          h('p', {}, t('Restaurant, lounge bar ou boîte de nuit : choisissez ci-dessous. Un établissement fictif rien que pour vous, avec des mois d’activité : rapports et graphiques remplis, prévisions, marges, avis clients et tables en service. Prenez des commandes, encaissez, modifiez la carte, commandez comme un client depuis votre téléphone et regardez la commande arriver en cuisine. Sans inscription.',
+            'Restaurant, lounge bar or nightclub: pick one below. A fictional venue just for you, with months of activity: full reports and charts, forecasts, margins, guest reviews and tables in service. Take orders, cash in, edit the menu, order as a guest from your phone and watch it reach the kitchen. No sign-up.')),
           points),
-        preview)));
+        preview),
+      // Three demos, three ways of working.
+      h('div', { class: 'demo-kinds' },
+        ...[
+          ['restaurant', 'kitchen', t('Restaurant', 'Restaurant'), 'La Terrasse du Fleuve',
+            t('Salle et terrasse, écran Cuisine pour les plats, écran Bar pour les boissons, livraison et commande en ligne.', 'Dining room and terrace, Kitchen screen for dishes, Bar screen for drinks, delivery and online ordering.')],
+          ['lounge', 'cocktail', t('Lounge bar', 'Lounge bar'), 'Le Kintélé Lounge',
+            t('Bar avec cuisine : grillades en cuisine, cocktails et bouteilles au bar, carrés VIP, soirées et réservations.', 'Bar with a kitchen: grills in the kitchen, cocktails and bottles at the bar, VIP areas, events and bookings.')],
+          ['nightclub', 'ticket', t('Boîte de nuit', 'Nightclub'), 'Club Mosaïque',
+            t('Tout se prépare au bar : carrés VIP, service bouteilles, commande depuis la table par QR code, soirées et réservations. Pas de cuisine.', 'Everything is made at the bar: VIP areas, bottle service, ordering from the table by QR code, events and bookings. No kitchen.')],
+        ].map(([kind, ic, label, name, text]) => h('a', { class: 'demo-kind', href: '#/', onclick: (e) => startDemo(e, go, kind) },
+          h('span', { class: 'dk-icon' }, icon(ic)),
+          h('span', { class: 'dk-label' }, label),
+          h('b', {}, name),
+          h('p', {}, text),
+          h('span', { class: 'dk-go' }, icon('play'), t('Essayer cette démo', 'Try this demo')))))));
 
   const cta = h('section', { class: 'section', id: 'cta' },
     h('div', { class: 'wrap' },
@@ -213,7 +231,7 @@ export function renderLanding(root, { changeLang, go }) {
         h('div', { class: 'hero-cta', style: { justifyContent: 'center' } },
           h('a', { class: 'btn btn-primary btn-lg', href: '#/register', style: { background: '#fff', color: '#4c1d95' } }, t('Créer un compte', 'Create an account')),
           h('a', { class: 'btn btn-ghost btn-lg', href: '#/login' }, t('J’ai déjà un compte', 'I already have an account')),
-          demoBtn('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
+          toDemo('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
 
   const footer = h('footer', { class: 'footer' },
     h('div', { class: 'wrap' },

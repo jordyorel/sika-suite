@@ -4,7 +4,7 @@ import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
 import { renderPublicQr, renderPublicVenue } from './views/qr-public.js';
-import { NAV, canUse, firstPage, canOpen } from './views/nav.js';
+import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
 import { hospitalityPage } from './views/hospitality.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
@@ -60,6 +60,7 @@ function shell(activeMod, activePage) {
     for (const item of NAV[m.id] || []) {
       if (item.section) { pendingSection = h('div', { class: 'side-section', style: { paddingTop: '.5rem', textTransform: 'none', letterSpacing: '0', fontSize: '.78rem' } }, lbl(item.section)); continue; }
       if (item.need && !canUse(user.perms, item.need)) continue;
+      if (!shownFor(item)) continue;
       const key = item.coll || item.page;
       if (item.coll) {
         const def = m.collections[item.coll];
@@ -153,7 +154,10 @@ function shell(activeMod, activePage) {
   return content;
 }
 
-/** Public demo: say it is a fictional, read-only venue and offer the way out to a real account. */
+/**
+ * Interactive demo (the visitor's own copy of a fictional venue, src/sandbox.js): how long it
+ * lasts, one tap to see each team member's screen, start again, or create a real account.
+ */
 function demoBanner() {
   const leave = (to) => (e) => {
     e.preventDefault();
@@ -163,12 +167,36 @@ function demoBanner() {
     state.meta = null;
     go(to);
   };
+  const enter = async (res, msg) => {
+    setToken(res.token);
+    state.meta = null;
+    await refreshMeta();
+    toast(msg);
+    go('/app');
+  };
+  const left = h('span', { class: 'demo-left' }, '');
+  const roles = h('select', { class: 'demo-role', 'aria-label': t('Voir l’appli comme', 'See the app as'), onchange: async () => {
+    try {
+      const res = await post('/api/demo/role', { role: roles.value });
+      await enter(res, t(`Vous voyez maintenant l’écran de ${res.user.name}`, `You now see ${res.user.name}’s screen`));
+    } catch (err) { toast(err.message, 'err'); }
+  } }, h('option', {}, lbl(ROLE_LABEL[state.meta.user.role]) || state.meta.user.role));
+  const restart = h('button', { class: 'demo-restart', type: 'button', onclick: async () => {
+    if (!confirm(t('Recommencer la démo ? Vos changements seront effacés.', 'Start the demo again? Your changes will be erased.'))) return;
+    restart.setAttribute('aria-busy', 'true');
+    try { await enter(await post('/api/demo/reset'), t('Démo remise à zéro', 'Demo reset')); } catch (err) { toast(err.message, 'err'); restart.removeAttribute('aria-busy'); }
+  } }, icon('refresh'), h('span', {}, t('Recommencer', 'Start again')));
+  get('/api/demo/status').then((st) => {
+    const hours = Math.max(1, Math.round((Date.parse(st.endsAt) - Date.now()) / 3600e3));
+    left.textContent = t(` · effacée dans ${hours} h au plus`, ` · erased within ${hours} h`);
+    roles.replaceChildren(...st.roles.map((r) => h('option', { value: r.role, selected: r.role === st.role, title: r.name }, lbl(r.label))));
+  }).catch(() => {});
   return h('div', { class: 'plan-banner demo-banner' },
-    icon('eye'),
-    h('span', {}, h('b', {}, t('Mode démo', 'Demo mode')), ' · ', t(
-      `${state.meta.company.name}, restaurant fictif ouvert depuis 18 mois. Tout est consultable, rien n’est modifiable.`,
-      `${state.meta.company.name}, a fictional restaurant open for 18 months. Everything can be viewed, nothing can be changed.`)),
-    h('a', { href: '#/register', onclick: leave('/register') }, t('Créer mon compte gratuit', 'Create my free account')),
+    icon('play'),
+    h('span', {}, h('b', {}, t('Mode démo', 'Demo mode')), left),
+    h('label', { class: 'demo-as' }, h('small', {}, t('Voir comme', 'See as')), roles),
+    restart,
+    h('a', { class: 'demo-signup', href: '#/register', onclick: leave('/register') }, t('Créer mon compte', 'Create my account')),
     h('a', { href: '#/', onclick: leave('/') }, t('Quitter', 'Leave')));
 }
 
@@ -212,7 +240,8 @@ const TAB_LABELS = {
   dashboard: { fr: 'Accueil', en: 'Home' },
   plan: { fr: 'Tables', en: 'Tables' },
   pos: { fr: 'Commande', en: 'Order' },
-  kitchen: { restaurant: { fr: 'Cuisine', en: 'Kitchen' }, bar: { fr: 'Bar', en: 'Bar' } },
+  kitchen: { fr: 'Cuisine', en: 'Kitchen' },
+  bar: { fr: 'Bar', en: 'Bar' },
   cashier: { fr: 'Caisse', en: 'Till' },
   deliveries: { fr: 'Livraisons', en: 'Deliveries' },
   reservations: { fr: 'Résas', en: 'Bookings' },
@@ -222,12 +251,12 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   if (!m) return null;
   const perms = meta.user.perms;
   const tabs = [];
-  for (const key of ['dashboard', 'plan', 'pos', 'kitchen', 'cashier', 'deliveries', 'reservations']) {
+  for (const key of ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations']) {
     if (tabs.length === 4) break;
     const item = (NAV[m.id] || []).find((x) => (x.coll || x.page) === key);
     if (!item || !canOpen(m, key, perms)) continue;
     if (item.feature && !hasFeature(item.feature)) continue;
-    const label = TAB_LABELS[key][m.id] || TAB_LABELS[key];
+    const label = TAB_LABELS[key];
     const active = activeMod === m.id && activePage === key;
     tabs.push(h('a', { class: `tab${active ? ' active' : ''}`, href: `#/app/${m.id}/${key}`, 'aria-current': active ? 'page' : null }, icon(item.icon), h('span', {}, lbl(label))));
   }
@@ -381,7 +410,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const navItem = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
   const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
   if (locked) return lockedPage(content, locked);
-  const hasCustom = ['dashboard', 'plan', 'pos', 'kitchen', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
+  const hasCustom = ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);
   if (mod.collections[page]) return crudPage(ctx);

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore } from './src/db.js';
 import { createApp } from './src/app.js';
 import { buildDemo } from './src/demo.js';
+import { buildNightDemo } from './src/demo-night.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
@@ -38,8 +39,10 @@ const publicUrl = fixedUrl && fixedUrl !== 'auto' ? fixedUrl : () => {
 const superAdmins = (process.env.SIKA_SUPERADMINS || '').split(',').map((e) => e.trim()).filter(Boolean);
 // Public demo venue (home page « Essayer la démo »), rebuilt once a day. SIKA_DEMO=off disables it.
 const demoOn = process.env.SIKA_DEMO !== 'off';
-const ensureDemo = () => buildDemo(store, { imgDir: path.join(root, 'scripts', 'demo-img') });
-if (demoOn) { try { ensureDemo(); } catch (err) { console.error('Démo non créée :', err.message); } }
+const demoImg = path.join(root, 'scripts', 'demo-img');
+// Three demos: the restaurant (src/demo.js), the lounge bar and the nightclub (src/demo-night.js).
+const ensureDemo = (kind = 'restaurant') => (kind === 'restaurant' ? buildDemo(store, { imgDir: demoImg }) : buildNightDemo(store, { imgDir: demoImg, kind }));
+if (demoOn) { for (const kind of ['restaurant', 'lounge', 'nightclub']) { try { ensureDemo(kind); } catch (err) { console.error(`Démo ${kind} non créée :`, err.message); } } }
 const handler = createApp({ store, publicDir: path.join(root, 'public'), publicUrl, superAdmins, demo: demoOn ? { ensure: ensureDemo } : null });
 const server = http.createServer((req, res) => { handler(req, res); });
 server.requestTimeout = 30_000;

@@ -6,6 +6,7 @@
 // no key). It is loaded only when a map is shown, so the menu itself costs no extra data.
 import { state, t } from './core.js';
 import { h, icon } from './ui.js';
+import { directionsFor } from './directions.js';
 
 // To change the map look or provider, change STYLE and the Content-Security-Policy
 // (src/security.js and netlify.toml: img-src and connect-src).
@@ -78,13 +79,20 @@ export function locateMe() {
   });
 }
 
-/** Directions on the rider's phone: Google Maps and Waze open their app when it is installed. */
-export function directions(point, address = '') {
-  const there = point ? `${point.lat},${point.lng}` : address;
-  return {
-    google: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(there)}&travelmode=driving`,
-    waze: point ? `https://waze.com/ul?ll=${encodeURIComponent(there)}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`,
-  };
+/**
+ * "Itinéraire" to an exact point (see directions.js), or null when there is no point.
+ *   label    button text (default "Itinéraire")
+ *   others   also offer the other apps ("Autre appli": Google Maps, Waze, Plans), for riders
+ */
+export function routeButton(point, { cls = 'btn btn-sm btn-soft', label = t('Itinéraire', 'Directions'), others = false, showApp = false } = {}) {
+  const d = directionsFor(point);
+  if (!d) return null;
+  const main = h('a', { class: cls, href: d.url, target: '_blank', rel: 'noopener', 'data-app': d.app }, icon('route'), showApp ? `${label} · ${d.label}` : label);
+  if (!others) return main;
+  return h('span', { class: 'route-btns' }, main,
+    h('details', { class: 'route-more' },
+      h('summary', {}, t('Autre appli', 'Other app')),
+      h('div', { class: 'route-more-list' }, ...d.others.map((o) => h('a', { href: o.url, target: '_blank', rel: 'noopener', 'data-app': o.app }, icon('route'), o.label)))));
 }
 
 /** The pin and the shop drawn on maps (plain SVG, coloured by the page's accent). */
@@ -217,4 +225,70 @@ export function pointMap({ point = null, editable = true, kind = 'home', venue =
     setRings(v, r) { currentVenue = v; currentRings = r || []; drawVenue(); },
     focus,
   };
+}
+
+/**
+ * Where the venue is: a map to tap (or drag the pin), a search by name of place or area, and
+ * "Ma position" when the manager is on site. Used by "Mon établissement" and "Commande en ligne".
+ * Returns { el, map } (map: the pointMap, for rings). onPick(point) on every change.
+ */
+export function venuePicker({ point = null, editable = true, rings = [], onPick = () => {} } = {}) {
+  const map = pointMap({
+    point, kind: 'venue', editable, venue: point, rings,
+    hint: t('Touchez la carte à l’endroit de votre établissement', 'Tap the map where your venue is'),
+    onPick: (p) => { map.setRings(p, currentRings); onPick(p); },
+  });
+  let currentRings = rings;
+  const setRings = map.setRings;
+  map.setRings = (v, r) => { currentRings = r || []; setRings(v, currentRings); };
+  const place = (p, zoom = true) => {
+    const at = roundPoint(p);
+    map.setPoint(at);
+    map.setRings(at, currentRings);
+    if (zoom) map.focus();
+    onPick(at);
+  };
+
+  const locateBtn = h('button', { class: 'btn btn-sm', type: 'button', disabled: !editable, onclick: async () => {
+    locateBtn.disabled = true;
+    try {
+      place(await locateMe());
+      note.textContent = t('Position trouvée : ajustez le point si besoin, puis enregistrez.', 'Location found: adjust the pin if needed, then save.');
+    } catch (err) { note.textContent = err.message; } finally { locateBtn.disabled = !editable; }
+  } }, icon('locate'), t('Ma position (sur place)', 'My location (on site)'));
+
+  const input = h('input', { type: 'search', placeholder: t('Chercher un lieu, un quartier…', 'Search a place, an area…'), 'aria-label': t('Chercher un lieu', 'Search a place'), disabled: !editable });
+  const results = h('div', { class: 'venue-results', hidden: true });
+  let ctl = null;
+  const search = async () => {
+    const q = input.value.trim();
+    if (q.length < 3) return;
+    ctl?.abort();
+    ctl = new AbortController();
+    results.hidden = false;
+    results.replaceChildren(h('p', { class: 'muted small' }, t('Recherche…', 'Searching…')));
+    const near = map.point || DEFAULT_CENTER;
+    try {
+      const res = await fetch(`/api/public/geo/search?q=${encodeURIComponent(q)}&lat=${near.lat}&lng=${near.lng}`, { signal: ctl.signal });
+      const list = res.ok ? (await res.json()).results || [] : [];
+      results.replaceChildren(...(list.length ? list.slice(0, 6).map((s) => h('button', { class: 'venue-result', type: 'button', onclick: () => {
+        results.hidden = true;
+        place({ lat: s.lat, lng: s.lng });
+        note.textContent = t('Lieu trouvé : déplacez le point jusqu’à votre porte, puis enregistrez.', 'Place found: drag the pin to your door, then save.');
+      } }, icon('pin'), h('span', {}, h('b', {}, s.title || s.label), s.detail ? h('small', { class: 'muted' }, ` · ${s.detail}`) : null)))
+        : [h('p', { class: 'muted small' }, t('Rien trouvé : touchez la carte à l’endroit de votre établissement.', 'Nothing found: tap the map where your venue is.'))]));
+    } catch (err) {
+      if (err.name !== 'AbortError') results.replaceChildren(h('p', { class: 'muted small' }, t('Recherche indisponible : touchez la carte à l’endroit de votre établissement.', 'Search unavailable: tap the map where your venue is.')));
+    }
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+  const searchBtn = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: !editable, onclick: search }, icon('search'), t('Chercher', 'Search'));
+  const note = h('span', { class: 'muted' }, t('Ou touchez la carte, puis déplacez le point pour le placer exactement.', 'Or tap the map, then drag the pin to place it exactly.'));
+
+  const el = h('div', { class: 'venue-picker' },
+    editable ? h('div', { class: 'venue-search' }, input, searchBtn) : null,
+    results,
+    map.el,
+    editable ? h('div', { class: 'sk-map-actions' }, locateBtn, note) : null);
+  return { el, map };
 }

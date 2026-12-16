@@ -1,5 +1,7 @@
 import { onlineOf, parseOnline } from './online.js';
 import { createGeo } from './geo.js';
+import { venueProfile } from './venue.js';
+import { createSandboxes, isSandbox, sandboxEndsAt, DEMO_ROLES, DEMO_KINDS, HISTORY_DAYS, MAX_SANDBOXES } from './sandbox.js';
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
@@ -40,6 +42,16 @@ const MIME = {
 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** What a visitor cannot do in their demo copy: things that would reach the outside world or the Sika team. */
+function sandboxBlocked(method, pathname) {
+  if (pathname === '/api/auth/password') return { fr: 'le mot de passe du compte démo ne se change pas', en: 'the demo account password cannot be changed' };
+  if (pathname.startsWith('/api/subscription')) return { fr: 'les abonnements et paiements Sika ne sont pas disponibles', en: 'Sika subscriptions and payments are not available' };
+  if (pathname === '/api/sites' || pathname.startsWith('/api/sites/')) return { fr: 'ajouter un autre établissement n’est pas disponible', en: 'adding another venue is not available' };
+  if (pathname === '/api/push/test') return { fr: 'les notifications sur téléphone ne sont pas envoyées', en: 'phone notifications are not sent' };
+  if (pathname.startsWith('/api/platform/')) return { fr: 'cette page n’est pas disponible', en: 'this page is not available' };
+  return null;
+}
+
 export const publicUser = (u) => ({
   id: u.id, name: u.name, email: u.email, role: u.role, companyId: u.companyId,
   active: u.active !== false, lastSeenAt: u.lastSeenAt || null, mustChangePassword: !!u.mustChangePassword,
@@ -60,7 +72,11 @@ export const publicCompany = (c) => ({
   mobileMoney: mobileMoneyOf(c),
   receipt: receiptOf(c),
   online: onlineOf(c),
+  // What this kind of venue does (src/venue.js): kitchen, delivery, online orders.
+  profile: venueProfile(c),
   demo: !!c.demo,
+  // Interactive demo: this visitor's private copy of the demo venue (src/sandbox.js).
+  sandbox: !!c.sandbox,
 });
 
 /** Look of the guest page: colours, title font, corners, background pattern. */
@@ -141,6 +157,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     register: rateLimiter({ max: 5, windowMs: 60 * 60e3 }),
     qr: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
     demo: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+    sandbox: rateLimiter({ max: 8, windowMs: 60 * 60e3 }),
     geo: rateLimiter({ max: 60, windowMs: 60e3 }),
   };
 
@@ -221,15 +238,69 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return { user: publicUser(ctx.user) };
   });
 
-  // Public demo: a visitor opens the fictional "La Terrasse du Fleuve" without signing up (read-only).
+  // Interactive demo: each visitor gets a private copy of the fictional "La Terrasse du Fleuve"
+  // (src/sandbox.js) and can use every feature without signing up. A visitor who comes back
+  // with the session of a copy that still exists gets that copy again.
+  const sandboxes = demo ? createSandboxes({ store, ensureTemplate: demo.ensure }) : null;
+  const demoOff = () => new HttpError(404, 'demo_off', 'Démo indisponible / Demo unavailable');
+  const sessionOf = (req) => {
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+    const session = token && store.getSession(sha256(token));
+    if (!session || new Date(session.expiresAt) < new Date()) return null;
+    const user = store.getUser(session.userId);
+    return user ? { token, user } : null;
+  };
+  const newSandbox = (ctx, kind) => {
+    if (!limits.sandbox(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Vous avez lancé beaucoup de démos : réessayez dans une heure. / Too many demos started: try again in an hour.');
+    const left = sandboxes.sweep({ force: true });
+    if (left >= MAX_SANDBOXES) throw new HttpError(503, 'demo_busy', 'Beaucoup de visiteurs essaient la démo en ce moment : réessayez dans quelques minutes. / The demo is very busy: try again in a few minutes.');
+    const { company, owner } = sandboxes.create(kind);
+    store.audit({ companyId: company.id, userId: owner.id, userName: owner.name, role: 'owner', action: 'demo.started', detail: '' });
+    return { token: issueSession(owner), user: publicUser(owner), company: publicCompany(company) };
+  };
   router.add('POST', '/api/demo/start', (ctx) => {
-    if (!demo) throw new HttpError(404, 'demo_off', 'Démo indisponible / Demo unavailable');
+    if (!sandboxes) throw demoOff();
     if (!limits.demo(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives / Too many attempts');
-    const cid = demo.ensure();
-    const user = store.listUsers(cid).find((u) => u.role === 'owner');
-    if (!user) throw new HttpError(503, 'demo_unavailable', 'Démo indisponible / Demo unavailable');
-    return { token: issueSession(user), user: publicUser(user), company: publicCompany(store.getCompany(cid)) };
+    const mine = sessionOf(ctx.req);
+    const current = mine && store.getCompany(mine.user.companyId);
+    // Restaurant, lounge bar or nightclub: the visitor's copy is reused only for the same choice.
+    const kind = DEMO_KINDS.includes(ctx.body?.kind) ? ctx.body.kind : 'restaurant';
+    if (isSandbox(current) && (current.sandbox.kind || 'restaurant') === kind && sandboxEndsAt(store, current) > new Date()) {
+      return { token: mine.token, user: publicUser(mine.user), company: publicCompany(current) };
+    }
+    return newSandbox(ctx, kind);
   }, { public: true });
+
+  const needSandbox = (ctx) => {
+    if (!sandboxes || !isSandbox(ctx.company)) throw new HttpError(404, 'not_demo', 'Réservé à la démo / Demo only');
+  };
+  // Where the visitor's copy stands: when it will be deleted, and the screens they can switch to.
+  router.add('GET', '/api/demo/status', (ctx) => {
+    needSandbox(ctx);
+    const users = store.listUsers(ctx.company.id).filter((u) => u.demoRole);
+    return {
+      endsAt: sandboxEndsAt(store, ctx.company).toISOString(),
+      historyDays: HISTORY_DAYS,
+      kind: ctx.company.sandbox.kind || 'restaurant',
+      role: ctx.user.role,
+      roles: DEMO_ROLES.filter(([role]) => users.some((u) => u.role === role)).map(([role]) => ({ role, label: ROLES[role]?.label || { fr: role, en: role }, name: users.find((u) => u.role === role).name })),
+    };
+  });
+  // One tap to see the app as the waiter, the kitchen, the cashier, the rider…
+  router.add('POST', '/api/demo/role', (ctx) => {
+    needSandbox(ctx);
+    const role = String(ctx.body?.role || '');
+    const user = store.listUsers(ctx.company.id).find((u) => u.demoRole && u.role === role && u.active !== false);
+    if (!user) throw new HttpError(404, 'not_found', 'Rôle introuvable / Role not found');
+    return { token: issueSession(user), user: publicUser(user), company: publicCompany(ctx.company) };
+  });
+  // "Recommencer la démo": a fresh copy, the old one is deleted at once.
+  router.add('POST', '/api/demo/reset', (ctx) => {
+    needSandbox(ctx);
+    const out = newSandbox(ctx, ctx.company.sandbox.kind || 'restaurant');
+    sandboxes.remove(ctx.company.id);
+    return out;
+  });
 
   // Figures of the demo venue shown on the home page (history, orders, reviews, last 7 days).
   // Computed at most every 10 minutes: the demo holds thousands of orders.
@@ -237,13 +308,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('GET', '/api/demo/preview', () => {
     if (!demo) throw new HttpError(404, 'demo_off', 'Démo indisponible / Demo unavailable');
     if (demoPreview && Date.now() - demoPreview.at < 10 * 60e3) return demoPreview.data;
-    const cid = demo.ensure();
+    const cid = demo.ensure('restaurant');
     const company = store.getCompany(cid);
     const mod = (company.modules || [])[0] || 'restaurant';
-    const paid = store.list(storageKey(mod, 'orders'), cid, (o) => o.status === 'paid' && o.closedAt);
+    // What each visitor's copy holds: the last HISTORY_DAYS days (src/sandbox.js).
+    const cutoff = new Date(Date.now() - HISTORY_DAYS * 864e5).toISOString();
+    const paid = store.list(storageKey(mod, 'orders'), cid, (o) => o.status === 'paid' && o.closedAt && o.createdAt >= cutoff);
     const reviews = store.list(storageKey(mod, 'reviews'), cid).length;
-    const first = paid.reduce((m, o) => (o.closedAt < m ? o.closedAt : m), new Date().toISOString());
-    const months = Math.max(1, Math.round((Date.now() - Date.parse(first)) / (30.44 * 86400e3)));
+    const months = Math.max(1, Math.round(HISTORY_DAYS / 30.44));
     // The 7 days up to yesterday: today has only just begun.
     const day = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
     const days = [...Array(7)].map((_, i) => ({ date: day(7 - i), revenue: 0, sales: 0 }));
@@ -312,7 +384,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // Public page of a venue at a fixed address (/r/<slug>): which engine and which venue it is.
   router.add('GET', '/api/public/venue/:slug', (ctx) => {
     const slug = String(ctx.params.slug || '').toLowerCase();
-    const c = store.listCompanies().find((x) => x.online?.slug === slug && x.online?.enabled && !x.demo);
+    const c = store.listCompanies().find((x) => x.online?.slug === slug && x.online?.enabled && (!x.demo || isSandbox(x)));
     const mod = c && enabledModules(c)[0];
     if (!mod) throw new HttpError(404, 'venue_not_found', 'Établissement introuvable ou commande en ligne fermée / Venue not found or online ordering closed');
     return { module: mod.id, companyId: c.id, slug };
@@ -471,7 +543,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       }
       company.mobileMoney = next;
     }
-    if (b.online !== undefined) company.online = parseOnline(b.online, company, store.listCompanies());
+    if (b.online !== undefined) {
+      company.online = parseOnline(b.online, company, store.listCompanies());
+      if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
+    }
+    // Lounge or bar: does it have a kitchen?
+    if (b.kitchen !== undefined) company.kitchen = !!b.kitchen;
     for (const key of ['logo', 'cover']) {
       if (b[key] === undefined) continue;
       if (b[key] === null || b[key] === '') { delete company[key]; continue; }
@@ -485,6 +562,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       // Changing type switches the engine; the data of the other one is kept, just hidden.
       company.establishmentType = b.establishmentType;
       company.modules = modulesFor(b.establishmentType);
+      // A nightclub takes no online orders: guests order from their table.
+      if (!venueProfile(company).online && company.online?.enabled) company.online = { ...company.online, enabled: false };
     }
     store.saveCompany(company);
     ctx.log = { action: 'company.updated', detail: company.name };
@@ -727,13 +806,15 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!ROLES[b.role] || !ROLES[b.role].assignable) errors.role = 'option';
     if (b.role === 'admin' && ctx.user.role !== 'owner') errors.role = 'option';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
-    if (store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    if (!isSandbox(ctx.company) && store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    // Demo: the account is made with a fictional address (nobody is invited, no real address is taken).
+    const stored = isSandbox(ctx.company) ? `${email.split('@')[0].replace(/[^a-z0-9._-]/g, '').slice(0, 30) || 'equipe'}.${newToken().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6)}@${ctx.company.sandbox.tag}.demo.sika` : email;
     const limit = subscriptionOf(ctx.company).staffLimit;
     if (limit != null && store.listUsers(ctx.company.id).filter((u) => u.role !== 'owner' && u.active !== false).length >= limit) {
       throw new HttpError(402, 'plan_limit', `L’offre Essentiel comprend ${limit} comptes personnel. Passez à Pro pour une équipe illimitée. / The Essentiel plan includes ${limit} staff accounts: upgrade to Pro for an unlimited team.`, { feature: 'unlimited_staff', plan: 'pro', limit });
     }
     const u = store.insertUser({
-      companyId: ctx.company.id, name, email, role: b.role, passwordHash: hashPassword(String(b.password)), active: true,
+      companyId: ctx.company.id, name, email: stored, role: b.role, passwordHash: hashPassword(String(b.password)), active: true,
     });
     ctx.log = { action: 'member.created', detail: `${u.name} (${b.role})` };
     return new Reply(201, memberView(u));
@@ -894,8 +975,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     ctx.company = store.getCompany(user.companyId);
     if (!ctx.company) throw new HttpError(401, 'unauthenticated', 'Établissement introuvable / Venue not found');
     const pathname = new URL(req.url, 'http://local').pathname;
-    // The public demo venue is read-only: visitors look around but change nothing.
-    if (ctx.company.demo && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/auth/logout') {
+    // The shared demo venue (template of the copies) is read-only; a visitor's copy is theirs to use,
+    // apart from what would reach the outside world or the Sika team.
+    if (isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD') {
+      const why = sandboxBlocked(req.method, pathname);
+      if (why) throw new HttpError(403, 'demo_unavailable', `Démo : ${why.fr}. Créez votre compte gratuit pour le faire avec votre établissement. / Demo: ${why.en}. Create your free account to do it with your venue.`);
+    }
+    if (ctx.company.demo && !isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/auth/logout') {
       throw new HttpError(403, 'demo_readonly', 'Mode démo : rien n’est enregistré. Créez votre compte gratuit pour essayer avec votre établissement. / Demo mode: nothing is saved. Create your free account to try with your venue.');
     }
     const allowed = pathname === '/api/auth/logout' || pathname === '/api/auth/password' || pathname.startsWith('/api/subscription') || (pathname.startsWith('/api/platform/') && isSuperAdmin(user));
@@ -944,9 +1030,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         return serveStatic(req, res, pathname);
       }
 
-      // Guests cannot order, pay or review in the demo venue either.
+      // Copies of the demo are deleted once over (src/sandbox.js): checked every few minutes.
+      sandboxes?.sweep();
+      // Guests cannot order, pay or review in the shared demo venue; a visitor's copy takes orders.
       const pub = /^\/api\/public\/[^/]+\/([^/]+)\//.exec(pathname);
-      if (pub && req.method !== 'GET' && store.getCompany(pub[1])?.demo) {
+      const pubCo = pub && req.method !== 'GET' ? store.getCompany(pub[1]) : null;
+      if (pubCo?.demo && !isSandbox(pubCo)) {
         return sendError(res, new HttpError(403, 'demo_readonly', 'Restaurant de démonstration : la commande n’est pas envoyée. / Demo restaurant: the order is not sent.'));
       }
       const { route, params, pathMatched } = router.match(req.method, pathname);

@@ -3,7 +3,7 @@ import { get, post, patch, put, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTim
 import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
 import { openPayment, openRefund, canRefund } from './hospitality.js';
-import { pointMap, locateMe, fmtKm, directions, ROAD_FACTOR } from '../map.js';
+import { venuePicker, routeButton, fmtKm, ROAD_FACTOR } from '../map.js';
 
 const apiBase = (mod) => `/api/m/${mod.id}`;
 const can = (ctx, p) => canUse(ctx.meta.user.perms, p);
@@ -157,7 +157,8 @@ async function deliveries(ctx) {
     const place = d.label || d.address;
     // Orders made before the landmark was kept apart: what was typed beside the pin.
     const landmark = d.landmark ?? (d.label && d.address !== d.label ? d.address : '');
-    const route = directions(d.location || null, `${place}${d.zone ? `, ${d.zone}` : ''}`);
+    // Directions only on the customer's pin: a typed address is rarely known to map apps.
+    const route = routeButton(d.location, { others: true, showApp: true });
     const state = o.awaitingPayment ? badge(t('Paiement à vérifier', 'Payment to check'), 'warn')
       : d.status === 'pending' ? badge(ready ? t('Prête à partir', 'Ready to go') : t('En cuisine', 'In the kitchen'), ready ? 'ok' : 'warn')
         : badge(lbl(DELIVERY[d.status]), DELIVERY[d.status]?.tone || '');
@@ -204,8 +205,8 @@ async function deliveries(ctx) {
         d.location ? h('div', { class: 'gap muted' }, icon('pin'), t('Point placé par le client sur la carte', 'Pin placed by the customer on the map')) : null,
         h('div', { class: 'delivery-route' },
           d.phone ? h('a', { class: 'btn btn-sm', href: `tel:${d.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${d.phone}`, `Call ${d.phone}`)) : null,
-          h('a', { class: 'btn btn-sm btn-soft', href: route.google, target: '_blank', rel: 'noopener' }, icon('route'), 'Google Maps'),
-          h('a', { class: 'btn btn-sm btn-soft', href: route.waze, target: '_blank', rel: 'noopener' }, icon('route'), 'Waze')),
+          route),
+        route ? null : h('div', { class: 'gap muted' }, icon('pin'), t('Pas de point sur la carte : appelez le client pour qu’il vous guide.', 'No pin on the map: call the customer to guide you.')),
         h('div', {}, live.map((i) => `${i.qty} × ${i.name}`).join(', ')),
         h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
           h('span', { class: 'muted' }, d.fee ? t(`dont livraison ${fmtMoney(d.fee)}`, `incl. delivery ${fmtMoney(d.fee)}`) : t('Livraison offerte', 'Free delivery')),
@@ -502,24 +503,11 @@ async function onlinePage(ctx) {
   // Delivery by distance: where the venue is, then a fee per distance step ("up to 3 km: 1 000 F").
   const DEFAULT_TIERS = [{ km: 3, fee: 1000, minutes: 15 }, { km: 6, fee: 1500, minutes: 25 }, { km: 10, fee: 2500, minutes: 40 }];
   const sortedTiers = () => o.tiers.filter((x) => Number(x.km) > 0).map((x) => ({ ...x, km: Number(x.km) })).sort((a, b) => a.km - b.km);
-  // One map for the page, kept across redraws.
-  const venueMap = pointMap({
-    point: o.origin || null, kind: 'venue', editable: canEdit, venue: o.origin || null, rings: sortedTiers(),
-    hint: t('Touchez la carte à l’endroit de votre établissement', 'Tap the map where your venue is'),
-    onPick: (p) => { o.origin = p; venueMap.setRings(p, sortedTiers()); draw(); },
-  });
-  const locateBtn = h('button', { class: 'btn btn-sm', type: 'button', disabled: !canEdit, onclick: async () => {
-    locateBtn.disabled = true;
-    try {
-      const p = await locateMe();
-      o.origin = { lat: Math.round(p.lat * 1e6) / 1e6, lng: Math.round(p.lng * 1e6) / 1e6 };
-      venueMap.setPoint(o.origin);
-      venueMap.setRings(o.origin, sortedTiers());
-      venueMap.focus();
-      toast(t('Position trouvée : ajustez le point si besoin, puis enregistrez.', 'Location found: adjust the pin if needed, then save.'));
-      draw();
-    } catch (err) { toastError(err); } finally { locateBtn.disabled = !canEdit; }
-  } }, icon('locate'), t('Utiliser ma position (sur place)', 'Use my location (on site)'));
+  // Where the venue is: one map for the page, kept across redraws. Needed for directions
+  // (takeaway, dine-in, riders) whatever the delivery settings, and for the price by distance.
+  const ringsNow = () => (o.delivery && o.pricing === 'distance' ? sortedTiers() : []);
+  const picker = venuePicker({ point: o.origin || null, editable: canEdit, rings: ringsNow(), onPick: (p) => { o.origin = p; draw(); } });
+  const venueMap = picker.map;
 
   function pricingChoice() {
     const choice = (key, label, hint) => h('label', { class: o.pricing === key ? 'on' : '' },
@@ -545,11 +533,8 @@ async function onlinePage(ctx) {
       canEdit ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', 'aria-label': t('Supprimer', 'Delete'), onclick: () => { o.tiers.splice(i, 1); venueMap.setRings(o.origin || null, sortedTiers()); draw(); } }, icon('trash')) : null)));
     const last = sortedTiers().at(-1);
     return [
-      h('h4', { class: 'mt' }, t('1. Où se trouve votre établissement ?', '1. Where is your venue?')),
-      venueMap.el,
-      h('div', { class: 'sk-map-actions' }, locateBtn,
-        h('span', { class: 'muted' }, t('Ou touchez la carte, puis déplacez le point pour le placer exactement.', 'Or tap the map, then drag the pin to place it exactly.'))),
-      h('h4', { class: 'mt' }, t('2. Prix selon la distance', '2. Price by distance')),
+      o.origin ? null : h('div', { class: 'notice mt' }, icon('pin'), h('span', {}, t('Placez d’abord votre établissement sur la carte (plus haut) : les distances partent de ce point.', 'First place your venue on the map (above): distances start from that point.'))),
+      h('h4', { class: 'mt' }, t('Prix selon la distance', 'Price by distance')),
       h('div', { class: 'tier-row muted small' }, h('span', { style: { visibility: 'hidden' } }, t('Jusqu’à', 'Up to')), h('span', {}, t('Distance (km)', 'Distance (km)')), h('span', { class: 'tier-unit' }), h('span', {}, t('Frais', 'Fee')), h('span', {}, t('Trajet (min)', 'Travel (min)')), h('span')),
       tiers,
       canEdit && o.tiers.length < 8 ? h('button', { class: 'btn btn-sm mt', type: 'button', onclick: () => {
@@ -563,6 +548,16 @@ async function onlinePage(ctx) {
           `Beyond ${fmtKm(last.km)}, delivery is not offered. Distance estimated by road (about ${ROAD_FACTOR} times the straight line).`)
         : t('Ajoutez au moins un palier.', 'Add at least one step.')),
     ];
+  }
+
+  /** Where the venue is (also in "Mon établissement"): saved with the button at the bottom. */
+  function venueCard() {
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h3', {}, t('Position de votre établissement', 'Where your venue is')),
+        o.origin ? badge(t('Placé sur la carte', 'On the map'), 'ok') : badge(t('À placer', 'To place'), 'warn')),
+      o.origin ? h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact.', 'The “Directions” button of your customers and riders leads to this exact point.'))
+        : h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.'))),
+      picker.el);
   }
 
   /** What still keeps delivery off the public page, in words. */
@@ -603,6 +598,7 @@ async function onlinePage(ctx) {
       } catch (err) { toastError(err); } finally { save.disabled = false; }
     } }, t('Enregistrer', 'Save'));
 
+    venueMap.setRings(o.origin || null, ringsNow());
     clear(out).append(
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h3', {}, t('Votre page en ligne', 'Your online page')), o.enabled ? badge(t('Ouverte', 'Live'), 'ok') : badge(t('Fermée', 'Off'), '')),
@@ -612,6 +608,7 @@ async function onlinePage(ctx) {
           h('a', { class: 'btn btn-soft', href: link, target: '_blank', rel: 'noopener' }, icon('eye'), t('Voir ma page', 'See my page')),
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast(t('Lien copié', 'Link copied')); } catch { toast(link); } } }, t('Copier le lien', 'Copy link')),
           h('a', { class: 'btn btn-ghost', href: `https://wa.me/?text=${encodeURIComponent(t(`Commandez chez ${company.name} : ${link}`, `Order from ${company.name}: ${link}`))}`, target: '_blank', rel: 'noopener' }, t('Partager sur WhatsApp', 'Share on WhatsApp'))) : null),
+      venueCard(),
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h3', {}, t('À emporter', 'Takeaway'))),
         toggle('takeaway', t('Proposer la vente à emporter', 'Offer takeaway')),

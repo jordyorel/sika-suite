@@ -29,7 +29,7 @@ const ROLE_EVENTS = {
 };
 // …and only for a module the user works in.
 const AREA = {
-  toCook: ['kitchen'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash'],
+  toCook: ['kitchen', 'bar'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash'],
   momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], review: ['read'], run: ['deliver'],
 };
 
@@ -106,7 +106,8 @@ export function notify(store, event) {
       const u = users.get(s.userId);
       if (!u || u.active === false || u.companyId !== event.companyId) return false;
       if (!(ROLE_EVENTS[u.role] || []).includes(event.type)) return false;
-      return can(permsFor(u.role), (AREA[event.type] || []).map((a) => `${event.module}.${a}`));
+      // event.area narrows it (the dishes to the kitchen, the drinks to the bar).
+      return can(permsFor(u.role), (event.area || AREA[event.type] || []).map((a) => `${event.module}.${a}`));
     });
     if (!targets.length) return;
     const keys = vapidKeys(store);

@@ -14,11 +14,11 @@ function init() {
     throw new Error('TURSO_DATABASE_URL non défini : ajoutez-le dans les variables d’environnement Netlify.');
   }
   const store = openStore();
-  // The demo venue is built once from a computer (npm run demo:turso), not rebuilt here:
+  // The demo venues are built once from a computer (npm run demo:turso), not rebuilt here:
   // it is thousands of documents, too much for one request.
   const demo = {
-    ensure() {
-      const c = store.listCompanies().find((x) => x.demo);
+    ensure(kind = 'restaurant') {
+      const c = store.listCompanies().find((x) => x.demo && !x.sandbox && (x.demoKind || 'restaurant') === kind);
       if (!c) throw new HttpError(503, 'demo_unavailable', 'Démo indisponible / Demo unavailable');
       return c.id;
     },

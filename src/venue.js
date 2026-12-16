@@ -1,0 +1,35 @@
+// What each kind of venue does. One engine (src/modules/hospitality.js) serves them all; this
+// profile says which parts are on, so that each one reads clearly:
+//
+//   restaurant  kitchen + bar, table service, takeaway and delivery.
+//   lounge      restaurant + bar: a "Kitchen" screen for the dishes and a "Bar" screen for the
+//               drinks, VIP tables, events and table bookings. The kitchen can be turned off.
+//   bar         like a lounge, without a kitchen unless the venue turns one on.
+//   nightclub   no kitchen, no delivery or online orders: everything is made at the bar. VIP
+//               tables, bottle service, events and bookings for a night. Guests still order
+//               from their table's QR code.
+
+/** Products made behind the bar; everything else goes to the kitchen. */
+export const DRINK_KINDS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
+
+export function venueType(c) {
+  if (['restaurant', 'bar', 'lounge', 'nightclub'].includes(c?.establishmentType)) return c.establishmentType;
+  return (c?.modules || []).includes('restaurant') ? 'restaurant' : 'bar';
+}
+
+export function venueProfile(c) {
+  const type = venueType(c);
+  if (type === 'nightclub') return { type, kitchen: false, delivery: false, online: false, events: true };
+  if (type === 'restaurant') return { type, kitchen: true, delivery: true, online: true, events: false };
+  return { type, kitchen: c.kitchen ?? type === 'lounge', delivery: true, online: true, events: true };
+}
+
+/** Where an item is prepared: the venue's choice on the product, else by its type. No kitchen: the bar. */
+export function stationFor(company, product) {
+  if (!venueProfile(company).kitchen) return 'bar';
+  if (product?.station === 'bar' || product?.station === 'kitchen') return product.station;
+  return DRINK_KINDS.has(product?.kind) ? 'bar' : 'kitchen';
+}
+
+/** The night an instant belongs to: until 6 a.m. it is still the evening before. */
+export const nightOf = (iso = new Date().toISOString()) => new Date(Date.parse(iso) - 6 * 3600e3 + 3600e3).toISOString().slice(0, 10);

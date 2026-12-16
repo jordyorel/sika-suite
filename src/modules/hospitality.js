@@ -8,6 +8,7 @@ import { hasFeature as hasFeatureOf } from '../plans.js';
 import { themeOf } from '../app.js';
 import { notify } from '../push.js';
 import { onlineOf, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
+import { venueProfile, stationFor } from '../venue.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
 const KINDS = [
@@ -74,6 +75,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         f('categoryId', 'ref', 'Catégorie / menu', 'Category / menu', { ref: 'categories', required: true }),
         f('price', 'number', 'Prix unitaire', 'Unit price', { required: true, min: 0 }),
         f('kind', 'select', 'Type', 'Type', { options: KINDS }),
+        // Which screen prepares it. Left empty: drinks go to the bar, the rest to the kitchen.
+        f('station', 'select', 'Préparé en', 'Prepared at', { options: [
+          { v: 'kitchen', fr: 'Cuisine', en: 'Kitchen' }, { v: 'bar', fr: 'Bar', en: 'Bar' },
+        ] }),
         f('stockItemId', 'ref', 'Article de stock lié', 'Linked stock item', { ref: 'stock' }),
         f('qtyPerUnit', 'number', 'Quantité de stock par unité vendue', 'Stock quantity per unit sold', { min: 0 }),
         f('cost', 'number', 'Coût de revient par portion (si aucun stock lié)', 'Cost per serving (if no linked stock)', { min: 0 }),
@@ -100,7 +105,6 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         f('zone', 'text', 'Zone / salle', 'Zone / room'),
         f('seats', 'number', 'Nombre de places', 'Seats'),
         f('vip', 'bool', 'Table VIP', 'VIP table'),
-        f('minSpend', 'number', 'Consommation minimale (VIP)', 'Minimum spend (VIP)', { min: 0 }),
         f('notes', 'textarea', 'Notes', 'Notes'),
       ],
     },
@@ -115,6 +119,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
             { v: 'server', fr: 'Serveur', en: 'Waiter' }, { v: 'cashier', fr: 'Caissier', en: 'Cashier' },
             { v: 'cook', fr: 'Cuisinier', en: 'Cook' }, { v: 'barman', fr: 'Barman', en: 'Bartender' },
             { v: 'driver', fr: 'Livreur', en: 'Rider' }, { v: 'manager', fr: 'Manager', en: 'Manager' },
+            { v: 'security', fr: 'Sécurité', en: 'Security' }, { v: 'dj', fr: 'DJ / animation', en: 'DJ / host' },
           ],
         }),
         f('phone', 'phone', 'Téléphone', 'Phone'),
@@ -171,7 +176,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         return data;
       },
     },
-    ...(extraCollections.events ? {} : {
+    ...{
       reservations: {
         label: { fr: 'Réservations', en: 'Bookings' }, read: floor, write: [cfgWrite, `${id}.pos`], feature: 'reservations',
         list: ['name', 'date', 'time', 'people', 'tableId', 'status'],
@@ -182,6 +187,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           f('time', 'text', 'Heure (ex. 20:30)', 'Time (e.g. 20:30)', { required: true }),
           f('people', 'number', 'Nombre de personnes', 'Party size', { required: true, min: 1 }),
           f('tableId', 'ref', 'Table', 'Table', { ref: 'tables' }),
+          ...(extraCollections.events ? [f('eventId', 'ref', 'Soirée / événement', 'Night / event', { ref: 'events' })] : []),
           f('status', 'select', 'Statut', 'Status', {
             required: true,
             options: [
@@ -192,7 +198,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           f('notes', 'textarea', 'Notes (anniversaire, allergie…)', 'Notes (birthday, allergy…)'),
         ],
       },
-    }),
+    },
     ...extraCollections,
   };
 
@@ -328,9 +334,14 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   function announceLines(ctx, order, added) {
     const { store, company } = ctx;
     if (added.items.length && !awaitingPayment(order)) {
-      push(store, company, 'toCook', 'kitchen',
-        { fr: `À préparer · ${placeFr(order)}`, en: `To prepare · ${placeEn(order)}` },
-        { fr: lines(added.items), en: lines(added.items) }, { tag: `cook-${order.id}`, except: ctx.user?.id });
+      // The dishes ring in the kitchen, the drinks at the bar.
+      for (const station of ['kitchen', 'bar']) {
+        const mine = added.items.filter((i) => (i.station || 'kitchen') === station);
+        if (!mine.length) continue;
+        push(store, company, 'toCook', station,
+          { fr: `À préparer · ${placeFr(order)}`, en: `To prepare · ${placeEn(order)}` },
+          { fr: lines(mine), en: lines(mine) }, { tag: `cook-${station}-${order.id}`, except: ctx.user?.id, area: [station] });
+      }
     }
     for (const s of added.lowStock) {
       push(store, company, 'lowStock', 'stock', { fr: 'Stock bas', en: 'Low stock' },
@@ -385,7 +396,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return { lines, needs };
   }
 
-  function applyLines(store, cid, order, prepared, extra = {}) {
+  function applyLines(store, cid, order, prepared, extra = {}, company = store.getCompany(cid)) {
     const now = new Date().toISOString();
     const added = { items: [], lowStock: [] };
     for (const l of prepared.lines) {
@@ -394,9 +405,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         id: newId(), productId: l.product.id, name: l.product.name, unitPrice: l.product.price,
         qty: l.qty, note: l.note, status: 'new', createdAt: now,
         stockItemId: l.product.stockItemId || null, stockUsed: used,
-        unitCost: productUnitCost(store, cid, l.product), ...extra,
+        unitCost: productUnitCost(store, cid, l.product),
+        station: stationFor(company, l.product), kind: l.product.kind || null, ...extra,
       });
-      added.items.push({ name: l.product.name, qty: l.qty });
+      added.items.push({ name: l.product.name, qty: l.qty, station: order.items[order.items.length - 1].station });
     }
     for (const [sid, need] of prepared.needs) {
       const s = store.find(S('stock'), cid, sid);
@@ -445,7 +457,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       ...(delivery ? { type: 'delivery', delivery } : {}),
       ...(extra || {}),
     };
-    const added = applyLines(store, company.id, order, prepared, lineExtra);
+    const added = applyLines(store, company.id, order, prepared, lineExtra, company);
     computeTotals(order, company.taxRate);
     const saved = store.insert(S('orders'), order);
     announceLines(ctx, saved, added);
@@ -456,7 +468,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const { store, company } = ctx;
     if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande déjà clôturée / Order already closed');
     const prepared = prepareLines(store, company.id, items);
-    const added = applyLines(store, company.id, order, prepared, lineExtra);
+    const added = applyLines(store, company.id, order, prepared, lineExtra, company);
     computeTotals(order, company.taxRate);
     store.save(S('orders'), order);
     announceLines(ctx, order, added);
@@ -556,6 +568,34 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return order;
   }
 
+  // ---- preparation screens: the kitchen (dishes) and the bar (drinks) -------------------------
+  const STATION_PERM = { kitchen: `${id}.kitchen`, bar: `${id}.bar` };
+  /** Station of an item; items made before stations existed follow their product. */
+  function stationsOf(store, company) {
+    const products = new Map(store.list(S('products'), company.id).map((p) => [p.id, p]));
+    const noKitchen = !venueProfile(company).kitchen;
+    return (i) => (noKitchen ? 'bar' : i.station || stationFor(company, products.get(i.productId) || { kind: i.kind }));
+  }
+  /** May this user work on items of this station? The floor team (serve) sees both. */
+  const canStation = (ctx, station) => ctx.can([STATION_PERM[station], `${id}.serve`]);
+  /**
+   * What a preparation screen shows: items not served yet (to make, under way, ready to take),
+   * of paid-or-payable orders, for these stations. The screen and its badge both read this.
+   */
+  function prepItems(ctx, stations) {
+    const stationOf = stationsOf(ctx.store, ctx.company);
+    const out = [];
+    for (const o of openOrdersOf(ctx.store, ctx.company.id)) {
+      if (awaitingPayment(o)) continue;
+      for (const i of o.items) {
+        if (i.status === 'served' || i.status === 'cancelled') continue;
+        const station = stationOf(i);
+        if (stations.includes(station)) out.push({ o, i, station });
+      }
+    }
+    return out;
+  }
+
   function summary(store, company) {
     const cid = company.id;
     const open = openOrdersOf(store, cid);
@@ -598,12 +638,19 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const items = (pred) => open.flatMap((o) => o.items.filter(pred)
         .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id })));
       const out = { at: new Date().toISOString() };
-      if (ctx.can(`${id}.kitchen`)) {
+      if (ctx.can([`${id}.kitchen`, `${id}.bar`])) {
         // Not paid yet (online, mobile money to confirm): no ring in the kitchen until it is.
+        // The cook hears the dishes, the barman the drinks.
+        const stationOf = stationsOf(ctx.store, ctx.company);
+        const mine = (i) => ctx.can(STATION_PERM[stationOf(i)]);
         const cookable = open.filter((o) => !awaitingPayment(o));
-        out.toCook = cookable.flatMap((o) => o.items.filter((i) => i.status === 'new')
-          .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id })));
-        out.cooking = cookable.reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
+        out.toCook = cookable.flatMap((o) => o.items.filter((i) => i.status === 'new' && mine(i))
+          .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id, station: stationOf(i) })));
+        // Each screen's badge is the number its own header shows ("6 plats en cours"): the same
+        // items (prepItems), counted by quantity (2 × Mojito = 2).
+        out.stations = { kitchen: 0, bar: 0 };
+        for (const { i, station } of prepItems(ctx, ['kitchen', 'bar'].filter((st) => canStation(ctx, st)))) out.stations[station] += i.qty;
+        out.cooking = out.stations.kitchen + out.stations.bar;
       }
       if (ctx.can([`${id}.serve`, `${id}.pos`, cash])) out.ready = items((i) => i.status === 'ready');
       if (ctx.can(floor)) {
@@ -630,16 +677,19 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const cid = ctx.company.id;
       const open = openOrdersOf(ctx.store, cid);
       const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId, o]));
+      const products = new Map(ctx.store.list(S('products'), cid).map((p) => [p.id, p]));
+      // Bottle service: bottles served at the table (and on their way).
+      const bottlesOf = (o) => (o ? o.items.filter((i) => i.status !== 'cancelled' && (i.kind || products.get(i.productId)?.kind) === 'bottle').reduce((n, i) => n + i.qty, 0) : 0);
       return ctx.store.list(S('tables'), cid)
         .sort((a, b) => `${a.zone || ''}${a.name}`.localeCompare(`${b.zone || ''}${b.name}`, 'fr', { numeric: true }))
         .map((t) => {
           const o = byTable.get(t.id);
           return {
             id: t.id, name: t.name, zone: t.zone || '', seats: t.seats || 0, vip: !!t.vip,
-            minSpend: t.minSpend || 0,
             status: o ? 'occupied' : 'free',
             orderId: o?.id || null, orderNumber: o?.number || null,
             total: o ? o.total : 0, openedAt: o?.openedAt || null,
+            bottles: bottlesOf(o),
           };
         });
     });
@@ -672,6 +722,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const before = b.tableId ? findOpenOrderForTable(ctx.store, ctx.company.id, String(b.tableId)) : null;
       let delivery = null;
       if (b.type === 'delivery') {
+        if (!venueProfile(ctx.company).delivery) throw new HttpError(400, 'no_delivery', 'Pas de livraison dans ce type d’établissement / No delivery for this kind of venue');
         ctx.feature('delivery');
         const d = b.delivery || {};
         delivery = {
@@ -711,7 +762,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const next = String(ctx.body?.status || '');
       if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
       const pos = ctx.can(`${id}.pos`);
-      const kitchen = ctx.can(`${id}.kitchen`);
+      const kitchen = ctx.can(STATION_PERM[stationsOf(ctx.store, ctx.company)(item)]);
       const serve = ctx.can([`${id}.serve`, cash]);
       if (next === 'cancelled') {
         // Whoever took the order may remove a dish not yet started; after that, only the till can.
@@ -920,21 +971,17 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       return { id: tb.id, name: tb.name, zone: tb.zone || '', key: tb.qrToken, regeneratedAt: tb.qrRegeneratedAt };
     });
 
+    // Preparation screens: ?station=kitchen (dishes) or ?station=bar (drinks); both without it.
     r.add('GET', `${base}/kitchen`, (ctx) => {
-      ctx.need([`${id}.kitchen`, `${id}.serve`]);
-      const items = [];
-      for (const o of openOrdersOf(ctx.store, ctx.company.id)) {
-        if (awaitingPayment(o)) continue;
-        for (const i of o.items) {
-          if (i.status === 'served' || i.status === 'cancelled') continue;
-          items.push({
-            id: i.id, orderId: o.id, orderNumber: o.number, tableName: o.tableName || (o.type === 'delivery' ? `Livraison · ${o.delivery?.name || ''}`.trim() : o.type === 'takeaway' ? `À emporter${o.fromTable ? ` · table ${o.fromTable}` : ''}` : '—'),
-            customerName: i.customerName || o.customerName, source: i.source || o.source, name: i.name, qty: i.qty, note: i.note,
-            status: i.status, createdAt: i.createdAt,
-          });
-        }
-      }
-      return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      ctx.need([`${id}.kitchen`, `${id}.bar`, `${id}.serve`]);
+      const wanted = ['kitchen', 'bar'].includes(ctx.query.station) ? [ctx.query.station] : ['kitchen', 'bar'];
+      const stations = wanted.filter((st) => canStation(ctx, st));
+      if (!stations.length) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied');
+      return prepItems(ctx, stations).map(({ o, i, station }) => ({ station,
+        id: i.id, orderId: o.id, orderNumber: o.number, tableName: o.tableName || (o.type === 'delivery' ? `Livraison · ${o.delivery?.name || ''}`.trim() : o.type === 'takeaway' ? `À emporter${o.fromTable ? ` · table ${o.fromTable}` : ''}` : '—'),
+        customerName: i.customerName || o.customerName, source: i.source || o.source, name: i.name, qty: i.qty, note: i.note,
+        status: i.status, createdAt: i.createdAt,
+      })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     });
 
     r.add('GET', `${base}/closing`, (ctx) => {
@@ -1629,6 +1676,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         company: {
           name: c.name, currency: c.currency, description: c.description || '', address: c.address || '',
           phone: c.phone || '', hours: c.hours || '', accentColor: c.accentColor || '',
+          // Where the venue is on the map: the guest's "Itinéraire" goes to this exact point.
+          location: onlineOf(c).origin || null,
           logo: c.logo ? img('logo') : null, cover: c.cover ? img('cover') : null,
           theme: themeOf(c),
         },

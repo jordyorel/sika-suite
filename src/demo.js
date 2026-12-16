@@ -104,7 +104,8 @@ function purgeRecords(store, cid) {
  */
 export function buildDemo(store, { imgDir }) {
   const started = Date.now();
-  let company = store.listCompanies().find((c) => c.demo);
+  // The shared venue, not a visitor's copy of it (src/sandbox.js).
+  let company = store.listCompanies().find((c) => c.demo && !c.sandbox && (c.demoKind || 'restaurant') === 'restaurant');
   const today = localDay(new Date());
   if (company && company.demoBuiltFor === today) return company.id;
 
