@@ -187,6 +187,8 @@ test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps 
   // Each role keeps to its lane: the cook has no bar screen, the waiter no preparation screen.
   assert.equal((await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: kitchen })).status, 403);
   assert.equal((await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: waiter })).status, 403);
+  // Nor can the waiter start or finish a dish: that is the kitchen's job.
+  assert.equal((await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: waiter, body: { status: 'preparing' } })).status, 403);
   let r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'preparing' } });
   assert.equal(r.status, 200);
   r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'ready' } });
@@ -200,9 +202,10 @@ test('dashboard: an order fully served but not paid counts as "to collect", not 
   const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { items: [{ productId: ids.prod2, qty: 1 }] } });
   const inProgress = await kpi('openOrders');
   const toCollect = await kpi('toCollect');
-  // A drink: prepared at the bar (here by the waiter, as a restaurant without a barman would).
+  // A drink: prepared by the bartender (not the cook, and not the waiter while there is a bartender).
   assert.equal((await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: kitchen, body: { status: 'preparing' } })).status, 403, 'not the cook’s');
-  for (const st of ['preparing', 'ready']) await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: waiter, body: { status: st } });
+  assert.equal((await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: waiter, body: { status: 'preparing' } })).status, 403, 'not the waiter’s');
+  for (const st of ['preparing', 'ready']) await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: barman, body: { status: st } });
   const served = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/items/${o.body.items[0].id}`, { token: waiter, body: { status: 'served' } });
   assert.equal(served.status, 200);
   assert.equal(await kpi('openOrders'), inProgress - 1);

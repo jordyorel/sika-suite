@@ -766,7 +766,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const next = String(ctx.body?.status || '');
       if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
       const pos = ctx.can(`${id}.pos`);
-      const kitchen = ctx.can(STATION_PERM[stationsOf(ctx.store, ctx.company)(item)]);
+      const station = stationsOf(ctx.store, ctx.company)(item);
+      // A venue with no bartender on its team: the floor staff pour the drinks themselves.
+      const noBartender = station === 'bar' && !ctx.store.listUsers(ctx.company.id).some((u) => u.role === 'barman' && u.active !== false);
+      const kitchen = ctx.can(STATION_PERM[station]) || (noBartender && ctx.can(`${id}.serve`));
       const serve = ctx.can([`${id}.serve`, cash]);
       if (next === 'cancelled') {
         // Whoever took the order may remove a dish not yet started; after that, only the till can.
@@ -780,6 +783,9 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         const to = ITEM_FLOW.indexOf(next);
         if (to !== from + 1 && !(to === from)) throw new HttpError(409, 'invalid_transition', 'Transition invalide / Invalid transition');
         if (!serve && next === 'served') throw new HttpError(403, 'forbidden', 'Accès refusé / Forbidden');
+        // Starting and finishing it belong to the station that makes it (bar or kitchen): the floor
+        // team only marks it served.
+        if (!kitchen && next !== 'served') throw new HttpError(403, 'forbidden', 'Réservé au poste qui le prépare / For the station that prepares it');
         item.status = next;
       } else {
         throw new HttpError(400, 'invalid_status', 'Statut invalide / Invalid status');
