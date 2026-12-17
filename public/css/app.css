@@ -2822,3 +2822,29 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 .qr-page.gx .gx-momo-head .gx-pay-logo { width: 40px; height: 40px; border-radius: 11px; }
 .demo-share-qr { display: block; width: 240px; height: 240px; margin: .4rem auto 0; image-rendering: pixelated; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .demo-share-link { display: block; text-align: center; font-size: .72rem; color: var(--muted); word-break: break-all; }
+
+/* Fiche d'une table occupée (plan des tables). */
+.table-sheet { display: grid; gap: .9rem; min-width: min(520px, 100%); }
+.ts-head { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; color: var(--ink-2); font-size: .9rem; }
+.ts-ready { border: 2px solid var(--ok); background: var(--ok-bg); border-radius: 14px; padding: .6rem .75rem; display: grid; gap: .4rem; }
+.ts-ready h4 { margin: 0; display: flex; align-items: center; gap: .4rem; color: var(--ok); font-size: .9rem; }
+.ts-list { display: grid; }
+.ts-item { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: .3rem .65rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.ts-ready .ts-item { grid-template-columns: auto 1fr auto auto auto; border-bottom-color: color-mix(in srgb, var(--ok) 25%, transparent); }
+.ts-ready .ts-item:last-child, .ts-list .ts-item:last-child { border-bottom: 0; }
+.ts-qty { font-weight: 800; color: var(--p-700, #6d28d9); min-width: 2ch; }
+.ts-name { display: grid; min-width: 0; }
+.ts-name small { color: var(--muted); }
+.ts-price { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ts-item.s-served { opacity: .6; }
+.ts-totals { display: grid; gap: .3rem; padding: .7rem .8rem; border-radius: 12px; background: var(--p-50, #f5f3ff); }
+.ts-totals > div { display: flex; justify-content: space-between; }
+.ts-due b { font-size: 1.15rem; }
+.ts-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ts-actions .btn { flex: 1 1 auto; justify-content: center; }
+@media (max-width: 560px) {
+  .ts-item, .ts-ready .ts-item { grid-template-columns: auto 1fr auto; }
+  .ts-item .badge { grid-column: 2; justify-self: start; }
+  .ts-item .ts-price { grid-column: 3; grid-row: 1; }
+  .ts-item .btn { grid-column: 1 / -1; }
+}

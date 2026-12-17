@@ -2078,3 +2078,24 @@ test('a demo join link redirects to the page that opens the copy', async () => {
   assert.equal(r.headers.get('location'), '/#/demo/rejoindre/AbCdEfGhIjKl');
   assert.equal((await call('POST', '/api/demo/join', { body: { code: 'nope-nope-nope' } })).status, 410);
 });
+
+test('an open table order moves to a free table, never onto a busy one', async () => {
+  const tables = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body;
+  const free = tables.filter((x) => x.status === 'free');
+  assert.ok(free.length >= 2, 'two free tables');
+  const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { tableId: free[0].id, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(o.status, 201);
+  const other = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { tableId: free[1].id, items: [{ productId: ids.prod2, qty: 1 }] } });
+  // Onto a busy table: refused.
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: waiter, body: { tableId: free[1].id } })).status, 409);
+  // The kitchen cannot move orders.
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: kitchen, body: { tableId: free[1].id } })).status, 403);
+  await call('POST', `/api/m/restaurant/orders/${other.body.id}/cancel`, { token: owner });
+  const moved = await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: waiter, body: { tableId: free[1].id } });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.tableId, free[1].id);
+  const after = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body;
+  assert.equal(after.find((x) => x.id === free[0].id).status, 'free');
+  assert.equal(after.find((x) => x.id === free[1].id).orderId, o.body.id);
+  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
+});

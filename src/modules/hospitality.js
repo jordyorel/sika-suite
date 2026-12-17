@@ -811,6 +811,25 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       return order;
     });
 
+    // "Changer de table": the guests moved; the whole order follows them to a free table.
+    r.add('POST', `${base}/orders/:oid/move`, (ctx) => {
+      ctx.need([`${id}.pos`, cash]);
+      const order = loadOrder(ctx, ctx.params.oid);
+      if (order.status !== 'open' || !order.tableId) throw new HttpError(409, 'not_movable', 'Seule une commande ouverte à table peut changer de table / Only an open table order can move');
+      const table = ctx.store.find(S('tables'), ctx.company.id, String(ctx.body?.tableId || ''));
+      if (!table) throw new HttpError(404, 'table_not_found', 'Table introuvable / Table not found');
+      if (table.id === order.tableId) return order;
+      if (openOrdersOf(ctx.store, ctx.company.id).some((o) => o.tableId === table.id && o.id !== order.id)) {
+        throw new HttpError(409, 'table_busy', 'Cette table est déjà occupée / This table is already taken');
+      }
+      const from = order.tableName;
+      order.tableId = table.id;
+      order.tableName = table.name;
+      ctx.store.save(S('orders'), order);
+      ctx.log = { action: 'order.moved', detail: `${order.number} : ${from} → ${table.name}` };
+      return order;
+    });
+
     r.add('POST', `${base}/orders/:oid/cancel`, (ctx) => {
       ctx.need(cash);
       const order = loadOrder(ctx, ctx.params.oid);

@@ -186,9 +186,13 @@ async function plan(ctx) {
   content.append(pageHead(t('Plan des tables', 'Table plan'),
     t('Cliquez sur une table pour prendre ou compléter une commande.', 'Click a table to take or update an order.'), legend), host);
 
+  // A free table opens order taking; an occupied one opens its sheet first (what was ordered,
+  // what is ready to serve, the bill), since that is what the floor team usually comes to check.
+  let tablesNow = [];
   const tile = (tb) => h('a', {
     class: `table-tile ${tb.status}${tb.vip ? ' vip' : ''}`,
     href: `#/app/${mod.id}/pos?table=${tb.id}`,
+    onclick: tb.status === 'occupied' && tb.orderId ? (e) => { e.preventDefault(); tableSheet(ctx, tb, tablesNow, refresh); } : null,
     'aria-label': `${tb.name} — ${tb.status === 'free' ? t('libre', 'free') : t('occupée', 'occupied')}`,
   },
     tb.vip ? h('span', { class: 'vip-tag' }, 'VIP') : null,
@@ -203,6 +207,7 @@ async function plan(ctx) {
   async function refresh() {
     try {
       const tables = await get(`${base}/plan`);
+      tablesNow = tables;
       if (!tables.length) {
         clear(host).append(empty(t('Aucune table. Créez vos tables dans le catalogue.', 'No tables yet. Create them in the catalogue.'), 'table'),
           h('div', { class: 'center' }, h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/tables` }, icon('plus'), t('Créer des tables', 'Create tables'))));
@@ -223,6 +228,90 @@ async function plan(ctx) {
   }
   await refresh();
   ctl.every(refresh, 15000);
+}
+
+/**
+ * The sheet of an occupied table: each item and where it stands (ready ones first, one tap to
+ * mark them served), the total and what is left to pay, then: add items, print the bill, take
+ * payment, move to another table. Each button only for those allowed to use it.
+ */
+async function tableSheet(ctx, tb, tables, onChange) {
+  const { mod } = ctx;
+  const base = apiBase(mod);
+  const canServe = can(ctx, `${mod.id}.serve`) || can(ctx, `${mod.id}.cash`);
+  const canCash = can(ctx, `${mod.id}.cash`);
+  const canPos = can(ctx, `${mod.id}.pos`);
+  const body = h('div', { class: 'table-sheet' }, loading());
+  const m = openModal({ title: tb.name, body });
+  let order = null;
+
+  async function load() {
+    try { order = await get(`${base}/orders/${tb.orderId}`); draw(); } catch (err) { clear(body).append(empty(err.message)); }
+  }
+  async function serve(item) {
+    try {
+      await patch(`${base}/orders/${order.id}/items/${item.id}`, { status: 'served' });
+      toast(t(`${item.name} servi`, `${item.name} served`));
+      await load(); onChange?.();
+    } catch (err) { toastError(err); }
+  }
+  function printBill() {
+    const live = order.items.filter((i) => i.status !== 'cancelled');
+    printReceipt({
+      title: t('Addition', 'Bill'), number: order.number, date: new Date().toISOString(),
+      place: order.tableName, order: order.number,
+      lines: live.map((i) => ({ name: i.name, qty: i.qty, total: i.qty * i.unitPrice })),
+      subtotal: order.subtotal, tax: order.tax, taxRate: ctx.meta.company.taxRate, total: order.total,
+      payments: (order.paid || []).map((p) => ({ label: lbl(METHOD_LABEL[p.method]) || p.method, amount: p.amount })),
+      remaining: Math.max(0, round2(order.total - (order.paidAmount || 0))), change: 0,
+    }, ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, mod.id) });
+  }
+  function moveTo() {
+    const free = tables.filter((x) => x.status === 'free');
+    if (!free.length) return toast(t('Aucune table libre pour le moment.', 'No free table right now.'), 'err');
+    const sel = h('select', {}, ...free.map((x) => h('option', { value: x.id }, x.zone ? `${x.name} · ${x.zone}` : x.name)));
+    const mm = openModal({
+      title: t(`Déplacer ${order.tableName}`, `Move ${order.tableName}`),
+      body: h('div', { class: 'stack' }, h('p', { class: 'muted small', style: { margin: 0 } }, t('Toute la commande suit les clients vers la nouvelle table.', 'The whole order follows the guests to the new table.')),
+        h('label', { class: 'field' }, t('Nouvelle table', 'New table'), sel)),
+      actions: [h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+        try {
+          const o = await post(`${base}/orders/${order.id}/move`, { tableId: sel.value });
+          toast(t(`Commande déplacée vers ${o.tableName}`, `Order moved to ${o.tableName}`));
+          mm.close(); m.close(); onChange?.();
+        } catch (err) { toastError(err); }
+      } }, t('Déplacer', 'Move'))],
+    });
+  }
+
+  function draw() {
+    const live = order.items.filter((i) => i.status !== 'cancelled');
+    const ready = live.filter((i) => i.status === 'ready');
+    const rest = live.filter((i) => i.status !== 'ready');
+    const due = Math.max(0, round2(order.total - (order.paidAmount || 0)));
+    const row = (i) => h('div', { class: `ts-item s-${i.status}` },
+      h('span', { class: 'ts-qty' }, `${i.qty}×`),
+      h('span', { class: 'ts-name' }, h('b', {}, i.name), i.note ? h('small', {}, i.note) : null),
+      badge(lbl(STATUS_LABEL[i.status]), STATUS_TONE[i.status]),
+      h('span', { class: 'ts-price' }, fmtMoney(i.qty * i.unitPrice)),
+      i.status === 'ready' && canServe ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => serve(i) }, icon('check'), t('Servi', 'Served')) : null);
+    clear(body).append(
+      h('div', { class: 'ts-head' },
+        h('span', {}, h('b', {}, order.number), ` · ${t('ouverte', 'open')} ${elapsed(order.openedAt)}`),
+        order.customerName ? h('span', { class: 'muted' }, order.customerName) : null),
+      ready.length ? h('div', { class: 'ts-ready' }, h('h4', {}, icon('bell'), t(`Prêt à servir (${ready.length})`, `Ready to serve (${ready.length})`)), ...ready.map(row)) : null,
+      h('div', { class: 'ts-list' }, ...rest.map(row)),
+      h('div', { class: 'ts-totals' },
+        h('div', {}, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(order.total))),
+        order.paidAmount ? h('div', {}, h('span', {}, t('Déjà payé', 'Already paid')), h('span', {}, fmtMoney(order.paidAmount))) : null,
+        h('div', { class: 'ts-due' }, h('span', {}, t('Reste à payer', 'Left to pay')), h('b', {}, fmtMoney(due)))),
+      h('div', { class: 'ts-actions' },
+        canPos ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), t('Ajouter des articles', 'Add items')) : null,
+        h('button', { class: 'btn', type: 'button', onclick: printBill }, icon('print'), t('Addition', 'Bill')),
+        canCash && due > 0 ? h('button', { class: 'btn btn-soft', type: 'button', onclick: () => { m.close(); openPayment(ctx, order.id, { order, onDone: onChange }); } }, icon('cash'), t('Encaisser', 'Take payment')) : null,
+        canPos || canCash ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), t('Changer de table', 'Move table')) : null));
+  }
+  await load();
 }
 
 /* ============================================================================
