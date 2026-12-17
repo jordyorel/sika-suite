@@ -316,13 +316,16 @@ async function renderGuest(root, route, query, ctl) {
       ? (info.enabled && !info.open ? t('Nous sommes fermés : vous pouvez consulter la carte et commander dès l’ouverture.', 'We are closed: browse the menu and order as soon as we open.') : t('La commande en ligne n’est pas disponible pour le moment.', 'Online ordering is not available right now.'))
       : t('La commande depuis la table est fermée pour le moment. Consultez la carte et appelez un serveur pour commander.', 'Ordering from the table is closed right now. Browse the menu and call a waiter to order.')) : null;
 
-    // Best sellers first, as big cards (only dishes with a photo).
+    // Best sellers first, as big photo cards on a tinted panel (only dishes with a photo).
     const pop = (menu.popular || []).map((id) => productById.get(id)).filter((p) => p?.photo).slice(0, 8);
-    const featured = pop.length >= 3 ? h('section', { class: 'gx-featured' },
+    const featured = pop.length >= 3 ? h('section', { class: 'gx-featured gx-showcase' },
       h('div', { class: 'gx-head' }, h('h2', {}, icon('flame'), t('Les plus demandés', 'Most ordered'))),
-      h('div', { class: 'gx-rail' }, ...pop.map((p) => h('article', { class: 'gx-feature', tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll) },
-        h('div', { class: 'gx-feature-img' }, h('img', { src: p.photo, alt: '', loading: 'lazy' }), addControl(p)),
-        h('b', {}, p.name), h('span', { class: 'gx-price' }, fmtMoney(p.price)))))) : null;
+      h('div', { class: 'gx-rail' }, ...pop.map((p, i) => h('article', { class: 'gx-feature', tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll) },
+        h('div', { class: 'gx-feature-img' }, h('img', { src: p.photo, alt: '', loading: 'lazy' }),
+          h('span', { class: 'gx-rank' }, `N°${i + 1}`),
+          soldText(p) ? h('span', { class: 'gx-feature-sold' }, soldText(p)) : null),
+        h('b', {}, p.name),
+        h('div', { class: 'gx-feature-foot' }, bigPrice(p.price), addControl(p)))))) : null;
 
     // Every category on one page; the sticky tabs jump to a category and follow the scroll.
     let search = '';
@@ -354,22 +357,32 @@ async function renderGuest(root, route, query, ctl) {
     function productRow(p) {
       const n = qtyOf(p.id);
       const isPop = (menu.popular || []).slice(0, 5).includes(p.id);
-      // Online page (opened from Sika or by link): dense rows, photo on the left, price and button on the right.
-      if (online) {
-        return h('article', { class: `gx-item gx-item-dense${n ? ' in-cart' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
-          p.photo ? h('div', { class: 'gx-item-img' }, h('img', { src: p.photo, alt: '', loading: 'lazy' })) : null,
-          h('div', { class: 'gx-item-text' },
-            h('b', {}, n ? h('span', { class: 'gx-in' }, `${n}×`) : null, p.name),
-            p.description ? h('p', {}, p.description) : null,
-            isPop ? h('span', { class: 'gx-tag' }, t('Populaire', 'Popular')) : null,
-            h('div', { class: 'gx-item-foot' }, h('span', { class: 'gx-price' }, fmtMoney(p.price)), addControl(p))));
-      }
-      return h('article', { class: `gx-item${n ? ' in-cart' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
-        h('div', { class: 'gx-item-text' },
+      const sold = soldText(p);
+      // The photo leads: big picture on the left, then name, proof it sells, a big price and the button.
+      return h('article', { class: `gx-item gx-show${n ? ' in-cart' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
+        h('div', { class: `gx-show-img${p.photo ? '' : ' none'}` },
+          p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : icon(p.kind === 'drink' ? 'cocktail' : 'kitchen'),
+          isPop ? h('span', { class: 'gx-show-badge' }, icon('flame'), t('Populaire', 'Popular')) : null),
+        h('div', { class: 'gx-show-text' },
           h('b', {}, n ? h('span', { class: 'gx-in' }, `${n}×`) : null, p.name),
           p.description ? h('p', {}, p.description) : null,
-          h('div', { class: 'gx-item-foot' }, h('span', { class: 'gx-price' }, fmtMoney(p.price)), isPop ? h('span', { class: 'gx-tag' }, t('Populaire', 'Popular')) : null)),
-        p.photo ? h('div', { class: 'gx-item-img' }, h('img', { src: p.photo, alt: '', loading: 'lazy' }), addControl(p)) : h('div', { class: 'gx-item-noimg' }, addControl(p)));
+          sold ? h('span', { class: 'gx-show-sold' }, sold) : null,
+          h('div', { class: 'gx-show-foot' }, bigPrice(p.price), addControl(p))));
+    }
+
+    /** "120+ commandés" over the last 30 days, only past a real threshold. */
+    function soldText(p) {
+      const q = menu.sold?.[p.id];
+      if (!q) return '';
+      const r = q >= 1000 ? `${Math.floor(q / 100) / 10}k` : q >= 100 ? `${Math.floor(q / 50) * 50}` : `${Math.floor(q / 10) * 10}`;
+      return t(`${r}+ commandés`, `${r}+ ordered`);
+    }
+    /** The price, its figure big and its currency small, in the venue's colour. */
+    function bigPrice(n) {
+      const txt = fmtMoney(n);
+      const m = txt.match(/^([^\d]*)([\d\s.,\u00a0\u202f]*\d)(.*)$/);
+      return m ? h('span', { class: 'gx-bigprice' }, m[1] ? h('small', {}, m[1]) : null, m[2], m[3] ? h('small', {}, m[3]) : null)
+        : h('span', { class: 'gx-bigprice' }, txt);
     }
 
     /** "+" button, or "− 2 +" once the dish is in the cart. */

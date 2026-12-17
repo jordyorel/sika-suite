@@ -1040,6 +1040,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Short address shared by the venue: /r/le-mbongui opens its public page.
         const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
         if (short) { res.writeHead(302, { Location: `/#/r/${short[1].toLowerCase()}`, ...SECURITY_HEADERS }); return res.end(); }
+        // Table QR codes carry a plain path (no "#"): some pages in between (link warnings, scanner
+        // apps) drop what follows "#", and the guest would land on the home page instead of the menu.
+        const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
+        if (table) { res.writeHead(302, { Location: `/#/qr/${table[1]}/${table[2]}/${table[3]}`, ...SECURITY_HEADERS }); return res.end(); }
         return serveStatic(req, res, pathname);
       }
 

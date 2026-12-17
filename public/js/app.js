@@ -322,6 +322,10 @@ function forcePasswordChange() {
 
 async function route() {
   runCleanups();
+  // A table QR code (/t/…) or a venue's short address (/r/…) opened without the server's redirect
+  // (offline copy of the app): turn the path into the page's own address.
+  const path = /^\/(t|r)\/(.+?)\/?$/.exec(location.pathname);
+  if (path) { history.replaceState(null, '', `/#/${path[1] === 't' ? 'qr' : 'r'}/${path[2]}`); }
   const { parts, query } = parseHash();
   const [first] = parts;
   const ctl = lifecycle();

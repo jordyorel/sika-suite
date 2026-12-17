@@ -102,7 +102,7 @@ export async function appearancePage({ content, company, refreshMeta }) {
     qrTimer = setTimeout(async () => {
       const fontCss = await ensureFont(theme.font);
       const origin = (company.publicUrl || state.meta.publicUrl || location.origin).replace(/\/+$/, '');
-      qrImg.src = renderQrCard({ url: `${origin}/#/qr/${mod}/${company.id}/${table?.key || 'exemple'}`, venue: company.name,
+      qrImg.src = renderQrCard({ url: `${origin}/t/${mod}/${company.id}/${table?.key || 'exemple'}`, venue: company.name,
         table: table?.name || '1', style: qrStyle, logo: logoImg, fontCss });
       qrImg.dataset.tpl = qrStyle.template;
       qrNote.textContent = `${pick(QR_TEMPLATES[qrStyle.template].name)} · ${t('impression', 'print')} ${QR_TEMPLATES[qrStyle.template].printWidth}`;

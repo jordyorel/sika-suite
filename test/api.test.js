@@ -2064,3 +2064,10 @@ test('online ordering: offered from a table QR code too; unpaid prepaid orders e
   assert.equal((await call('GET', `${api}/track/${ta.body.trackingKey}`)).body.status, 'received');
 });
 
+
+test('table QR codes use a plain path that redirects to the guest menu (nothing after "#" to lose)', async () => {
+  const cid = '6d1158ca-ff99-49e6-9b6e-02d3a6478041';
+  const r = await fetch(`${base}/t/restaurant/${cid}/mgxGLRWgN5YbFIQStsxzX`, { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), `/#/qr/restaurant/${cid}/mgxGLRWgN5YbFIQStsxzX`);
+});

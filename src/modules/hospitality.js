@@ -1638,15 +1638,17 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   const popularCache = new Map();
   function popularOf(store, cid) {
     const hit = popularCache.get(cid);
-    if (hit && Date.now() - hit.at < 10 * 60e3) return hit.ids;
+    if (hit && Date.now() - hit.at < 10 * 60e3) return hit;
     const since = daysAgo(30);
     const qty = new Map();
     for (const o of store.list(S('orders'), cid, (x) => x.status !== 'cancelled' && (x.openedAt || '').slice(0, 10) >= since)) {
       for (const i of o.items) if (i.status !== 'cancelled' && i.productId) qty.set(i.productId, (qty.get(i.productId) || 0) + i.qty);
     }
-    const ids = [...qty.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => k);
-    popularCache.set(cid, { at: Date.now(), ids });
-    return ids;
+    const top = [...qty.entries()].sort((a, b) => b[1] - a[1]);
+    // How many were ordered in 30 days, shown on the menu as proof ("120+ commandés").
+    const out = { at: Date.now(), ids: top.slice(0, 8).map(([k]) => k), sold: Object.fromEntries(top.filter(([, n]) => n >= 10)) };
+    popularCache.set(cid, out);
+    return out;
   }
 
   const QR_MAX_QTY = 30;
@@ -1702,7 +1704,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         online: onlineInfo(c),
         // Scanned at a table: the guest may also take it away (packed) or have it delivered.
         tableModes: table ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
-        popular: popularOf(ctx.store, c.id),
+        popular: popularOf(ctx.store, c.id).ids,
+        sold: popularOf(ctx.store, c.id).sold,
         collectCustomers: hasFeatureOf(c, 'customers'),
         rating: (({ average, count }) => ({ average, count }))(ratingOf(ctx.store, c.id)),
         payments: Object.fromEntries(Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled)

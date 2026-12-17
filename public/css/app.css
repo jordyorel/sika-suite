@@ -2694,3 +2694,56 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 /* Guest tracking: the item's status sits above its price, so long names keep whole words. */
 .qr-page.gx .gx-row-side:has(.qr-item-status) { flex-direction: column; align-items: flex-end; gap: .3rem; }
 .qr-page.gx .gx-row-main b { overflow-wrap: break-word; }
+
+/* ===================================================================================
+   Page établissement, vitrine : la photo d'abord. Grandes cartes produit (photo à gauche,
+   preuve que ça se vend, gros prix à la couleur du lieu, bouton bien visible), carrousel
+   « Les plus demandés » sur un panneau teinté. Valable pour tous les types de lieux.
+   =================================================================================== */
+.qr-page.gx .gx-showcase { margin: 1.1rem -1rem 0; padding: 1rem 1rem .9rem; border-radius: 26px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 22%, var(--qr-surface)) 0%, var(--qr-surface) 70%); }
+.qr-page.gx .gx-showcase .gx-head h2 { color: var(--accent); font-weight: 800; }
+.qr-page.gx .gx-showcase .gx-rail { grid-auto-columns: 168px; }
+.qr-page.gx .gx-showcase .gx-feature { background: var(--qr-surface); border-radius: 18px; padding: 6px 6px 10px; box-shadow: 0 10px 24px -18px rgba(0,0,0,.55); }
+.qr-page.gx .gx-showcase .gx-feature-img { aspect-ratio: 4 / 3.4; }
+.qr-page.gx .gx-showcase .gx-feature-img img { border-radius: 14px; box-shadow: none; }
+.qr-page.gx .gx-rank { position: absolute; left: 6px; top: 6px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: .72rem; padding: .15rem .45rem; border-radius: 8px; }
+.qr-page.gx .gx-feature-sold { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.4rem .55rem .4rem; border-radius: 0 0 14px 14px; color: #fff; font-size: .74rem; font-weight: 700;
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.72)); }
+.qr-page.gx .gx-showcase .gx-feature b { padding: 0 .3rem; font-weight: 700; -webkit-line-clamp: 1; }
+.qr-page.gx .gx-feature-foot { display: flex; align-items: center; justify-content: space-between; gap: .3rem; padding: 0 .1rem 0 .3rem; }
+.qr-page.gx .gx-showcase .gx-feature .gx-add, .qr-page.gx .gx-showcase .gx-feature .gx-stepper { position: static; }
+
+.qr-page.gx .gx-bigprice { color: var(--accent); font-weight: 800; font-size: 1.32rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.01em; }
+.qr-page.gx .gx-bigprice small { font-size: .62em; font-weight: 700; margin: 0 .12em; }
+.qr-page.gx .gx-feature .gx-bigprice { font-size: 1.12rem; }
+
+.qr-page.gx .gx-items { gap: .75rem; }
+.qr-page.gx .gx-item.gx-show { display: flex; gap: .85rem; justify-content: flex-start; align-items: stretch; background: var(--qr-surface); border: 1px solid var(--line); border-radius: 20px; padding: .6rem; }
+.qr-page.gx .gx-item.gx-show.in-cart { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent) inset; }
+.qr-page.gx .gx-show-img { position: relative; flex: none; width: 132px; height: 132px; border-radius: 16px; overflow: hidden; }
+.qr-page.gx .gx-show-img img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s; }
+.qr-page.gx .gx-item.gx-show:hover .gx-show-img img { transform: scale(1.04); }
+.qr-page.gx .gx-show-img.none { display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--qr-surface)); }
+.qr-page.gx .gx-show-img.none .ico svg { width: 38px; height: 38px; opacity: .7; }
+.qr-page.gx .gx-show-badge { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: .2rem; background: var(--accent); color: var(--on-accent);
+  font-size: .68rem; font-weight: 800; padding: .22rem .5rem .22rem .4rem; border-radius: 16px 0 12px 0; }
+.qr-page.gx .gx-show-badge .ico svg { width: 12px; height: 12px; }
+.qr-page.gx .gx-show-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .22rem; padding: .15rem .1rem .05rem 0; }
+.qr-page.gx .gx-show-text > b { font-size: 1.02rem; font-weight: 750; line-height: 1.28; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qr-page.gx .gx-show-text p { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qr-page.gx .gx-show-sold { color: color-mix(in srgb, var(--accent) 80%, var(--ink)); font-size: .76rem; font-weight: 700; }
+.qr-page.gx .gx-show-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: .4rem; padding-top: .3rem; }
+.qr-page.gx .gx-show .gx-add, .qr-page.gx .gx-feature .gx-add { width: auto; min-width: 42px; height: 38px; border-radius: 13px; border: 0; padding: 0 .7rem; background: var(--accent); color: var(--on-accent);
+.qr-page.gx .gx-show .gx-add .ico svg, .qr-page.gx .gx-feature .gx-add .ico svg { stroke-width: 2.6; }
+  box-shadow: 0 8px 16px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+.qr-page.gx .gx-feature .gx-add { height: 34px; min-width: 38px; padding: 0 .55rem; border-radius: 11px; }
+.qr-page.gx .gx-show .gx-stepper, .qr-page.gx .gx-feature .gx-stepper { position: static; }
+
+/* Search: a pill with the venue's colour around it; tabs with a short, thick underline. */
+.qr-page.gx .gx-search { border: 2px solid var(--accent); border-radius: 999px; background: var(--qr-surface); }
+.qr-page.gx .gx-search .ico { color: var(--accent); }
+.qr-page.gx .gx-tab { font-size: .98rem; }
+.qr-page.gx .gx-tab.on { color: var(--ink); font-weight: 800; border-bottom-color: transparent; background: linear-gradient(var(--accent), var(--accent)) center bottom / 26px 4px no-repeat; }
+.qr-page.gx .gx-section h2 { font-weight: 800; }
+@media (max-width: 360px) { .qr-page.gx .gx-show-img { width: 108px; height: 108px; } .qr-page.gx .gx-bigprice { font-size: 1.15rem; } }

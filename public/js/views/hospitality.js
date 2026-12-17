@@ -1070,7 +1070,7 @@ async function qr(ctx) {
   // Base URL printed in the QR codes: company setting, then server PUBLIC_URL, then this site.
   const origin = (company.publicUrl || meta.publicUrl || location.origin).replace(/\/+$/, '');
   const localOnly = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(origin);
-  const urlFor = (key) => `${origin}/#/qr/${mod.id}/${company.id}/${key}`;
+  const urlFor = (key) => `${origin}/t/${mod.id}/${company.id}/${key}`;
   const style = { ...DEFAULT_QR_STYLE, frame: company.accentColor || DEFAULT_QR_STYLE.frame, ...company.qrStyle };
   const fontCss = await ensureFont(company.theme?.font);
   let logoImg = null;

@@ -13,7 +13,6 @@ Vraies photos venant de Wikimedia Commons, sous licence libre. Elles sont redime
 | primus.jpg | Rahul Tilak | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Primus-Congolese_Fof_Beer.jpg |
 | bissap.jpg | Jen Arrr | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Bissap_%26_Ginger_Juice_(7558541174).jpg |
 | ailes-poulet.jpg | Emilian Robert Vicol from Com. Balanesti, Romania | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Barbecue-Chicken-Wings_13264-480x360_(4791356615).jpg |
-| alloco.jpg | Jacquitoz | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Alloco_chaud.JPG |
 | mojito.jpg | Ralf Roletschek | GFDL 1.2 | https://commons.wikimedia.org/wiki/File:16-09-17-WikiLovesCocktails-Drink-Img0252_1.jpg |
 | gingembre-mule.jpg | Gordito1869 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Cocktail_Moscow_Mule_im_Kupferbecher_mit_Minze.jpg |
 | moet.jpg | Terry Robinson | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Bottle_from_1967_Le_Mans_(39106770772).jpg |

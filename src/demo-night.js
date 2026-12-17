@@ -36,7 +36,7 @@ const LOUNGE = {
   categories: [['Tapas & grillades', 'Préparé en cuisine'], ['Plats', 'Préparé en cuisine'], ['Cocktails signature', 'Au bar'], ['Bières & softs', 'Bien fraîches'], ['Bouteilles', 'Service à table']],
   products: [
     ['Tapas & grillades', 'Ailes de poulet grillées', 4500, 'food', 'ailes-poulet', 'Huit ailes marinées, sauce pili-pili.', 1600, 10, 'Ailes de poulet', 0.5],
-    ['Tapas & grillades', 'Alloco', 1500, 'food', 'alloco', 'Bananes plantain frites.', 300, 11, 'Bananes plantain', 2],
+    ['Tapas & grillades', 'Alloco', 1500, 'food', 'plantain', 'Bananes plantain frites.', 300, 11, 'Bananes plantain', 2],
     ['Plats', 'Tilapia braisé', 7500, 'food', 'tilapia', 'Tilapia entier braisé.', 2800, 6, 'Tilapia frais', 1],
     ['Cocktails signature', 'Mojito', 4500, 'cocktail', 'mojito', 'Rhum, menthe, citron vert.', 1300, 11],
     ['Cocktails signature', 'Gingembre Mule', 5000, 'cocktail', 'gingembre-mule', 'Vodka, gingembre frais, citron vert.', 1400, 9],
