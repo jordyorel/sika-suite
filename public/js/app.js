@@ -187,7 +187,11 @@ function demoBanner() {
     restart.setAttribute('aria-busy', 'true');
     try { await enter(await post('/api/demo/reset'), t('Démo remise à zéro', 'Demo reset')); } catch (err) { toast(err.message, 'err'); restart.removeAttribute('aria-busy'); }
   } }, icon('refresh'), h('span', {}, t('Recommencer', 'Start again')));
+  // Same copy on another device: a QR the phone scans to join as the waiter, the kitchen…
+  let rolesList = [];
+  const share = h('button', { class: 'demo-restart', type: 'button', onclick: () => shareDemo(rolesList) }, icon('mobile'), h('span', {}, t('Sur un autre appareil', 'On another device')));
   get('/api/demo/status').then((st) => {
+    rolesList = st.roles;
     const hours = Math.max(1, Math.round((Date.parse(st.endsAt) - Date.now()) / 3600e3));
     left.textContent = t(` · effacée dans ${hours} h au plus`, ` · erased within ${hours} h`);
     roles.replaceChildren(...st.roles.map((r) => h('option', { value: r.role, selected: r.role === st.role, title: r.name }, lbl(r.label))));
@@ -196,9 +200,40 @@ function demoBanner() {
     icon('play'),
     h('span', {}, h('b', {}, t('Mode démo', 'Demo mode')), left),
     h('label', { class: 'demo-as' }, h('small', {}, t('Voir comme', 'See as')), roles),
+    share,
     restart,
     h('a', { class: 'demo-signup', href: '#/register', onclick: leave('/register') }, t('Créer mon compte', 'Create my account')),
     h('a', { href: '#/', onclick: leave('/') }, t('Quitter', 'Leave')));
+}
+
+/** The QR code that opens this demo copy on another device, as the role chosen. */
+function shareDemo(roles) {
+  const origin = (state.meta?.publicUrl || location.origin).replace(/\/+$/, '');
+  const img = h('img', { class: 'demo-share-qr', alt: '' });
+  const link = h('code', { class: 'demo-share-link' }, '…');
+  const sel = h('select', { 'aria-label': t('Rôle sur l’autre appareil', 'Role on the other device'), onchange: () => draw() },
+    ...(roles.length ? roles : [{ role: state.meta.user.role, label: ROLE_LABEL[state.meta.user.role] }]).map((r) =>
+      h('option', { value: r.role, selected: r.role === (roles.some((x) => x.role === 'waiter') ? 'waiter' : state.meta.user.role) }, lbl(r.label) || r.role)));
+  async function draw() {
+    try {
+      const res = await post('/api/demo/share', { role: sel.value });
+      const url = `${origin}${res.path}`;
+      const q = qrcode(0, 'M');
+      q.addData(url);
+      q.make();
+      img.src = q.createDataURL(6, 12);
+      link.textContent = url;
+    } catch (err) { toast(err.message, 'err'); }
+  }
+  openModal({
+    title: t('Ouvrir cette démo sur un autre appareil', 'Open this demo on another device'),
+    body: h('div', { class: 'stack demo-share' },
+      h('p', { class: 'small muted', style: { margin: 0 } }, t('Scannez ce QR code avec le téléphone : il rejoint la même démo, avec les mêmes commandes, dans le rôle choisi. Valable 30 minutes.',
+        'Scan this QR code with the phone: it joins this same demo, with the same orders, as the role chosen. Valid 30 minutes.')),
+      h('label', { class: 'field' }, t('Rôle sur l’autre appareil', 'Role on the other device'), sel),
+      img, link),
+  });
+  draw();
 }
 
 /** Owner with several venues: switch the whole app to another site. */
@@ -324,12 +359,26 @@ async function route() {
   runCleanups();
   // A table QR code (/t/…) or a venue's short address (/r/…) opened without the server's redirect
   // (offline copy of the app): turn the path into the page's own address.
-  const path = /^\/(t|r)\/(.+?)\/?$/.exec(location.pathname);
-  if (path) { history.replaceState(null, '', `/#/${path[1] === 't' ? 'qr' : 'r'}/${path[2]}`); }
+  const path = /^\/(t|r|d)\/(.+?)\/?$/.exec(location.pathname);
+  if (path) { history.replaceState(null, '', `/#/${{ t: 'qr', r: 'r', d: 'demo/rejoindre' }[path[1]]}/${path[2]}`); }
   const { parts, query } = parseHash();
   const [first] = parts;
   const ctl = lifecycle();
 
+  if (first === 'demo' && parts[1] === 'rejoindre' && parts[2]) {
+    try {
+      const res = await post('/api/demo/join', { code: parts[2] });
+      setToken(res.token);
+      state.meta = null;
+      await refreshMeta();
+      toast(t(`Démo ouverte : vous êtes ${res.user.name}`, `Demo opened: you are ${res.user.name}`));
+      history.replaceState(null, '', '/#/app');
+      return route();
+    } catch (err) {
+      toast(err.message, 'err');
+      return go('/');
+    }
+  }
   if (first === 'qr') {
     root.dataset.view = 'public';
     return renderPublicQr(root, parts.slice(1), query, ctl);

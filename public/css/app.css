@@ -2809,3 +2809,16 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 @keyframes gxTick { to { transform: rotate(45deg) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .qr-page.gx .gx-steps-live li.now .gx-dot, .qr-page.gx .gx-sent-pop, .qr-page.gx .gx-sent-check::after { animation: none; } .qr-page.gx .gx-sent-check::after { transform: rotate(45deg); } }
 .qr-page.gx .gx-row-item .qr-item-status { display: table; }
+
+/* Logos des moyens de paiement : vrais logos MTN et Airtel, illustration pour les espèces. */
+.qr-page.gx .gx-pay-logo { width: 52px; height: 52px; padding: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 2px 8px -3px rgba(0,0,0,.25); }
+.qr-page.gx .gx-pay-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qr-page.gx .gx-pay-logo.mtn { background: #ffcb05; }
+.qr-page.gx .gx-pay-logo.mtn img { object-fit: cover; }
+.qr-page.gx .gx-pay-logo.airtel img { padding: 6px; box-sizing: border-box; }
+.qr-page.gx .gx-pay-logo.counter { background: transparent; }
+.qr-page.gx .qr-pay.gx-pay > .gx-pay-logo { width: 52px; }
+.qr-page.gx .gx-momo-head { display: flex; align-items: center; gap: .7rem; }
+.qr-page.gx .gx-momo-head .gx-pay-logo { width: 40px; height: 40px; border-radius: 11px; }
+.demo-share-qr { display: block; width: 240px; height: 240px; margin: .4rem auto 0; image-rendering: pixelated; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+.demo-share-link { display: block; text-align: center; font-size: .72rem; color: var(--muted); word-break: break-all; }

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { onlineOf, parseOnline } from './online.js';
 import { createGeo } from './geo.js';
 import { venueProfile, venueType } from './venue.js';
@@ -305,6 +306,31 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!user) throw new HttpError(404, 'not_found', 'Rôle introuvable / Role not found');
     return { token: issueSession(user), user: publicUser(user), company: publicCompany(ctx.company) };
   });
+  // "Sur un autre appareil": a short-lived code that opens this same copy on another phone or
+  // computer, as one member of the team (owner at the till, waiter, kitchen…). Kept in memory:
+  // a server restart only means scanning a new code.
+  const joinCodes = new Map(); // code -> { cid, role, exp }
+  router.add('POST', '/api/demo/share', (ctx) => {
+    needSandbox(ctx);
+    const role = String(ctx.body?.role || ctx.user.role);
+    if (!store.listUsers(ctx.company.id).some((u) => u.demoRole && u.role === role && u.active !== false) && role !== ctx.user.role) {
+      throw new HttpError(404, 'not_found', 'Rôle introuvable / Role not found');
+    }
+    for (const [k, v] of joinCodes) if (v.exp < Date.now()) joinCodes.delete(k);
+    const code = randomBytes(9).toString('base64url');
+    const exp = Date.now() + 30 * 60e3;
+    joinCodes.set(code, { cid: ctx.company.id, role, exp });
+    return { code, path: `/d/${code}`, expiresAt: new Date(exp).toISOString() };
+  });
+  router.add('POST', '/api/demo/join', (ctx) => {
+    const j = joinCodes.get(String(ctx.body?.code || ''));
+    const company = j && j.exp > Date.now() ? store.getCompany(j.cid) : null;
+    if (!company || !isSandbox(company)) throw new HttpError(410, 'demo_ended', 'Ce code a expiré : affichez-en un nouveau / This code has expired: show a new one');
+    const users = store.listUsers(company.id).filter((u) => u.active !== false);
+    const user = users.find((u) => u.demoRole && u.role === j.role) || users.find((u) => u.role === j.role) || users.find((u) => u.role === 'owner');
+    return { token: issueSession(user), user: publicUser(user), company: publicCompany(company) };
+  }, { public: true });
+
   // "Recommencer la démo": a fresh copy, the old one is deleted at once.
   router.add('POST', '/api/demo/reset', (ctx) => {
     needSandbox(ctx);
@@ -1044,6 +1070,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // apps) drop what follows "#", and the guest would land on the home page instead of the menu.
         const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
         if (table) { res.writeHead(302, { Location: `/#/qr/${table[1]}/${table[2]}/${table[3]}`, ...SECURITY_HEADERS }); return res.end(); }
+        // Joining a demo copy from another device (code shown as a QR in the demo banner).
+        const join = /^\/d\/([A-Za-z0-9_-]{8,40})\/?$/.exec(pathname);
+        if (join) { res.writeHead(302, { Location: `/#/demo/rejoindre/${join[1]}`, ...SECURITY_HEADERS }); return res.end(); }
         return serveStatic(req, res, pathname);
       }
 

@@ -92,6 +92,9 @@ const hhmm = (s) => (state.lang === 'en' ? s : s.replace(':', 'h'));
 /** "Table 4", "Carré VIP 2": a name that already says what it is stays as it is; "4" becomes "Table 4". */
 /** Section title in small grey capitals, placed above a card. */
 const sec = (text) => h('h3', { class: 'gx-sec' }, text);
+/** Logo of a way to pay: the operators' own (public/img/pay), and a drawing of cash for the till. */
+const PAY_LOGO = { mtn: ['/img/pay/mtn.jpg', 'MTN'], airtel: ['/img/pay/airtel.svg', 'Airtel'], counter: ['/img/pay/cash.svg', ''] };
+const payLogo = (k) => h('span', { class: `gx-pay-logo ${k}` }, h('img', { src: (PAY_LOGO[k] || PAY_LOGO.counter)[0], alt: (PAY_LOGO[k] || PAY_LOGO.counter)[1] }));
 const PLACE_WORD = /^(table|carr[ée]|box|vip|salon|loge|bar|comptoir|terrasse|mange|banquette|piste|mezzanine)/i;
 export const tableLabel = (name) => {
   const n = String(name || '').trim();
@@ -670,14 +673,14 @@ async function renderGuest(root, route, query, ctl) {
       const allowCounter = mode === 'table' || (mode === 'takeaway' && (!online || info.payOnPickup));
       const choices = [...(allowCounter ? ['counter'] : []), ...['mtn', 'airtel'].filter((k) => offered[k])];
       if (!choices.includes(cart.pay)) cart.pay = choices[0] || 'counter';
-      const payTitle = { counter: mode === 'table' ? t('Au comptoir ou au serveur', 'At the counter or to your waiter') : online ? t('Payer en la récupérant', 'Pay when collecting') : t('Au comptoir', 'At the counter'), mtn: 'MTN Mobile Money', airtel: 'Airtel Money' };
+      const payTitle = { counter: mode === 'table' ? t('Payer sur place', 'Pay at the venue') : online ? t('Payer au retrait', 'Pay on pickup') : t('Au comptoir', 'At the counter'), mtn: 'MTN MoMo', airtel: 'Airtel Money' };
       const payHint = (k) => (k === 'counter'
         ? (mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.'))
         : t(`Directement sur le compte de ${offered[k].name}.`, `Straight into ${offered[k].name}’s account.`));
       const payHintEl = h('p', { class: 'gx-pay-hint' }, payHint(cart.pay));
       const payOption = (k) => h('label', { class: `qr-pay gx-pay pay-${k}` },
         h('input', { type: 'radio', name: 'pay', value: k, checked: k === cart.pay, onchange: () => { cart.pay = k; writeJson(cartKey, cart); payHintEl.textContent = payHint(k); } }),
-        h('span', { class: `gx-pay-logo ${k}` }, k === 'mtn' ? 'MTN' : k === 'airtel' ? 'airtel' : icon(mode === 'takeaway' ? 'bag' : 'cash')),
+        payLogo(k),
         h('span', {}, h('b', {}, payTitle[k]), h('small', {}, payHint(k))));
 
       const subtotal = cartTotal();
@@ -936,7 +939,7 @@ async function renderGuest(root, route, query, ctl) {
       } }, t('Copier', 'Copy'));
       const row = (label, value, copy) => h('div', { class: 'qr-momo-row' }, h('span', { class: 'muted small' }, label), h('b', {}, value), copy ? copyBtn(copy) : h('span'));
       return h('div', { class: `qr-card qr-momo ${p.provider}` },
-        h('h3', {}, t(`Payer par ${p.label}`, `Pay with ${p.label}`)),
+        h('h3', { class: 'gx-momo-head' }, payLogo(p.provider), t(`Payer par ${p.label}`, `Pay with ${p.label}`)),
         lastShown?.awaitingPayment ? h('p', { class: 'gx-hint' }, icon('lock'), forPrep(lastShown, t('Votre commande part en cuisine dès que le paiement est vérifié.', 'Your order goes to the kitchen as soon as the payment is checked.'))) : null,
         p.status === 'rejected' ? h('div', { class: 'qr-notice' }, t('La caisse n’a pas trouvé votre paiement. Vérifiez le numéro, le montant et la référence, ou adressez-vous au personnel.',
           'The till could not find your payment. Check the number, amount and reference, or ask the staff.')) : null,

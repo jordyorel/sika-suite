@@ -2071,3 +2071,10 @@ test('table QR codes use a plain path that redirects to the guest menu (nothing 
   assert.equal(r.status, 302);
   assert.equal(r.headers.get('location'), `/#/qr/restaurant/${cid}/mgxGLRWgN5YbFIQStsxzX`);
 });
+
+test('a demo join link redirects to the page that opens the copy', async () => {
+  const r = await fetch(`${base}/d/AbCdEfGhIjKl`, { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/#/demo/rejoindre/AbCdEfGhIjKl');
+  assert.equal((await call('POST', '/api/demo/join', { body: { code: 'nope-nope-nope' } })).status, 410);
+});
