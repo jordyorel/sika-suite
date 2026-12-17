@@ -2137,9 +2137,6 @@ body.as-open { overflow: hidden; }
 .qr-dark .gx-hero:not(.has-cover) :is(.gx-glass, .lang-toggle) { background: var(--qr-surface); color: var(--ink); box-shadow: none; border: 1px solid var(--line); }
 .qr-dark .gx-hero:not(.has-cover) .lang-toggle button.on { background: var(--ink); color: var(--qr-bg); }
 .gx-cart .qr-cart-count { background: var(--accent); color: var(--on-accent); font-weight: 500; border-color: #fff; }
-.gx-sika { display: inline-flex; align-items: center; height: 30px; padding: 0 .75rem; border-radius: 15px; background: rgba(255,255,255,.95); color: #171717; text-decoration: none;
-  font-size: .68rem; font-weight: 500; letter-spacing: .16em; box-shadow: 0 2px 10px rgba(0,0,0,.1); }
-.qr-dark .gx-hero:not(.has-cover) .gx-sika { background: var(--qr-surface); color: var(--ink); box-shadow: none; border: 1px solid var(--line); }
 
 /* --- Sous la photo : nom, « Vous êtes à la Table 4 », façon de commander --- */
 .qr-page.gx .gx-panel { margin-top: 0; background: transparent; border: 0; box-shadow: none; padding: 1.3rem .25rem .2rem; gap: .95rem; border-radius: 0; }
@@ -2585,8 +2582,6 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 .gx-discover-mark { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #171717; color: #fff; font-weight: 700; flex: none; }
 .gx-discover-chev { font-style: normal; color: var(--muted); font-size: 1.3rem; }
 .qr-track > .gx-discover { margin-top: 1.4rem; }
-.gx-hero .gx-sika { font-weight: 700; letter-spacing: .12em; font-size: .74rem; height: 40px; padding: 0 .9rem; border-radius: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.1); }
-@media (max-width: 370px) { .gx-hero .gx-sika { display: none; } }
 .qr-page.gx .gx-foot { opacity: 1; color: inherit; }
 .ca .ca-search-input input, .ca .ca-row input { border: 0 !important; background: none !important; box-shadow: none !important; padding: 0; height: auto; border-radius: 0; }
 .ca .ca-search-input:focus-within { border-color: var(--ca-ink); }

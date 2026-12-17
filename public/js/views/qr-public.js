@@ -4,7 +4,7 @@
 //                                                             (/r/<slug>): takeaway and delivery
 // Screens: (home) venue page + menu · /panier cart and payment · /suivi/<key> live follow-up ·
 // /commandes orders sent from this phone · /avis guest reviews.
-// The journey is closed: no link ever leads to the SIKA SUITE home page or sign-in.
+// The journey is closed: no link ever leads to the SIKA SUITE home page, sign-in or the Sika app.
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
 import { h, icon, clear, loading, langSwitch, toast } from '../ui.js';
 import { applyTheme } from '../theme.js';
@@ -284,9 +284,7 @@ async function renderGuest(root, route, query, ctl) {
           // Came from the Sika app: a way back to it.
           fromApp ? h('a', { class: 'gx-glass gx-icon-btn', href: '#/sika', 'aria-label': t('Retour à Sika', 'Back to Sika') }, icon('back')) : null,
           myOrders().length ? h('button', { class: 'gx-glass', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders'))) : null),
-        h('div', { class: 'gx-hero-actions' }, langSwitch(changeLang), cartButton('gx-glass gx-icon-btn'),
-          // The SIKA mark opens the guests' Sika app (#/sika), never the managers' home ('#/').
-          h('a', { class: 'gx-sika', href: '#/sika', 'aria-label': t('Sika : d’autres lieux', 'Sika: more places') }, 'SIKA'))));
+        h('div', { class: 'gx-hero-actions' }, langSwitch(changeLang), cartButton('gx-glass gx-icon-btn'))));
     const kind = { lounge: t('Lounge bar', 'Lounge bar'), nightclub: t('Boîte de nuit', 'Nightclub'), bar: t('Bar', 'Bar'), restaurant: t('Restaurant', 'Restaurant') }[c.profile?.type || ''];
     const where = c.address ? c.address.split(',').slice(-2).join(',').trim() : '';
     // One compact header: name, one short line, and an "Infos" button that holds the rest.
