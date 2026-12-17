@@ -422,7 +422,7 @@ async function renderGuest(root, route, query, ctl) {
     });
 
     page.append(hero, h('main', { class: 'gx-main' }, panel, closed, featured, reviewsStrip, nav, listEl,
-      h('footer', { class: 'gx-foot' }, discoverLink(), h('p', {}, t('Commande en ligne propulsée par Sika', 'Online ordering by Sika')))), bar);
+      h('footer', { class: 'gx-foot' }, h('p', {}, t('Commande en ligne propulsée par Sika', 'Online ordering by Sika')))), bar);
     drawAll();
     const onScroll = () => nav.classList.toggle('stuck', nav.getBoundingClientRect().top <= 0.5);
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -977,9 +977,7 @@ async function renderGuest(root, route, query, ctl) {
         o.awaitingPayment ? null : cancelArea(o),
         h('div', { class: 'qr-actions gx-tiles' },
           h('button', { class: 'qr-btn qr-btn-primary', type: 'button', onclick: () => go() }, icon('plus'), h('span', {}, t('Commander encore', 'Order more'))),
-          h('button', { class: 'qr-btn', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders')))),
-        // Once it is all over (served or delivered), the other venues on Sika.
-        done ? discoverLink() : null));
+          h('button', { class: 'qr-btn', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders'))))));
     }
 
     await refresh();
@@ -1100,13 +1098,6 @@ async function renderGuest(root, route, query, ctl) {
       h('label', { class: 'qr-label' }, t('Votre avis', 'Your review'), comment),
       h('label', { class: 'qr-label' }, t('Prénom affiché', 'Name shown'), name),
       send);
-  }
-
-  /** "Découvrir d'autres lieux sur Sika": opens the guests' Sika app. */
-  function discoverLink() {
-    return h('a', { class: 'gx-discover', href: '#/sika' }, h('span', { class: 'gx-discover-mark' }, 'S'),
-      h('div', {}, h('b', {}, t('Découvrir d’autres lieux sur Sika', 'Discover more places on Sika')), h('small', {}, t('Restaurants, lounges et boîtes de nuit près de vous', 'Restaurants, lounges and nightclubs near you'))),
-      h('i', { class: 'gx-discover-chev' }, '›'));
   }
 
   function topBar(title, onBack, { cart: withCart = true } = {}) {
