@@ -129,6 +129,8 @@ export function createSandboxes({ store, ensureTemplate }) {
     store.transaction(() => {
       for (const u of store.listUsers(cid)) store.deleteUserSessions(u.id);
       store.run('DELETE FROM docs WHERE company_id = ?', [cid]);
+      // A note that this copy existed: its QR codes then say "this demo is over", not "not found".
+      store._put('record', 'demo_ended', { id: cid, kind: c.sandbox.kind || 'restaurant', endedAt: new Date().toISOString() }, cid);
     });
     return true;
   }
@@ -145,6 +147,8 @@ export function createSandboxes({ store, ensureTemplate }) {
       if (sandboxEndsAt(store, c) <= new Date()) remove(c.id);
       else left += 1;
     }
+    // Notes of copies ended over a week ago are no longer needed.
+    store.run("DELETE FROM docs WHERE collection = 'demo_ended' AND json_extract(data, '$.endedAt') < ?", [new Date(Date.now() - 7 * 864e5).toISOString()]);
     return left;
   }
 

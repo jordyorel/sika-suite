@@ -1601,7 +1601,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       expiredUnpaid: status === 'cancelled' && order.cancelReason === 'unpaid_timeout',
       // Cancelled by the venue after payment: how much was sent back, why, and the MoMo reference.
       refund: order.refund ? { amount: order.refund.amount, reason: order.refund.reason, note: order.refund.note || '', reference: order.refund.reference, at: order.refund.at } : null,
-      items: items.map((i) => ({ name: i.name, qty: i.qty, unitPrice: i.unitPrice, note: i.note || '', status: i.status })),
+      items: items.map((i) => ({ productId: i.productId || null, name: i.name, qty: i.qty, unitPrice: i.unitPrice, note: i.note || '', status: i.status })),
       subtotal: round2(live.reduce((s, i) => s + i.qty * i.unitPrice, 0)),
       total: round2(live.reduce((s, i) => s + i.qty * i.unitPrice, 0) + (live.length ? fee : 0)),
     };
@@ -1656,6 +1656,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   function publicRoutes(r, rateLimit) {
     const company = (store, cid) => {
       const c = store.getCompany(cid);
+      if (!c && store.list('demo_ended', cid).length) throw new HttpError(410, 'demo_ended', 'Cette démo est terminée / This demo is over');
       if (!c || !(c.modules || []).includes(id)) throw new HttpError(404, 'not_found', 'Établissement introuvable / Not found');
       return c;
     };

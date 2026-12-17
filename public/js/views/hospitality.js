@@ -791,6 +791,8 @@ async function cashier(ctx) {
   const base = apiBase(mod);
   const openList = h('div', {}, loading());
   const momoList = h('div', {});
+  // Paid in advance (online, mobile money) and still being prepared or delivered: nothing to collect.
+  const paidList = h('div', {});
   const closingCard = h('div', { class: 'card' });
   const dateInput = h('input', { type: 'date', value: isoDay(0), 'aria-label': t('Date de clôture', 'Closing date') });
   // In the Sika Caisse app, the drawer can be opened by hand (change, float at the start of the day).
@@ -798,7 +800,9 @@ async function cashier(ctx) {
   content.append(pageHead(t('Caisse', 'Cashier'), t('Encaissez les commandes ouvertes et clôturez la journée.', 'Take payment on open orders and close the day.'), drawerBtn),
     momoList,
     h('div', { class: 'grid-2' },
-      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Commandes à encaisser', 'Orders to collect'))), openList),
+      h('div', { class: 'stack' },
+        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Commandes à encaisser', 'Orders to collect'))), openList),
+        paidList),
       closingCard));
 
   const MOMO = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
@@ -843,17 +847,41 @@ async function cashier(ctx) {
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'reject') }, t('Pas reçu', 'Not received')))), waiting, { rowKey: ({ b }) => b.id })
           : h('p', { class: 'muted' }, t('Aucun paiement en attente.', 'No payment waiting.')),
         rejectedBlock)] : []));
-      const toCollect = open.filter((o) => !heldForMomo(o));
+      const due = (o) => o.total - (o.paidAmount || 0) - pendingPaid(o.id);
+      const live = open.filter((o) => !heldForMomo(o));
+      const toCollect = live.filter((o) => due(o) > 0 || pendingPaid(o.id) > 0);
+      const paidAhead = live.filter((o) => due(o) <= 0 && !pendingPaid(o.id));
       clear(openList).append(toCollect.length ? table([
         { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null) },
         { label: t('Lieu', 'Place'), render: place },
         { label: t('Ouverte', 'Opened'), render: (o) => elapsed(o.openedAt) },
-        { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(o.total - (o.paidAmount || 0) - pendingPaid(o.id)) },
-        { label: '', className: 'right', render: (o) => (o.total - (o.paidAmount || 0) - pendingPaid(o.id) <= 0
-          ? h('div', { class: 'row-actions' }, pendingPaid(o.id) > 0 ? badge(t('Payée hors ligne', 'Paid offline'), 'warn') : badge(t('Payée d’avance', 'Paid in advance'), 'ok'),
-            canRefund(o) ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler et rembourser', 'Cancel and refund')) : null)
+        { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(Math.max(0, due(o))) },
+        { label: '', className: 'right', render: (o) => (due(o) <= 0
+          ? badge(t('Payée hors ligne', 'Paid offline'), 'warn')
           : h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => openPayment(ctx, o.id, { order: o, onDone: refresh }) }, icon('cash'), t('Encaisser', 'Collect'))) },
       ], toCollect) : empty(t('Aucune commande à encaisser.', 'Nothing to collect.'), 'cash'));
+      // Where the order stands, in the guest's words: the money is in, the food is on its way.
+      const stage = (o) => {
+        const items = (o.items || []).filter((i) => i.status !== 'cancelled');
+        if (o.delivery?.status === 'on_the_way' || o.delivery?.status === 'picked_up') return badge(t('En livraison', 'Out for delivery'), 'info');
+        if (items.length && items.every((i) => i.status === 'served')) return badge(t('Servie', 'Served'), 'ok');
+        if (items.length && items.every((i) => ['ready', 'served'].includes(i.status))) return badge(t('Prête', 'Ready'), 'ok');
+        if (items.some((i) => i.status !== 'new')) return badge(t('En préparation', 'Being prepared'), 'info');
+        return badge(t('Envoyée en préparation', 'Sent to prepare'), 'info');
+      };
+      const paidBy = (o) => {
+        const p = (o.paid || []).at(-1);
+        return p?.method === 'mobile' ? (MOMO[p.provider] || t('Mobile Money', 'Mobile money')) : p?.method === 'cash' ? t('Espèces', 'Cash') : t('Payé', 'Paid');
+      };
+      clear(paidList).append(...(paidAhead.length ? [h('div', { class: 'card' },
+        h('div', { class: 'card-head' }, h('h3', {}, `${t('Payées d’avance, en cours', 'Paid in advance, in progress')} (${paidAhead.length})`),
+          h('span', { class: 'muted small' }, t('Rien à encaisser : l’argent est reçu, la commande suit son cours.', 'Nothing to collect: the money is in, the order is on its way.'))),
+        table([
+          { label: t('Commande', 'Order'), render: (o) => h('span', {}, h('b', {}, o.number), h('span', { class: 'muted small' }, ` · ${place(o)}`)) },
+          { label: t('Payé', 'Paid'), className: 'right', render: (o) => h('div', { style: { whiteSpace: 'nowrap' } }, h('b', {}, fmtMoney(o.paidAmount || o.total)), h('div', { class: 'muted small' }, paidBy(o))) },
+          { label: t('État', 'Status'), render: stage },
+          { label: '', className: 'right', render: (o) => (canRefund(o) ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', title: t('Annuler la commande et rembourser le client', 'Cancel the order and refund the guest'), onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler…', 'Cancel…')) : null) },
+        ], paidAhead))] : []));
     } catch (err) { clear(openList).append(empty(err.message)); }
   }
 
