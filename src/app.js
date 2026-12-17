@@ -1040,6 +1040,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Short address shared by the venue: /r/le-mbongui opens its public page.
         const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
         if (short) { res.writeHead(302, { Location: `/#/r/${short[1].toLowerCase()}`, ...SECURITY_HEADERS }); return res.end(); }
+        // Sika customer app (React build of appli-client/ in public/app): its own pages have
+        // real paths (/app/sika/recherche), all answered by its index.html.
+        if (pathname === '/app') { res.writeHead(302, { Location: '/app/', ...SECURITY_HEADERS }); return res.end(); }
+        if (pathname.startsWith('/app/') && !path.extname(pathname)) return serveStatic(req, res, '/app/index.html');
         return serveStatic(req, res, pathname);
       }
 
