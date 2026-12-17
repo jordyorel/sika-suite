@@ -28,43 +28,21 @@ function rng(seed) {
   };
 }
 
+// The menu shows only dishes and drinks with a real photo (scripts/demo-img, credits in CREDITS.md).
 const CATEGORIES = [
-  ['Entrées', 'Pour commencer'], ['Plats congolais', 'Les classiques de la maison'], ['Poissons du fleuve', 'Pêchés le matin'],
-  ['Grillades', 'Au feu de bois'], ['Accompagnements', 'À ajouter à votre plat'], ['Desserts', 'Une touche sucrée'],
-  ['Bières & softs', 'Bien fraîches'], ['Cocktails & vins', 'Pour la soirée'],
+  ['Plats congolais', 'Les classiques de la maison'], ['Poissons du fleuve', 'Pêchés le matin'],
+  ['Grillades', 'Au feu de bois'], ['Accompagnements', 'À ajouter à votre plat'], ['Bières & softs', 'Bien fraîches'],
 ];
 // [category, name, price, kind, photo, description, cost, popularity, stock item, qty per unit]
 const PRODUCTS = [
-  ['Entrées', 'Salade avocat-crevettes', 4000, 'food', 'salade-avocat', 'Avocat, crevettes du fleuve, tomate, citron vert.', 1500, 5],
-  ['Entrées', 'Beignets de poisson', 3000, 'food', 'beignets-poisson', 'Six beignets croustillants, sauce pimentée maison.', 900, 7],
-  ['Entrées', 'Soupe de poisson', 3500, 'food', 'soupe-poisson', 'Bouillon de capitaine aux herbes du jardin.', 1100, 4],
-  ['Plats congolais', 'Saka-saka au poisson salé', 5000, 'food', 'saka-saka', 'Feuilles de manioc pilées, poisson salé, huile de palme.', 1700, 8, 'Poisson salé', 0.2],
-  ['Plats congolais', 'Poulet à la moambé', 6500, 'food', 'moambe', 'Poulet mijoté dans la sauce noix de palme.', 2300, 10, 'Poulet entier', 0.5],
+  ['Plats congolais', 'Poulet à la moambé', 6500, 'food', 'moambe', 'Poulet mijoté dans la sauce noix de palme, foufou et saka-saka.', 2300, 10, 'Poulet entier', 0.5],
   ['Plats congolais', 'Poulet DG', 7500, 'food', 'poulet-dg', 'Poulet sauté aux plantains mûrs et légumes.', 2600, 9, 'Poulet entier', 0.5],
-  ['Plats congolais', 'Mbika au poisson fumé', 5500, 'food', 'mbika', 'Sauce de graines de courge, poisson fumé.', 1800, 5],
   ['Poissons du fleuve', 'Liboké de capitaine', 8500, 'food', 'liboke', 'Capitaine à l’étouffée en feuilles de bananier.', 3600, 9, 'Capitaine', 1],
   ['Poissons du fleuve', 'Tilapia braisé', 7000, 'food', 'tilapia', 'Tilapia entier braisé, sauce tomate-piment.', 2700, 11, 'Tilapia frais', 1],
-  ['Grillades', 'Poulet braisé entier', 9000, 'food', 'poulet-braise', 'Mariné au gingembre et à l’ail, à partager.', 3800, 8, 'Poulet entier', 1],
-  ['Grillades', 'Demi-poulet braisé', 5000, 'food', 'demi-poulet', 'Demi-poulet mariné, sauce oignon.', 1900, 9, 'Poulet entier', 0.5],
-  ['Grillades', 'Brochettes de bœuf (×5)', 4000, 'food', 'brochettes', 'Cinq brochettes, oignons et piment.', 1500, 10, 'Viande de bœuf', 0.3],
-  ['Grillades', 'Côtes de porc braisées', 6000, 'food', 'cotes-porc', 'Côtes marinées, grillées au charbon.', 2400, 6, 'Côtes de porc', 0.4],
-  ['Accompagnements', 'Foufou', 500, 'food', 'foufou', 'Pâte de manioc.', 120, 8],
-  ['Accompagnements', 'Chikwangue', 500, 'food', 'chikwangue', 'Bâton de manioc.', 250, 9, 'Chikwangue', 1],
+  ['Grillades', 'Demi-poulet braisé', 5000, 'food', 'demi-poulet', 'Demi-poulet mariné, sauce oignon et piment.', 1900, 9, 'Poulet entier', 0.5],
   ['Accompagnements', 'Bananes plantain frites', 1000, 'food', 'plantain', 'Alloco bien doré.', 250, 12, 'Bananes plantain', 2],
-  ['Accompagnements', 'Frites maison', 1000, 'food', 'frites', 'Pommes de terre fraîches.', 300, 7],
-  ['Accompagnements', 'Riz blanc', 1000, 'food', 'riz', 'Riz parfumé.', 200, 5],
-  ['Desserts', 'Salade de fruits frais', 2000, 'dessert', 'salade-fruits', 'Mangue, ananas, papaye de saison.', 700, 4],
-  ['Desserts', 'Mikaté (beignets sucrés)', 1500, 'dessert', 'mikate', 'Cinq beignets tièdes, sucre vanillé.', 300, 6],
-  ['Desserts', 'Glace deux boules', 2500, 'dessert', 'glace', 'Vanille, chocolat ou coco.', 800, 3],
-  ['Bières & softs', 'Ngok 65 cl', 1000, 'beer', 'ngok', 'Bière blonde congolaise.', 650, 16, 'Bière Ngok 65 cl', 1],
-  ['Bières & softs', 'Primus 65 cl', 1000, 'beer', 'primus', 'Bière blonde.', 650, 12, 'Bière Primus 65 cl', 1],
-  ['Bières & softs', 'Turbo King 65 cl', 1200, 'beer', 'turbo-king', 'Bière brune.', 750, 7, 'Turbo King 65 cl', 1],
-  ['Bières & softs', 'Coca-Cola 33 cl', 700, 'soft', 'coca', 'Bien frais.', 400, 9, 'Coca-Cola 33 cl', 1],
-  ['Bières & softs', 'Eau minérale 1,5 L', 1000, 'soft', 'eau', '', 500, 10, 'Eau minérale 1,5 L', 1],
-  ['Bières & softs', 'Jus de gingembre maison', 1000, 'soft', 'gingembre', 'Gingembre frais, citron.', 250, 9],
-  ['Bières & softs', 'Jus de bissap maison', 1000, 'soft', 'bissap', 'Fleurs d’hibiscus, menthe.', 250, 8],
-  ['Cocktails & vins', 'Vin rouge (verre)', 3000, 'wine', 'vin', 'Verre de 15 cl.', 1800, 4, 'Vin rouge 75 cl', 0.2],
-  ['Cocktails & vins', 'Cocktail du fleuve', 4500, 'cocktail', 'bissap', 'Rhum, bissap, citron vert, menthe.', 1400, 5],
+  ['Bières & softs', 'Primus 65 cl', 1000, 'beer', 'primus', 'Bière blonde.', 650, 14, 'Bière Primus 65 cl', 1],
+  ['Bières & softs', 'Jus de bissap maison', 1000, 'soft', 'bissap', 'Fleurs d’hibiscus, menthe.', 250, 10],
 ];
 const STOCK = [
   ['Poulet entier', 'unit', 46, 12, 3500, 'Marché Total'], ['Tilapia frais', 'unit', 9, 10, 2500, 'Port de Yoro'],
@@ -158,7 +136,7 @@ export function buildDemo(store, { imgDir }) {
         ...(st ? { stockItemId: stock[st].id, qtyPerUnit: q } : {}), pop,
       });
     });
-    const byCat = (c) => products.filter((p) => p.categoryId === cats[c].id);
+    const byCat = (c) => (cats[c] ? products.filter((p) => p.categoryId === cats[c].id) : []);
     const tables = [];
     for (let i = 1; i <= 10; i++) tables.push(ins('tables', { name: `T${i}`, zone: 'Salle', seats: i % 3 === 0 ? 6 : 4, qrToken: newToken() }));
     for (let i = 11; i <= 18; i++) tables.push(ins('tables', { name: `T${i}`, zone: 'Terrasse fleuve', seats: 4, qrToken: newToken() }));
@@ -174,7 +152,9 @@ export function buildDemo(store, { imgDir }) {
     }
 
     // ---- 18 months of sales -------------------------------------------------------------
+    // A short menu may have no starter or dessert: those picks then add nothing.
     const weighted = (list) => {
+      if (!list.length) return () => null;
       const total = list.reduce((s, p) => s + p.pop, 0);
       return () => { let r = rand() * total; for (const p of list) { r -= p.pop; if (r <= 0) return p; } return list[list.length - 1]; };
     };
@@ -210,7 +190,7 @@ export function buildDemo(store, { imgDir }) {
         const type = r < 0.84 ? 'dine_in' : r < 0.94 ? 'takeaway' : 'delivery';
         const covers = type === 'dine_in' ? 1 + Math.floor(rand() * rand() * 7) : 1 + Math.floor(rand() * 3);
         const lines = new Map();
-        const add = (p, q = 1) => { const l = lines.get(p.id) || { p, qty: 0 }; l.qty += q; lines.set(p.id, l); };
+        const add = (p, q = 1) => { if (!p) return; const l = lines.get(p.id) || { p, qty: 0 }; l.qty += q; lines.set(p.id, l); };
         for (let c = 0; c < covers; c++) {
           if (hour >= 15 && hour < 18 && rand() < 0.6) { add(drinks()); if (rand() < 0.5) add(starters()); continue; }
           add(mains());
