@@ -2696,3 +2696,6 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 .qr-page.gx .gx-item-dense .gx-price { font-size: 1.08rem; font-weight: 700; color: var(--accent); }
 .qr-page.gx .gx-item-dense .gx-add, .qr-page.gx .gx-item-dense .gx-stepper { position: static; border-color: transparent; }
 .qr-page.gx .gx-item-dense .gx-add { width: 34px; height: 34px; }
+/* Guest tracking: the item's status sits above its price, so long names keep whole words. */
+.qr-page.gx .gx-row-side:has(.qr-item-status) { flex-direction: column; align-items: flex-end; gap: .3rem; }
+.qr-page.gx .gx-row-main b { overflow-wrap: break-word; }

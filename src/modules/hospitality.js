@@ -576,8 +576,12 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const noKitchen = !venueProfile(company).kitchen;
     return (i) => (noKitchen ? 'bar' : i.station || stationFor(company, products.get(i.productId) || { kind: i.kind }));
   }
-  /** May this user work on items of this station? The floor team (serve) sees both. */
-  const canStation = (ctx, station) => ctx.can([STATION_PERM[station], `${id}.serve`]);
+  /**
+   * May this user open this preparation screen? Only the people who work there (and the managers):
+   * each role keeps to its own lane. The floor team learns what is ready from the table plan and
+   * its notifications, and marks it served from the order.
+   */
+  const canStation = (ctx, station) => ctx.can(STATION_PERM[station]);
   /**
    * What a preparation screen shows: items not served yet (to make, under way, ready to take),
    * of paid-or-payable orders, for these stations. The screen and its badge both read this.
@@ -973,7 +977,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
 
     // Preparation screens: ?station=kitchen (dishes) or ?station=bar (drinks); both without it.
     r.add('GET', `${base}/kitchen`, (ctx) => {
-      ctx.need([`${id}.kitchen`, `${id}.bar`, `${id}.serve`]);
+      ctx.need([`${id}.kitchen`, `${id}.bar`]);
       const wanted = ['kitchen', 'bar'].includes(ctx.query.station) ? [ctx.query.station] : ['kitchen', 'bar'];
       const stations = wanted.filter((st) => canStation(ctx, st));
       if (!stations.length) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied');
@@ -1561,8 +1565,13 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       });
     }
     const fee = order.delivery?.fee || 0;
+    // Where it is made: drinks at the bar, dishes in the kitchen (a nightclub has only the bar).
+    // The guest's tracking says "At the bar", "In the kitchen", or "Being prepared" for both.
+    const stations = new Set(live.map((i) => (c && !venueProfile(c).kitchen ? 'bar' : i.station || (c ? stationFor(c, { kind: i.kind }) : 'kitchen'))));
+    const prep = stations.size > 1 ? 'both' : stations.has('bar') ? 'bar' : 'kitchen';
     return {
       number: order.number,
+      prep,
       tableName: order.tableName,
       mode: online ? (order.type === 'delivery' ? 'delivery' : 'takeaway') : 'table',
       awaitingPayment: awaitingPayment(order),

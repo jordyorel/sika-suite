@@ -66,6 +66,27 @@ const STATUS_TEXT = {
     served: [['Livrée !', 'Delivered!'], ['Bon appétit, et merci pour votre commande.', 'Enjoy, and thank you for your order.']],
   },
 };
+/**
+ * The guest's tracking says where the order is made: drinks at the bar, dishes in the kitchen
+ * (the server sends `prep`: 'kitchen', 'bar' or 'both'; a nightclub has only the bar). The texts
+ * above are written for the kitchen; for drinks or a mix they are reworded here.
+ */
+const PREP_WORDS = {
+  bar: [
+    [/^En cuisine$/, 'Au bar'], [/^Cooking$/, 'At the bar'],
+    [/Le chef (s’occupe de|prépare) votre commande\./, 'Le barman prépare vos boissons.'], [/The chef is (on|preparing) your order\./, 'The bartender is making your drinks.'],
+    [/Bon appétit !/, 'Santé !'], [/Enjoy your meal!/, 'Cheers!'],
+    [/en cuisine/g, 'au bar'], [/La cuisine/g, 'Le bar'], [/la cuisine/g, 'le bar'], [/The kitchen/g, 'The bar'], [/the kitchen/g, 'the bar'],
+  ],
+  both: [
+    [/^En cuisine$/, 'En préparation'], [/^Cooking$/, 'Being prepared'],
+    [/Le chef (s’occupe de|prépare) votre commande\./, 'La cuisine et le bar préparent votre commande.'], [/The chef is (on|preparing) your order\./, 'The kitchen and the bar are preparing your order.'],
+    [/arriver en cuisine\./, 'arriver en cuisine et au bar.'], [/reached the kitchen\./, 'reached the kitchen and the bar.'],
+    [/partie en cuisine|part en cuisine/g, (m) => m.replace('en cuisine', 'en préparation')], [/La cuisine (ne|vient)/g, 'L’équipe $1'], [/la cuisine commence/g, 'la préparation commence'],
+    [/The kitchen (has|just)/g, 'The team $1'], [/the kitchen starts/g, 'preparation starts'], [/goes to the kitchen|gone to the kitchen/g, (m) => m.replace('the kitchen', 'preparation')],
+  ],
+};
+const forPrep = (o, text) => (PREP_WORDS[o?.prep] || []).reduce((s, [re, to]) => s.replace(re, to), text);
 const DAYS = [['lundi', 'Monday'], ['mardi', 'Tuesday'], ['mercredi', 'Wednesday'], ['jeudi', 'Thursday'], ['vendredi', 'Friday'], ['samedi', 'Saturday'], ['dimanche', 'Sunday']];
 const hhmm = (s) => (state.lang === 'en' ? s : s.replace(':', 'h'));
 /** "Table 4", "Carré VIP 2": a name that already says what it is stays as it is; "4" becomes "Table 4". */
@@ -657,7 +678,7 @@ async function renderGuest(root, route, query, ctl) {
           contactNeeded() || away() || menu.collectCustomers ? field(contactNeeded() ? t('Téléphone (pour vous joindre)', 'Phone (to reach you)') : t('Téléphone', 'Phone'), phone, { optional: !contactNeeded() }) : null,
           consent),
         h('div', { class: 'gx-step' }, h('h2', {}, t('Paiement', 'Payment'))),
-        away() && !allowCounter ? h('p', { class: 'gx-hint' }, icon('lock'), t('Paiement d’avance : votre commande part en cuisine dès que l’établissement a reçu votre paiement.', 'Paid in advance: your order goes to the kitchen as soon as the venue has received your payment.')) : null,
+        away() && !allowCounter ? h('p', { class: 'gx-hint' }, icon('lock'), t('Paiement d’avance : votre commande part en préparation dès que l’établissement a reçu votre paiement.', 'Paid in advance: your order is prepared as soon as the venue has received your payment.')) : null,
         choices.length ? h('div', { class: 'qr-pays' }, ...choices.map(payOption)) : h('div', { class: 'qr-notice' }, t('Aucun moyen de paiement n’est disponible pour ce mode.', 'No payment method is available for this order type.')),
         h('div', { class: 'qr-card qr-summary gx-summary' },
           h('div', {}, h('span', {}, t(`Sous-total · ${n} article${n > 1 ? 's' : ''}`, `Subtotal · ${n} item${n > 1 ? 's' : ''}`)), h('span', {}, fmtMoney(subtotal))),
@@ -748,7 +769,7 @@ async function renderGuest(root, route, query, ctl) {
       // Paid meanwhile (the till confirmed): the payment can no longer change.
       if (closeSheet && (o.payment.paid || ['cancelled', 'served', 'delivered', 'on_the_way'].includes(o.status))) closeSheet();
       // The kitchen started meanwhile: the guest can no longer cancel.
-      if (closeCancel && !o.cancellable && o.status !== 'cancelled') { closeCancel(); toast(t('La cuisine vient de commencer : adressez-vous au serveur.', 'The kitchen just started: please ask your waiter.'), 'err'); }
+      if (closeCancel && !o.cancellable && o.status !== 'cancelled') { closeCancel(); toast(forPrep(o, t('La cuisine vient de commencer : adressez-vous au serveur.', 'The kitchen just started: please ask your waiter.')), 'err'); }
       draw(o);
       if (isFinal(o)) { finished = true; stopLive(); }
     }
@@ -853,9 +874,9 @@ async function renderGuest(root, route, query, ctl) {
         h('div', { class: 'qr-sheet-body' },
           h('h2', {}, t('Annuler cette commande ?', 'Cancel this order?')),
           lastShown?.awaitingPayment
-            ? h('p', { class: 'muted' }, t('Vous n’avez rien à payer : la commande n’est pas encore partie en cuisine.', 'You have nothing to pay: the order has not gone to the kitchen yet.'))
-            : h('p', { class: 'muted' }, t('La cuisine ne l’a pas encore commencée. Une fois annulée, il faudra la refaire si vous changez d’avis.',
-              'The kitchen has not started it yet. Once cancelled, you will need to order again if you change your mind.')),
+            ? h('p', { class: 'muted' }, forPrep(lastShown, t('Vous n’avez rien à payer : la commande n’est pas encore partie en cuisine.', 'You have nothing to pay: the order has not gone to the kitchen yet.')))
+            : h('p', { class: 'muted' }, forPrep(lastShown, t('La cuisine ne l’a pas encore commencée. Une fois annulée, il faudra la refaire si vous changez d’avis.',
+              'The kitchen has not started it yet. Once cancelled, you will need to order again if you change your mind.'))),
           lastShown?.awaitingPayment ? h('div', { class: 'qr-notice' }, icon('bell'), h('span', {}, t('Vous avez déjà envoyé l’argent ? N’annulez pas : la caisse va le vérifier. En cas de doute, appelez l’établissement avec votre référence.',
             'Already sent the money? Do not cancel: the till will check it. If in doubt, call the venue with your reference.'))) : null,
           h('div', { class: 'qr-confirm-actions' },
@@ -886,7 +907,7 @@ async function renderGuest(root, route, query, ctl) {
       const row = (label, value, copy) => h('div', { class: 'qr-momo-row' }, h('span', { class: 'muted small' }, label), h('b', {}, value), copy ? copyBtn(copy) : h('span'));
       return h('div', { class: `qr-card qr-momo ${p.provider}` },
         h('h3', {}, t(`Payer par ${p.label}`, `Pay with ${p.label}`)),
-        lastShown?.awaitingPayment ? h('p', { class: 'gx-hint' }, icon('lock'), t('Votre commande part en cuisine dès que le paiement est vérifié.', 'Your order goes to the kitchen as soon as the payment is checked.')) : null,
+        lastShown?.awaitingPayment ? h('p', { class: 'gx-hint' }, icon('lock'), forPrep(lastShown, t('Votre commande part en cuisine dès que le paiement est vérifié.', 'Your order goes to the kitchen as soon as the payment is checked.'))) : null,
         p.status === 'rejected' ? h('div', { class: 'qr-notice' }, t('La caisse n’a pas trouvé votre paiement. Vérifiez le numéro, le montant et la référence, ou adressez-vous au personnel.',
           'The till could not find your payment. Check the number, amount and reference, or ask the staff.')) : null,
         row(t('Numéro marchand', 'Merchant number'), p.merchant, p.merchant.replace(/\s+/g, '')),
@@ -910,8 +931,8 @@ async function renderGuest(root, route, query, ctl) {
       const done = ['served', 'delivered'].includes(o.status);
       const justSent = query.new === '1';
       const [title, sub] = o.awaitingPayment
-        ? [[t('En attente de votre paiement', 'Waiting for your payment'), t('Payez ci-dessous : la cuisine commence dès que le paiement est vérifié.', 'Pay below: the kitchen starts as soon as the payment is checked.')]][0]
-        : (STATUS_TEXT[m][o.status] || STATUS_TEXT[m].received).map((x) => t(...x));
+        ? [t('En attente de votre paiement', 'Waiting for your payment'), forPrep(o, t('Payez ci-dessous : la cuisine commence dès que le paiement est vérifié.', 'Pay below: the kitchen starts as soon as the payment is checked.'))]
+        : (STATUS_TEXT[m][o.status] || STATUS_TEXT[m].received).map((x) => forPrep(o, t(...x)));
       // Estimated time for orders from the public page.
       let eta = null;
       if (m !== 'table' && !done && o.status !== 'cancelled' && !o.awaitingPayment) {
@@ -919,7 +940,7 @@ async function renderGuest(root, route, query, ctl) {
         eta = fmtTime(new Date(new Date(o.createdAt).getTime() + mins * 60e3).toISOString());
       }
       const place = m === 'delivery' ? t('Livraison', 'Delivery') : m === 'takeaway' ? t('À emporter', 'Takeaway') : tableLabel(o.tableName);
-      const statusIcon = o.status === 'cancelled' ? 'close' : done ? 'check' : o.awaitingPayment ? 'mobile' : m === 'delivery' && o.status === 'on_the_way' ? 'scooter' : o.status === 'ready' ? (m === 'takeaway' ? 'bag' : 'bell') : 'kitchen';
+      const statusIcon = o.status === 'cancelled' ? 'close' : done ? 'check' : o.awaitingPayment ? 'mobile' : m === 'delivery' && o.status === 'on_the_way' ? 'scooter' : o.status === 'ready' ? (m === 'takeaway' ? 'bag' : 'bell') : o.prep === 'bar' ? 'cocktail' : 'kitchen';
 
       const thanks = done && o.payment.paid;
 
@@ -933,7 +954,7 @@ async function renderGuest(root, route, query, ctl) {
               h('p', {}, o.status === 'cancelled' ? (o.refund ? refundNote(o.refund) : o.cancelledByGuest ? t('Vous avez annulé cette commande. Rien ne vous sera facturé.', 'You cancelled this order. You will not be charged.') : o.expiredUnpaid ? t('Annulée automatiquement : le paiement Mobile Money n’a pas été reçu à temps. Si vous avez payé, appelez l’établissement avec votre référence.', 'Cancelled automatically: the mobile money payment did not arrive in time. If you paid, call the venue with your reference.') : t('Adressez-vous à l’établissement.', 'Please contact the venue.')) : sub))),
           o.status === 'cancelled' ? null : h('ol', { class: 'gx-steps' }, ...steps.map((s, i) => {
             const st = i < idx || done ? 'done' : i === idx && !o.awaitingPayment ? 'now' : '';
-            return h('li', { class: st }, h('span', { class: 'gx-dot' }, st === 'done' ? icon('check') : String(i + 1)), h('span', {}, t(...s)));
+            return h('li', { class: st }, h('span', { class: 'gx-dot' }, st === 'done' ? icon('check') : String(i + 1)), h('span', {}, forPrep(o, t(...s))));
           })),
           h('div', { class: 'gx-status-meta' },
             h('div', {}, h('small', {}, t('Commande', 'Order')), h('b', {}, o.number)),
@@ -1132,7 +1153,7 @@ async function renderGuest(root, route, query, ctl) {
       fetch(`${api}/track/${enc(o.key)}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
         if (!d) { status.textContent = '—'; return; }
         const m = d.mode || 'table';
-        status.textContent = d.status === 'cancelled' ? t('Annulée', 'Cancelled') : d.awaitingPayment ? t('À payer', 'To pay') : t(...STEPS[m][stepIndex(d)]);
+        status.textContent = d.status === 'cancelled' ? t('Annulée', 'Cancelled') : d.awaitingPayment ? t('À payer', 'To pay') : forPrep(d, t(...STEPS[m][stepIndex(d)]));
         status.className = `qr-item-status s-${d.status}`;
         const n = d.items.filter((i) => i.status !== 'cancelled').reduce((a, i) => a + i.qty, 0);
         const p = d.payment;

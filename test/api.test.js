@@ -182,9 +182,11 @@ test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps 
   // The cook sees the dishes; the drinks go to the bar screen.
   assert.ok(kitchenView.body.some((i) => i.name === 'Poulet braisé' && i.station === 'kitchen'));
   assert.ok(!kitchenView.body.some((i) => i.name === 'Eau'));
-  const barView = await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: waiter });
+  const barView = await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: owner });
   assert.ok(barView.body.some((i) => i.name === 'Eau' && i.station === 'bar'));
+  // Each role keeps to its lane: the cook has no bar screen, the waiter no preparation screen.
   assert.equal((await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: kitchen })).status, 403);
+  assert.equal((await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: waiter })).status, 403);
   let r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'preparing' } });
   assert.equal(r.status, 200);
   r = await call('PATCH', `/api/m/restaurant/orders/${ids.order}/items/${item.id}`, { token: kitchen, body: { status: 'ready' } });
@@ -331,7 +333,7 @@ test('public QR ordering: menu and order without an account', async () => {
   });
   assert.equal(order.status, 201);
   assert.equal(order.body.status, 'open');
-  const barView = await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: waiter });
+  const barView = await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: owner });
   assert.ok(barView.body.some((i) => i.name === 'Eau' && i.source === 'qr'));
 });
 
@@ -379,6 +381,8 @@ test('guest journey: branding, tracking key, idempotent submit and live status',
   assert.equal(first.status, 201);
   assert.equal(first.body.trackingKey, clientKey);
   assert.equal(first.body.batch.status, 'received');
+  // Water only: the guest's tracking says it is made at the bar, not in the kitchen.
+  assert.equal(first.body.batch.prep, 'bar');
   assert.equal(first.body.batch.items.length, 1);
   assert.equal(first.body.batch.payment.method, 'counter');
   // Same key again (network retry): no duplicate.
@@ -533,9 +537,9 @@ test('each role only gets the screens and actions of its job', async () => {
   }
   const cookColls = (await meta(kitchen)).modules[0].collections;
   assert.ok(Object.values(cookColls).every((c) => !c.canRead));
-  // Waiter: plan, menu for order taking, kitchen board; no staff, stock, invoices, closing.
-  for (const p of ['/api/m/restaurant/plan', '/api/m/restaurant/products', '/api/m/restaurant/kitchen']) assert.equal(await st(waiter, 'GET', p), 200, p);
-  for (const p of ['/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/invoices', '/api/m/restaurant/closing', '/api/m/restaurant/summary']) assert.equal(await st(waiter, 'GET', p), 403, p);
+  // Waiter: plan and menu for order taking; no kitchen or bar screen, staff, stock, invoices, closing.
+  for (const p of ['/api/m/restaurant/plan', '/api/m/restaurant/products']) assert.equal(await st(waiter, 'GET', p), 200, p);
+  for (const p of ['/api/m/restaurant/kitchen', '/api/m/restaurant/kitchen?station=bar', '/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/invoices', '/api/m/restaurant/closing', '/api/m/restaurant/summary']) assert.equal(await st(waiter, 'GET', p), 403, p);
   // Cashier: plan, payments, invoices, closing; no staff or stock, no kitchen board.
   for (const p of ['/api/m/restaurant/plan', '/api/m/restaurant/invoices', '/api/m/restaurant/closing']) assert.equal(await st(cashier, 'GET', p), 200, p);
   for (const p of ['/api/m/restaurant/staff', '/api/m/restaurant/stock', '/api/m/restaurant/kitchen']) assert.equal(await st(cashier, 'GET', p), 403, p);
@@ -872,7 +876,7 @@ test('deliveries: phone and address required, fee on the bill, rider and status 
   assert.equal(o.body.delivery.phone, '+242064442211');
   const list = await call('GET', '/api/m/restaurant/deliveries', { token: waiter });
   assert.ok(list.body.some((x) => x.id === o.body.id));
-  const kds = await call('GET', '/api/m/restaurant/kitchen', { token: waiter });
+  const kds = await call('GET', '/api/m/restaurant/kitchen', { token: owner });
   assert.match(kds.body.find((x) => x.orderId === o.body.id).tableName, /Livraison/);
   let d = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/delivery`, { token: waiter, body: { driver: 'Junior', status: 'on_the_way' } });
   assert.equal(d.body.delivery.status, 'on_the_way');
@@ -2056,3 +2060,4 @@ test('online ordering: offered from a table QR code too; unpaid prepaid orders e
   store.save(coll, o3);
   assert.equal((await call('GET', `${api}/track/${ta.body.trackingKey}`)).body.status, 'received');
 });
+
