@@ -1865,6 +1865,39 @@ test('page files: sent again only when they changed, pictures kept by the phone'
   assert.match(logo.headers.get('cache-control'), /max-age=86400/);
 });
 
+test('a paid delivery whose dishes are all marked served stays open until the rider hands it over', async () => {
+  const { cid, token: tk } = await venueFor('handover@test.io', 'Chez Course');
+  const cat = (await call('POST', '/api/m/restaurant/categories', { token: tk, body: { name: 'Plats' } })).body.id;
+  const dish = (await call('POST', '/api/m/restaurant/products', { token: tk, body: { name: 'Maboké', categoryId: cat, price: 4000, kind: 'food', available: true } })).body.id;
+  const venue = { lat: -4.2634, lng: 15.2429 };
+  await call('PUT', '/api/company', { token: tk, body: { mobileMoney: { mtn: { enabled: true, merchant: '06 555 12 34', name: 'CHEZ COURSE' } },
+    online: { enabled: true, delivery: true, takeaway: true, pricing: 'distance', origin: venue, tiers: [{ km: 3, fee: 1000, minutes: 15 }], schedule: Array.from({ length: 7 }, () => ({ open: '00:00', close: '23:59' })) } } });
+  const api = `/api/public/restaurant/${cid}`;
+  const placed = (await call('POST', `${api}/order`, { body: { mode: 'delivery', payment: 'mtn', clientKey: 'h'.repeat(32), items: [{ productId: dish, qty: 1 }], customer: { name: 'Ana', phone: '06 444 22 11' },
+    delivery: { address: 'Portail bleu', location: { lat: venue.lat - 0.006, lng: venue.lng }, label: 'Rue Vinsa' } } })).body;
+  const url = `/api/m/restaurant/orders/${placed.id}`;
+  const order = async () => (await call('GET', url, { token: tk })).body;
+  const guest = async () => (await call('GET', `${api}/track/${placed.trackingKey}`)).body;
+  const o = await order();
+  await call('POST', `${url}/batches/${o.batches[0].id}/mobile-money`, { token: tk, body: { action: 'confirm' } });
+  for (const status of ['preparing', 'ready', 'served']) await call('PATCH', `${url}/items/${o.items[0].id}`, { token: tk, body: { status } });
+  assert.deepEqual([(await order()).status, (await guest()).status], ['open', 'ready'], 'it can still leave');
+  await call('PATCH', `${url}/delivery`, { token: tk, body: { driver: 'Paul' } });
+  assert.equal((await call('PATCH', `${url}/delivery`, { token: tk, body: { status: 'on_the_way' } })).status, 200);
+  const going = await guest();
+  assert.equal(going.status, 'on_the_way');
+  assert.ok(going.delivery.onTheWayAt && going.delivery.minutes === 15 && going.delivery.location);
+  await call('PATCH', `${url}/delivery`, { token: tk, body: { status: 'delivered' } });
+  assert.deepEqual([(await order()).status, (await guest()).status], ['paid', 'delivered']);
+
+  // Taken by the staff and paid at the till before it leaves: it can still leave too.
+  const own = (await call('POST', '/api/m/restaurant/orders', { token: tk, body: { type: 'delivery', items: [{ productId: dish, qty: 1 }], delivery: { name: 'Luc', phone: '06 444 22 11', address: 'Rue 12' } } })).body;
+  const paid = (await call('POST', `/api/m/restaurant/orders/${own.id}/pay`, { token: tk, body: { payments: [{ method: 'cash', amount: own.total }] } })).body;
+  assert.deepEqual([paid.remaining, paid.order.status], [0, 'open']);
+  for (const body of [{ driver: 'Paul' }, { status: 'on_the_way' }, { status: 'delivered' }]) assert.equal((await call('PATCH', `/api/m/restaurant/orders/${own.id}/delivery`, { token: tk, body })).status, 200);
+  assert.equal((await call('GET', `/api/m/restaurant/orders/${own.id}`, { token: tk })).body.status, 'paid');
+});
+
 test('cancel and refund: a paid order not handed over is refunded by hand and recorded; stock, run, till and reports stay right', async () => {
   const { cid, token: tk } = await venueFor('refund@test.io', 'Chez Rembourse');
   const cat = (await call('POST', '/api/m/restaurant/categories', { token: tk, body: { name: 'Plats' } })).body.id;

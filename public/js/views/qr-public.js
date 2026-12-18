@@ -8,7 +8,7 @@
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
 import { h, icon, clear, keepImages, loading, langSwitch, toast } from '../ui.js';
 import { applyTheme } from '../theme.js';
-import { quoteDelivery, fmtKm, newMap, PIN_SVG, routeButton } from '../map.js';
+import { quoteDelivery, fmtKm, newMap, roadKm, PIN_SVG, SHOP_SVG, routeButton } from '../map.js';
 import { openAddressSheet } from '../address-sheet.js';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
@@ -1061,7 +1061,8 @@ async function renderGuest(root, route, query, ctl) {
       let eta = null;
       if (m !== 'table' && !done && o.status !== 'cancelled' && !o.awaitingPayment) {
         const mins = (info.prepMinutes || 20) + (m === 'delivery' ? o.delivery?.minutes || (info.zones || []).find((z) => z.name === o.delivery?.zone)?.minutes || 0 : 0);
-        eta = fmtTime(new Date(new Date(o.createdAt).getTime() + mins * 60e3).toISOString());
+        const left = o.status === 'on_the_way' && o.delivery?.onTheWayAt && o.delivery.minutes;
+        eta = fmtTime(new Date(left ? new Date(o.delivery.onTheWayAt).getTime() + o.delivery.minutes * 60e3 : new Date(o.createdAt).getTime() + mins * 60e3).toISOString());
       }
       const place = m === 'delivery' ? t('Livraison', 'Delivery') : m === 'takeaway' ? t('À emporter', 'Takeaway') : tableLabel(o.tableName);
       const statusIcon = o.status === 'cancelled' ? 'close' : done ? 'check' : o.awaitingPayment ? (o.payment.provider ? 'mobile' : 'cash') : m === 'delivery' && o.status === 'on_the_way' ? 'scooter' : o.status === 'ready' ? (m === 'takeaway' ? 'bag' : 'bell') : o.prep === 'bar' ? 'cocktail' : 'kitchen';
@@ -1071,6 +1072,7 @@ async function renderGuest(root, route, query, ctl) {
       // The coloured tracking card stays on screen from start to finish and turns green once served.
       clear(body).append(h('div', { class: `qr-track${thanks ? ' is-thanks' : ''}` },
         h('section', { class: `gx-status-card s-${o.awaitingPayment ? 'pay' : o.status}` },
+          h('div', { class: 'gx-status-no' }, h('small', {}, `${t('Commande', 'Order')} · ${place}`), h('b', {}, o.number)),
           h('div', { class: 'gx-status-top' },
             h('span', { class: `gx-status-ico${!done && o.status !== 'cancelled' ? ' live' : ''}` }, icon(statusIcon)),
             h('div', {}, justSent && o.status === 'received' && !o.awaitingPayment ? h('small', { class: 'gx-kicker gx-sent-pop' }, h('span', { class: 'gx-sent-check', 'aria-hidden': 'true' }), t('Commande envoyée !', 'Order sent!')) : null,
@@ -1081,8 +1083,7 @@ async function renderGuest(root, route, query, ctl) {
             const nowIcon = i === 0 ? 'receipt' : i === 1 ? (o.prep === 'bar' ? 'cocktail' : 'kitchen') : i === steps.length - 1 ? 'check' : m === 'delivery' ? 'scooter' : m === 'takeaway' ? 'bag' : 'bell';
             return h('li', { class: st }, h('span', { class: 'gx-dot' }, st === 'done' ? icon('check') : st === 'now' ? icon(nowIcon) : String(i + 1)), h('span', {}, forPrep(o, t(...s))));
           })),
-          h('div', { class: 'gx-status-meta' },
-            h('div', {}, h('small', {}, t('Commande', 'Order')), h('b', {}, o.number)),
+          h('div', { class: 'gx-status-meta two' },
             h('div', {}, h('small', {}, m === 'table' ? t('Table', 'Table') : t('Mode', 'Type')), h('b', {}, m === 'table' ? o.tableName || '—' : place)),
             eta ? h('div', {}, h('small', {}, m === 'delivery' ? t('Arrivée vers', 'Arrives around') : t('Prête vers', 'Ready around')), h('b', {}, eta))
               : h('div', {}, h('small', {}, t('Heure', 'Time')), h('b', {}, fmtTime(o.createdAt)))),
@@ -1094,7 +1095,7 @@ async function renderGuest(root, route, query, ctl) {
         m === 'delivery' && o.delivery ? h('div', { class: 'qr-card gx-delivery' },
           h('div', { class: 'gx-delivery-row' }, icon('pin'), h('div', {}, h('small', { class: 'muted' }, t('Livraison à', 'Delivering to')), h('b', {}, o.delivery.label || o.delivery.address || o.delivery.zone || (o.delivery.distanceKm ? `~${fmtKm(o.delivery.distanceKm)}` : t('votre position', 'your location'))), o.delivery.landmark ? h('p', {}, o.delivery.landmark) : null)),
           o.delivery.rider && ['on_the_way', 'delivered'].includes(o.status) ? h('div', { class: 'gx-delivery-row' }, icon('scooter'), h('div', {}, h('small', { class: 'muted' }, t('Votre livreur', 'Your rider')), h('b', {}, o.delivery.rider))) : null,
-          o.status === 'on_the_way' && o.delivery.riderAt ? riderMap(liveMap, o.delivery) : null,
+          o.status === 'on_the_way' ? tripPanel(liveMap, o.delivery, info.origin) : null,
           menu.company.phone ? h('a', { class: 'qr-btn', href: `tel:${menu.company.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${menu.company.name}`, `Call ${menu.company.name}`)) : null) : null,
         m === 'takeaway' && !done && o.status !== 'cancelled' ? sec(t('Retrait', 'Pickup')) : null,
         m === 'takeaway' && !done && o.status !== 'cancelled' ? h('div', { class: 'qr-card gx-delivery' },
@@ -1135,6 +1136,8 @@ async function renderGuest(root, route, query, ctl) {
     await refresh();
     startLive();
     ctl.onLeave(() => { finished = true; stopLive(); });
+    // The run moves on with time, even when the rider's phone sends nothing.
+    ctl.every(() => { if (lastShown?.status === 'on_the_way') tripPanel(liveMap, lastShown.delivery, info.origin); }, 10_000);
     // Refresh at once when the guest comes back to the page (phone unlocked, tab switched).
     const onVisible = () => { if (document.visibilityState === 'visible') { refresh(); startLive(); } };
     document.addEventListener('visibilitychange', onVisible);
@@ -1317,40 +1320,85 @@ function fatal(root, message, online = false) {
 }
 
 /**
- * The rider coming, on a map, while the run is on the way: their position (sent by the rider's
- * phone every 10 s, only during this run) and the guest's pin. The map is kept between redraws.
+ * The run, while it is on the way: how far along it is, when it arrives, and the map. With the
+ * rider's position (sent by their phone every 10 s, only during this run) it is the real one;
+ * without it, an estimate from the time they left, said as such. Kept between redraws.
  */
-function riderMap(holder, d) {
+function tripPanel(holder, d, origin) {
+  if (!holder.trip) {
+    holder.title = h('b');
+    holder.sub = h('span');
+    holder.line = h('div', { class: 'gx-trip-line', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': t('Progression de la livraison', 'Delivery progress') }, h('i'), h('div', { class: 'gx-rider-dot' }, icon('scooter')));
+    holder.note = h('p', { class: 'gx-live-note' });
+    holder.mapBox = h('div');
+    holder.trip = h('div', { class: 'gx-trip' },
+      h('div', { class: 'gx-trip-head' }, holder.title, holder.sub), holder.line,
+      h('div', { class: 'gx-trip-ends' }, h('span', {}, d.onTheWayAt ? t(`Parti à ${fmtTime(d.onTheWayAt)}`, `Left at ${fmtTime(d.onTheWayAt)}`) : t('Restaurant', 'Venue')), h('span', {}, t('Chez vous', 'Your place'))),
+      holder.mapBox, holder.note);
+  }
+  const gone = d.onTheWayAt ? Math.max(0, (Date.now() - Date.parse(d.onTheWayAt)) / 60e3) : 0;
+  const total = origin && d.location ? roadKm(origin, d.location) : d.distanceKm;
+  const live = !!(d.riderAt && d.location);
+  // The venue gave no travel time: about 4 minutes a kilometre in town.
+  const trip = d.minutes || (total ? Math.max(5, Math.round(total * 4)) : 0);
+  const leftKm = live ? roadKm(d.riderAt, d.location) : null;
+  const at = live && total ? 1 - leftKm / total : trip ? gone / trip : 0.5;
+  const pct = Math.round(Math.max(0.04, Math.min(live ? 0.97 : 0.9, at)) * 100);
+  // Never earlier than what the distance left allows.
+  const mins = live && total && trip ? Math.max(1, Math.ceil(trip * Math.min(1, leftKm / total))) : trip ? Math.ceil(trip - gone) : null;
+  holder.title.textContent = live && leftKm <= 0.2 ? t('Votre livreur est tout près', 'Your rider is very close')
+    : mins === null ? t('En route vers vous', 'On the way to you')
+      : mins > 0 ? t(`Arrivée dans ~${mins} min`, `Arrives in ~${mins} min`) : t('Arrivée imminente', 'Arriving any moment');
+  holder.sub.textContent = live ? t(`encore ~${fmtKm(leftKm)}`, `~${fmtKm(leftKm)} left`) : total ? t(`trajet de ~${fmtKm(total)}`, `~${fmtKm(total)} trip`) : '';
+  holder.line.style.setProperty('--at', `${pct}%`);
+  holder.line.setAttribute('aria-valuenow', String(pct));
+  holder.note.replaceChildren(...(d.riderAt ? [h('i'), t('Position de votre livreur, mise à jour toutes les 10 secondes', 'Your rider’s position, updated every 10 seconds')]
+    : [t('Estimation d’après l’heure de départ : votre livreur ne partage pas sa position pour le moment.', 'Estimated from the time they left: your rider is not sharing their position right now.')]));
+  if (d.riderAt || d.location) tripMap(holder, d, origin);
+  return holder.trip;
+}
+
+/** Venue, guest and (when shared) rider on one map. */
+function tripMap(holder, d, origin) {
   holder.d = d;
+  const points = () => [holder.d.riderAt || origin, holder.d.location].filter(Boolean);
   const fit = () => {
-    d = holder.d;
-    const pts = [d.riderAt, holder.home ? d.location : null].filter(Boolean);
-    if (pts.length < 2) { holder.map.jumpTo({ center: [d.riderAt.lng, d.riderAt.lat], zoom: 15 }); return; }
+    const pts = points();
+    if (pts.length < 2) { holder.map.jumpTo({ center: [pts[0].lng, pts[0].lat], zoom: 15 }); return; }
     const lngs = pts.map((p) => p.lng);
     const lats = pts.map((p) => p.lat);
-    holder.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 48, maxZoom: 16, duration: 600 });
+    holder.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: { top: 72, bottom: 40, left: 40, right: 40 }, maxZoom: 16, duration: 600 });
+  };
+  const placeRider = () => {
+    const r = holder.d.riderAt;
+    if (!r) { holder.rider?.remove(); holder.rider = null; return; }
+    if (holder.rider) { holder.rider.setLngLat([r.lng, r.lat]); return; }
+    holder.rider = new holder.ml.Marker({ element: h('div', { class: 'gx-rider-dot' }, icon('scooter')) }).setLngLat([r.lng, r.lat]).addTo(holder.map);
+    fit();
   };
   if (!holder.box) {
     const canvas = h('div', { class: 'gx-live-canvas' });
-    holder.box = h('div', {}, h('div', { class: 'gx-live-map' }, canvas),
-      h('p', { class: 'gx-live-note' }, h('i'), t('Position de votre livreur, mise à jour toutes les 10 secondes', 'Your rider’s position, updated every 10 seconds')));
-    newMap(canvas, { center: d.riderAt, zoom: 14, interactive: true }).then(({ ml, map }) => {
+    holder.box = h('div', { class: 'gx-live-map' }, canvas);
+    holder.mapBox.append(holder.box);
+    newMap(canvas, { center: points()[0], zoom: 14, interactive: true }).then(({ ml, map }) => {
       holder.map = map;
-      holder.rider = new ml.Marker({ element: h('div', { class: 'gx-rider-dot' }, icon('scooter')) }).setLngLat([d.riderAt.lng, d.riderAt.lat]).addTo(map);
-      if (d.location) {
-        const home = h('div', { class: 'sk-pin', style: { color: 'var(--accent)' } });
-        home.innerHTML = PIN_SVG;
-        holder.home = new ml.Marker({ element: home, anchor: 'bottom' }).setLngLat([d.location.lng, d.location.lat]).addTo(map);
-      }
+      holder.ml = ml;
+      const pin = (svg, p, cls, anchor) => {
+        const el = h('div', { class: `sk-pin ${cls}`.trim(), style: { color: 'var(--accent)' } });
+        el.innerHTML = svg;
+        new ml.Marker({ element: el, anchor }).setLngLat([p.lng, p.lat]).addTo(map);
+      };
+      if (origin) pin(SHOP_SVG, origin, 'venue', 'center');
+      if (d.location) pin(PIN_SVG, d.location, '', 'bottom');
+      placeRider();
       new ResizeObserver(() => map.resize()).observe(canvas);
       map.on('load', () => { holder.box.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); fit(); });
     }).catch(() => { holder.box.hidden = true; });
   } else if (holder.map) {
-    holder.rider.setLngLat([d.riderAt.lng, d.riderAt.lat]);
+    placeRider();
     // Keep both in view when the rider leaves the visible area.
-    if (!holder.map.getBounds().contains([d.riderAt.lng, d.riderAt.lat])) fit();
+    if (d.riderAt && !holder.map.getBounds().contains([d.riderAt.lng, d.riderAt.lat])) fit();
   }
-  return holder.box;
 }
 
 const REFUND_WHY = {

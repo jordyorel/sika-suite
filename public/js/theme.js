@@ -1,15 +1,16 @@
 // Guest page look: ready-made palettes and the CSS variables a theme turns into.
 // Shared by the guest page (qr-public.js) and the "Apparence" settings page.
 
+// `text`: readable in small sizes too, used for the whole page. The others (display faces) are for titles.
 export const FONTS = {
   system: { label: 'Sika (Inter)', css: 'var(--font)' },
-  inter: { label: 'Inter', css: '"Inter", system-ui, sans-serif' },
+  inter: { label: 'Inter', css: '"Inter", system-ui, sans-serif', text: true },
   playfair: { label: 'Playfair Display', css: '"Playfair Display", Georgia, serif' },
-  lora: { label: 'Lora', css: '"Lora", Georgia, serif' },
-  poppins: { label: 'Poppins', css: '"Poppins", system-ui, sans-serif' },
-  montserrat: { label: 'Montserrat', css: '"Montserrat", system-ui, sans-serif' },
+  lora: { label: 'Lora', css: '"Lora", Georgia, serif', text: true },
+  poppins: { label: 'Poppins', css: '"Poppins", system-ui, sans-serif', text: true },
+  montserrat: { label: 'Montserrat', css: '"Montserrat", system-ui, sans-serif', text: true },
   dmserif: { label: 'DM Serif Display', css: '"DM Serif Display", Georgia, serif' },
-  grotesk: { label: 'Space Grotesk', css: '"Space Grotesk", system-ui, sans-serif' },
+  grotesk: { label: 'Space Grotesk', css: '"Space Grotesk", system-ui, sans-serif', text: true },
   pacifico: { label: 'Pacifico', css: '"Pacifico", cursive' },
 };
 
@@ -56,7 +57,14 @@ export const luminance = (c) => {
 };
 export const isDark = (c) => luminance(c) < 0.18;
 /** Text colour readable on top of a filled colour. */
-export const onColor = (c) => (luminance(c) > 0.45 ? '#16131f' : '#ffffff');
+export const onColor = (c) => (luminance(c) > 0.3 ? '#16131f' : '#ffffff');
+
+/** The colour, darkened only as much as white text on it needs (contrast 4.5). */
+function underWhite(c) {
+  let out = c;
+  for (let w = 0; 1.05 / (luminance(out) + 0.05) < 4.5 && w < 1; w += 0.05) out = mix(c, '#000000', w);
+  return out;
+}
 
 function patternImage(pattern, color) {
   const c = encodeURIComponent(color);
@@ -99,6 +107,8 @@ export function themeVars(th = {}) {
       '--p-50': dark ? mix(surface, t.primary, 0.18) : mix('#ffffff', t.primary, 0.08),
       '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(t.primary, '#0b0718', 0.65),
       '--qr-title-font': (FONTS[t.font] || FONTS.system).css,
+      '--qr-text-font': FONTS[t.font]?.text ? FONTS[t.font].css : 'var(--font)',
+      '--card-top': underWhite(t.primary),
       '--qr-r-card': r.card,
       '--qr-r-btn': r.btn,
       '--qr-r-pill': r.pill,

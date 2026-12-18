@@ -565,7 +565,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const stillCooking = order.items.some((i) => i.status !== 'cancelled' && i.status !== 'served');
     if (round2(order.total - order.paidAmount) <= 0) {
       // Paid in advance (mobile money): the ticket stays open until the last dish is served.
-      if (opts.keepOpenUntilServed && stillCooking) order.prepaid = true;
+      // A delivery stays open until the rider has handed it over: closed, it could no longer leave.
+      if ((opts.keepOpenUntilServed && stillCooking) || toDeliver(order)) order.prepaid = true;
       else invoice = closePaid(ctx, order, customer, change, at);
     }
     store.save(S('orders'), order);
@@ -573,6 +574,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   }
 
   const orderView = (order) => order;
+  /** A delivery not handed over yet. */
+  function toDeliver(order) { return order.type === 'delivery' && !!order.delivery && !['delivered', 'cancelled'].includes(order.delivery.status); }
   function loadOrder(ctx, oid) {
     const order = ctx.store.find(S('orders'), ctx.company.id, oid);
     if (!order) throw new HttpError(404, 'order_not_found', 'Commande introuvable / Order not found');
@@ -804,7 +807,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       computeTotals(order, ctx.company.taxRate);
       // A ticket paid in advance closes by itself once everything is served.
       const live = order.items.filter((i) => i.status !== 'cancelled');
-      if (order.prepaid && live.length && live.every((i) => i.status === 'served') && round2(order.total - (order.paidAmount || 0)) <= 0) {
+      // (a delivery: once the rider has handed it over, see PATCH …/delivery).
+      if (order.prepaid && !toDeliver(order) && live.length && live.every((i) => i.status === 'served') && round2(order.total - (order.paidAmount || 0)) <= 0) {
         closePaid(ctx, order, null);
       }
       // A delivery whose dishes are all ready goes first to the nearest rider on duty.
@@ -813,7 +817,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (item.status === 'ready') {
         push(ctx.store, ctx.company, 'ready', order.type === 'delivery' ? 'deliveries' : 'plan', { fr: `Prêt à servir · ${placeFr(order)}`, en: `Ready to serve · ${placeEn(order)}` },
           { fr: lines([item]), en: lines([item]) }, { tag: `ready-${item.id}`, except: ctx.user.id });
-      } else if (item.status === 'served' && order.status === 'open' && allServed(order)) {
+      } else if (item.status === 'served' && order.status === 'open' && allServed(order) && round2(order.total - (order.paidAmount || 0)) > 0) {
         push(ctx.store, ctx.company, 'toCollect', 'cashier', { fr: `À encaisser · ${placeFr(order)}`, en: `To collect · ${placeEn(order)}` },
           { fr: `Tout est servi · ${order.number} · ${money(ctx.company, order.total - (order.paidAmount || 0))}`, en: `All served · ${order.number} · ${money(ctx.company, order.total - (order.paidAmount || 0))}` },
           { tag: `collect-${order.id}`, except: ctx.user.id });
@@ -1595,6 +1599,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     if (order.status === 'cancelled' || !live.length) status = 'cancelled';
     else if (order.delivery?.status === 'delivered') status = 'delivered';
     else if (order.delivery?.status === 'on_the_way') status = 'on_the_way';
+    // A delivery whose dishes left the kitchen still has to reach the guest.
+    else if (order.status === 'open' && toDeliver(order) && live.every((i) => i.status === 'ready' || i.status === 'served')) status = 'ready';
     else if (live.every((i) => i.status === 'served') || (!online && order.status === 'paid')) status = 'served';
     else if (live.every((i) => i.status === 'ready' || i.status === 'served')) status = 'ready';
     else if (live.some((i) => i.status !== 'new')) status = 'preparing';
