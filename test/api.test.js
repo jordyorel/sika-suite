@@ -2099,3 +2099,37 @@ test('an open table order moves to a free table, never onto a busy one', async (
   assert.equal(after.find((x) => x.id === free[1].id).orderId, o.body.id);
   await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
 });
+
+test('team: a manager adds and edits floor staff, never an account of their rank or above', async () => {
+  const add = (token, role, email) => call('POST', '/api/members', { token, body: { name: `Membre ${role}`, email, role, password: 'Password123' } });
+  const own = await add(owner, 'manager', 'mgr1@test.io');
+  assert.equal(own.status, 201);
+  const peer = await add(owner, 'manager', 'mgr2@test.io');
+  assert.equal(peer.status, 201);
+  const manager = (await call('POST', '/api/auth/login', { body: { email: 'mgr1@test.io', password: 'Password123' } })).body.token;
+
+  const hired = await add(manager, 'waiter', 'hired@test.io');
+  assert.equal(hired.status, 201);
+  for (const role of ['owner', 'admin', 'manager']) assert.equal((await add(manager, role, `${role}x@test.io`)).status, 400, role);
+
+  const members = (await call('GET', '/api/members', { token: manager })).body;
+  const boss = members.find((m) => m.role === 'owner');
+  const put = (id, body) => call('PUT', `/api/members/${id}`, { token: manager, body });
+  assert.equal((await put(hired.body.id, { role: 'cashier' })).status, 200);
+  assert.equal((await put(hired.body.id, { active: false })).status, 200);
+  // No way up: promoting someone, or taking over the account of a peer or of the owner.
+  for (const role of ['admin', 'manager']) assert.equal((await put(hired.body.id, { role })).status, 403, role);
+  for (const id of [boss.id, peer.body.id]) assert.equal((await put(id, { password: 'Hacked12345' })).status, 403);
+  assert.equal((await put(own.body.id, { role: 'waiter' })).status, 409);
+  assert.equal((await put(own.body.id, { name: 'Grâce' })).status, 200);
+  // The floor still has no access to the team.
+  assert.equal((await add(waiter, 'waiter', 'nope@test.io')).status, 403);
+});
+
+test('restaurant barman: takes orders, but does not take payment', async () => {
+  const free = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body.find((x) => x.status === 'free');
+  const o = await call('POST', '/api/m/restaurant/orders', { token: barman, body: { tableId: free.id, items: [{ productId: ids.prod2, qty: 1 }] } });
+  assert.equal(o.status, 201);
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: barman, body: { payments: [{ method: 'cash', amount: o.body.total }] } })).status, 403);
+  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
+});

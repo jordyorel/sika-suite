@@ -828,6 +828,11 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // =========================================================================
   const memberView = (u) => ({ ...publicUser(u), online: !!u.lastSeenAt && Date.now() - new Date(u.lastSeenAt) < ONLINE_MS });
 
+  // A manager runs the floor team, never the people of their rank or above: otherwise they could
+  // give themselves an administrator account, or take over the owner's by changing its password.
+  const ABOVE_MANAGER = ['owner', 'admin', 'manager'];
+  const outOfReach = (ctx, role) => !ctx.can('*') && ABOVE_MANAGER.includes(role);
+
   router.add('GET', '/api/members', (ctx) => {
     ctx.need('core.users');
     return store.listUsers(ctx.company.id).sort((a, b) => a.name.localeCompare(b.name)).map(memberView);
@@ -844,6 +849,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (String(b.password || '').length < 8) errors.password = 'min:8';
     if (!ROLES[b.role] || !ROLES[b.role].assignable) errors.role = 'option';
     if (b.role === 'admin' && ctx.user.role !== 'owner') errors.role = 'option';
+    if (outOfReach(ctx, b.role)) errors.role = 'option';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
     if (!isSandbox(ctx.company) && store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
     // Demo: the account is made with a fictional address (nobody is invited, no real address is taken).
@@ -866,10 +872,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const b = ctx.body || {};
     const self = target.id === ctx.user.id;
     if (target.role === 'owner' && ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Accès refusé / Forbidden');
+    if (!self && outOfReach(ctx, target.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire ou un administrateur peut modifier ce compte / Only the owner or an administrator can change this account');
     if (b.role !== undefined) {
       if (self) throw new HttpError(409, 'self_role', 'Vous ne pouvez pas changer votre propre rôle / You cannot change your own role');
       if (!ROLES[b.role] || (!ROLES[b.role].assignable)) throw new HttpError(400, 'validation', 'Rôle invalide / Invalid role', { fields: { role: 'option' } });
       if (b.role === 'admin' && ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Seul le propriétaire peut nommer un administrateur / Only the owner can appoint administrators');
+      if (outOfReach(ctx, b.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire ou un administrateur peut donner ce rôle / Only the owner or an administrator can give this role');
       target.role = b.role;
     }
     if (b.active !== undefined) {

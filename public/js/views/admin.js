@@ -101,7 +101,11 @@ function actionLabel(a) {
    ============================================================================ */
 export async function membersPage({ content, user }) {
   const meta = state.meta;
-  const assignable = meta.roles.filter((r) => r.assignable && (r.id !== 'admin' || user.role === 'owner'));
+  // Same rule as the server: a manager only handles the accounts below their rank (and their own).
+  const full = user.perms.includes('*');
+  const inReach = (role) => full || !['owner', 'admin', 'manager'].includes(role);
+  const assignable = meta.roles.filter((r) => r.assignable && (r.id !== 'admin' || user.role === 'owner') && inReach(r.id));
+  const canEdit = (m) => m.id === user.id || inReach(m.role);
   const host = h('div', {}, loading());
   content.append(pageHead(t('Équipe & rôles', 'Team & roles'),
     t('Chaque membre accède uniquement aux modules et actions de son rôle.', 'Each member only accesses the modules and actions of their role.'),
@@ -122,7 +126,7 @@ export async function membersPage({ content, user }) {
         { label: 'E-mail', render: (m) => m.email },
         { label: t('Rôle', 'Role'), render: (m) => badge(lbl(ROLE_LABEL[m.role]) || m.role, m.role === 'owner' ? 'ok' : '') },
         { label: t('Statut', 'Status'), render: (m) => m.active ? t('Actif', 'Active') : badge(t('Désactivé', 'Disabled'), 'danger') },
-        { label: '', className: 'right', render: (m) => h('div', { class: 'row-actions' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEdit(m) }, icon('edit'), t('Modifier', 'Edit'))) },
+        { label: '', className: 'right', render: (m) => canEdit(m) ? h('div', { class: 'row-actions' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEdit(m) }, icon('edit'), t('Modifier', 'Edit'))) : null },
       ], members, { rowKey: (m) => m.id }));
     } catch (err) { clear(host).append(empty(err.message)); }
   }
@@ -170,11 +174,11 @@ export async function membersPage({ content, user }) {
 // Default permission lists shown in the roles reference (mirrors server/src/roles.js).
 const ROLE_PERMS = {
   owner: ['*'], admin: ['*'],
-  manager: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise'],
+  manager: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise', 'core.users'],
   cashier: ['restaurant.pos', 'restaurant.cash', 'bar.pos', 'bar.cash'],
   waiter: ['restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve'],
   kitchen: ['restaurant.kitchen', 'bar.kitchen'],
-  barman: ['restaurant.bar', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
+  barman: ['restaurant.bar', 'restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
   driver: ['restaurant.deliver', 'bar.deliver'],
   accountant: ['restaurant.reports', 'bar.reports'],
   employee: ['restaurant.read', 'bar.read'],

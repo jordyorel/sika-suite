@@ -156,11 +156,11 @@ Mêmes mécanismes que le restaurant, plus :
 | --- | --- |
 | Propriétaire | Tout |
 | Administrateur | Tout (ne peut pas être créé/supprimé par un manager) |
-| Manager | Restaurant ou bar, paramètres, supervision |
+| Manager | Restaurant ou bar, paramètres, supervision, équipe (sauf propriétaire, administrateurs et autres managers) |
 | Caissier | Restaurant & bar : lecture, commandes, caisse, factures |
 | Serveur | Restaurant & bar : lecture, commandes, service |
 | Cuisinier | Restaurant : cuisine (KDS) |
-| Barman | Bar : préparation, commandes, caisse |
+| Barman | Restaurant : boissons, commandes, service. Bar : préparation, commandes, service, caisse |
 | Comptable | Rapports de ventes |
 | Employé | Lecture seule |
 

@@ -13,7 +13,8 @@ export const ROLES = {
   },
   manager: {
     label: { fr: 'Manager', en: 'Manager' },
-    perms: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise'],
+    // Also runs the team (core.users), below their own rank only: see /api/members.
+    perms: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise', 'core.users'],
     assignable: true,
   },
   cashier: {
@@ -36,8 +37,8 @@ export const ROLES = {
   },
   barman: {
     label: { fr: 'Barman', en: 'Bartender' },
-    // Behind the bar: the drinks screen. In a bar, lounge or club also takes orders, serves and takes payment.
-    perms: ['restaurant.bar', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
+    // Behind the bar: the drinks screen, takes orders and serves. In a bar, lounge or club also takes payment.
+    perms: ['restaurant.bar', 'restaurant.pos', 'restaurant.serve', 'bar.pos', 'bar.serve', 'bar.bar', 'bar.cash'],
     assignable: true,
   },
   driver: {
