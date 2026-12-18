@@ -1,5 +1,5 @@
 // Guest journey, without an account. Two ways in:
-//   #/qr/<module>/<companyId>/<tableKey>[/<screen>[/<key>]]  scanned at a table (eat in)
+//   #/table/<module>/<companyId>/<tableKey>[/<screen>[/<key>]]  a table's page (eat in, once scanned)
 //   #/r/<slug>[/<screen>[/<key>]]                             public page at a fixed address
 //                                                             (/r/<slug>): takeaway and delivery
 // Screens: (home) venue page + menu · /panier cart and payment · /suivi/<key> live follow-up ·
@@ -113,7 +113,7 @@ window.addEventListener('message', (e) => {
 const currentTheme = (menu) => previewTheme || menu.company.theme || { primary: menu.company.accentColor };
 
 // ---- on site or from home ----------------------------------------------------------------
-// The printed QR opens /t/…: the phone then asks the server for a pass, kept for a few hours. The
+// The printed QR opens /t/… (the older ones /#/qr/…): the phone then asks the server for a pass, kept for a few hours. The
 // same table's link without a pass (copied, sent, opened the next day) is an order from elsewhere.
 const visitKey = (cid) => `sika-visit:${cid}`;
 const SCAN = 'sika-scan';
@@ -149,7 +149,7 @@ export async function renderPublicQr(root, parts, query, ctl) {
     }
   }
   const pass = visitPass(cid, tableId);
-  return renderGuest(root, { mod, cid, tableId: pass ? tableId : null, pass, tableLink: !pass, home: `#/qr/${enc(mod)}/${enc(cid)}/${enc(tableId)}`, screen, arg }, query, ctl);
+  return renderGuest(root, { mod, cid, tableId: pass ? tableId : null, pass, tableLink: !pass, home: `#/table/${enc(mod)}/${enc(cid)}/${enc(tableId)}`, screen, arg }, query, ctl);
 }
 
 /** Public page at a fixed address: takeaway and delivery. */

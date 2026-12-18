@@ -361,8 +361,15 @@ async function route() {
   // (offline copy of the app): turn the path into the page's own address.
   const path = /^\/(t|r|d)\/(.+?)\/?$/.exec(location.pathname);
   if (path?.[1] === 't') tableScanned(path[2]);
-  if (path) { history.replaceState(null, '', `/#/${{ t: 'qr', r: 'r', d: 'demo/rejoindre' }[path[1]]}/${path[2]}`); }
+  if (path) { history.replaceState(null, '', `/#/${{ t: 'table', r: 'r', d: 'demo/rejoindre' }[path[1]]}/${path[2]}`); }
   const { parts, query } = parseHash();
+  // QR codes printed before the /t/… addresses open /#/qr/…: a scan too. The address shown from
+  // then on is /#/table/…, so the one a guest copies and sends is never taken for a scan.
+  if (parts[0] === 'qr') {
+    if (parts.length === 4) tableScanned(parts.slice(1).join('/'));
+    parts[0] = 'table';
+    history.replaceState(null, '', location.hash.replace(/^#\/qr\//, '#/table/'));
+  }
   const [first] = parts;
   const ctl = lifecycle();
 
@@ -380,7 +387,7 @@ async function route() {
       return go('/');
     }
   }
-  if (first === 'qr') {
+  if (first === 'table') {
     root.dataset.view = 'public';
     return renderPublicQr(root, parts.slice(1), query, ctl);
   }

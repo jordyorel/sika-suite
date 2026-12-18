@@ -1,5 +1,5 @@
 // On site, or from home? Scanning a table's printed QR (/t/…) gives the phone a pass, signed here
-// and valid for a few hours. The address shown afterwards (/#/qr/…) does not carry it: copied, sent
+// and valid for a few hours. The address shown afterwards (/#/table/…) does not carry it: copied, sent
 // to a friend or opened again the next day, it is no longer "at the table".
 import crypto from 'node:crypto';
 import { newToken } from './security.js';
