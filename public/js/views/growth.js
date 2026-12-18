@@ -187,7 +187,7 @@ async function deliveries(ctx) {
         actions.push(h('button', { class: 'btn btn-primary btn-lg', type: 'button', onclick: () => set({ take: true }) }, icon('scooter'), t('Prendre la course', 'Take this run')));
         if (offeredToMe) actions.push(h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => set({ decline: true }) }, t('Pas dispo', 'Not available')));
       }
-      else if (d.status === 'pending') actions.push(h('button', { class: 'btn btn-primary', type: 'button', disabled: rider && !ready, onclick: () => set({ status: 'on_the_way' }) }, icon('scooter'), rider ? t('Je pars', 'I’m leaving') : t('Le livreur part', 'Rider leaves')));
+      else if (d.status === 'pending') actions.push(h('button', { class: 'btn btn-primary', type: 'button', disabled: rider ? !ready : !(d.driverId || d.driver), onclick: () => set({ status: 'on_the_way' }) }, icon('scooter'), rider ? t('Je pars', 'I’m leaving') : d.driverId || d.driver ? t('Le livreur part', 'Rider leaves') : t('Choisissez d’abord un livreur', 'Pick a rider first')));
       else if (d.status === 'on_the_way') actions.push(h('button', { class: 'btn btn-primary', type: 'button', onclick: () => set({ status: 'delivered' }) }, icon('check'), t('Livrée', 'Delivered')));
     }
     if (canPay && canRefund(o)) actions.push(h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler et rembourser', 'Cancel and refund')));

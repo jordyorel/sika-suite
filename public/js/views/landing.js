@@ -1,6 +1,6 @@
 // Public landing page: value proposition, the kinds of venues served, calls to action.
 import { t, state, get, post, setToken } from '../core.js';
-import { h, icon, clear, toast, carousel } from '../ui.js';
+import { h, icon, clear, toast, carousel, sikaBrand } from '../ui.js';
 
 const FEATURES = [
   { icon: 'shield', fr: ['Un espace sécurisé par établissement', 'Chaque établissement dispose de son propre espace, isolé et protégé. Mots de passe hachés, sessions expirables.'],
@@ -73,7 +73,7 @@ export function renderLanding(root, { changeLang, go }) {
   }, icon('menu'));
   const nav = h('header', { class: 'topnav' },
     h('div', { class: 'wrap' },
-      h('a', { class: 'brand brand-logo', href: '#/' }, logo(), h('span', {}, 'Sika ', h('span', { class: 'grad' }, 'Suite'))),
+      sikaBrand('#/'),
       menu,
       h('div', { class: 'nav-actions' },
         langPick,
@@ -239,20 +239,6 @@ export function renderLanding(root, { changeLang, go }) {
       h('span', {}, t('Données chiffrées au repos & sessions sécurisées', 'Protected sessions & hashed credentials'))));
 
   clear(root).append(h('div', { class: 'landing' }, nav, hero, slides, modules, features, demo, cta, footer));
-}
-
-// The Sika mark: a swoosh "S" with a few pixels, in the brand gradient.
-function logo() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 48 40');
-  svg.setAttribute('class', 'logo-mark');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = `<defs><linearGradient id="sk-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#4c1d95"/></linearGradient></defs>
-    <path fill="url(#sk-g)" d="M33 7c-9-3-21-1-22 6-1 6 9 7 15 9 6 2 4 7-3 8-6 1-14-1-19-5 3 7 13 11 22 10 10-1 15-6 13-12-2-5-9-6-15-8-5-1-6-4-1-5 4-1 8 0 11 2z"/>
-    <path fill="none" stroke="url(#sk-g)" stroke-width="3" stroke-linecap="round" d="M2 30c10 6 28 5 40-6"/>
-    <rect x="37" y="2" width="4" height="4" rx="1" fill="#a855f7"/><rect x="43" y="6" width="3" height="3" rx=".8" fill="#c084fc"/><rect x="41" y="10" width="2.5" height="2.5" rx=".6" fill="#7c3aed"/>`;
-  return svg;
 }
 
 // Small revenue curve for the floating card of the hero.

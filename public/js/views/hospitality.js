@@ -7,7 +7,7 @@ import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toa
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
-import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_TEMPLATES } from '../qr-card.js';
+import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_HD, QR_PRINT, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
 import { keepOrder, keepPayment, pendingOrders, pendingPaid } from '../offline.js';
@@ -498,7 +498,7 @@ async function pos(ctx) {
         h('span', {}, h('b', {}, `${i.qty} × ${i.name}`), i.note ? h('div', { class: 'small', style: { color: 'var(--warn)', fontStyle: 'italic' } }, i.note) : null),
         h('span', { class: 'gap', style: { justifyContent: 'flex-end' } },
           badge(lbl(STATUS_LABEL[i.status]), STATUS_TONE[i.status] || ''),
-          i.status === 'ready' && (canServe || canPay) ? h('button', { class: 'btn btn-sm btn-soft', type: 'button', onclick: () => patchItem(i, 'served') }, t('Servi', 'Served')) : null,
+          i.status === 'ready' && order?.type !== 'delivery' && (canServe || canPay) ? h('button', { class: 'btn btn-sm btn-soft', type: 'button', onclick: () => patchItem(i, 'served') }, t('Servi', 'Served')) : null,
           i.status === 'new' && (canOrder || canPay) ? h('button', { class: 'icon-btn', type: 'button', title: t('Retirer', 'Remove'), 'aria-label': t('Retirer', 'Remove'), onclick: () => cancelItem(i) }, icon('close')) : null),
         h('span', { class: 'right small', style: { gridColumn: '2' } }, fmtMoney(i.qty * i.unitPrice))))) : null,
       lines.length ? h('div', { class: 'ticket-lines' }, ...lines.map((l, idx) => h('div', { class: 'ticket-line' },
@@ -879,6 +879,9 @@ async function kitchen(ctx, station = 'kitchen') {
     const oldest = Math.min(...list.map((i) => new Date(i.createdAt)));
     const minutes = (Date.now() - oldest) / 60000;
     const allowed = status !== 'ready' || canServe;
+    // A delivery is not served: once ready, a rider takes it (Deliveries screen).
+    const leaves = status === 'ready' && first.type === 'delivery';
+    const label = () => (status === 'ready' && first.type === 'takeaway' ? [icon('check'), t('Remise au client', 'Handed over')] : actionLabel(status));
     const guest = list.find((i) => i.source === 'qr' && i.customerName);
     return h('article', { class: `kcard${minutes > 15 ? ' late' : ''}` },
       h('div', { class: 'khead' },
@@ -889,9 +892,10 @@ async function kitchen(ctx, station = 'kitchen') {
       first.source === 'qr' ? h('div', { class: 'ksource' }, badge('QR', ''), guest ? h('span', {}, guest.customerName) : null) : null,
       h('ul', { class: 'klines' }, ...list.map((i) => h('li', {},
         h('div', {}, h('b', { class: 'kqty' }, `${i.qty}×`), h('span', {}, i.name), i.note ? h('div', { class: 'note' }, i.note) : null),
-        allowed && list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => move(i, next(status)), 'aria-label': `${actionLabel(status).at(-1)} ${i.name}` }, ...actionLabel(status).slice(0, 1)) : null))),
-      allowed ? h('button', { class: `btn ${status === 'ready' ? 'btn-soft' : 'btn-primary'} btn-sm kall`, type: 'button', onclick: () => moveAll(list, next(status)) },
-        ...actionLabel(status), list.length > 1 ? h('span', { class: 'kall-n' }, t(`(${list.length} plats)`, `(${list.length} dishes)`)) : null) : null);
+        allowed && !leaves && list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => move(i, next(status)), 'aria-label': `${label().at(-1)} ${i.name}` }, ...label().slice(0, 1)) : null))),
+      leaves ? (canServe ? h('a', { class: 'btn btn-primary btn-sm kall', href: `#/app/${mod.id}/deliveries` }, icon('scooter'), t('Confier au livreur', 'Give to the rider')) : null)
+        : allowed ? h('button', { class: `btn ${status === 'ready' ? 'btn-soft' : 'btn-primary'} btn-sm kall`, type: 'button', onclick: () => moveAll(list, next(status)) },
+        ...label(), list.length > 1 ? h('span', { class: 'kall-n' }, t(`(${list.length} plats)`, `(${list.length} dishes)`)) : null) : null);
   }
 
   async function moveAll(list, status) {
@@ -997,6 +1001,7 @@ async function cashier(ctx) {
       const stage = (o) => {
         const items = (o.items || []).filter((i) => i.status !== 'cancelled');
         if (o.delivery?.status === 'on_the_way' || o.delivery?.status === 'picked_up') return badge(t('En livraison', 'Out for delivery'), 'info');
+        if (o.type === 'delivery' && o.delivery?.status === 'pending' && items.length && items.every((i) => ['ready', 'served'].includes(i.status))) return badge(o.delivery.driver ? t('Prête, livreur à faire partir', 'Ready, rider to leave') : t('Prête, livreur à choisir', 'Ready, pick a rider'), 'warn');
         if (items.length && items.every((i) => i.status === 'served')) return badge(t('Servie', 'Served'), 'ok');
         if (items.length && items.every((i) => ['ready', 'served'].includes(i.status))) return badge(t('Prête', 'Ready'), 'ok');
         if (items.some((i) => i.status !== 'new')) return badge(t('En préparation', 'Being prepared'), 'info');
@@ -1312,8 +1317,8 @@ async function qr(ctx) {
   }
 
   /** Draws one table QR in the chosen template and returns a PNG data URL. */
-  function render(tb) {
-    return renderQrCard({ url: urlFor(tb.key), venue: company.name, table: tb.name, style, logo: logoImg, fontCss });
+  function render(tb, scale = 1) {
+    return renderQrCard({ scale, url: urlFor(tb.key), venue: company.name, table: tb.name, style, logo: logoImg, fontCss });
   }
 
   async function copy(text) {
@@ -1322,7 +1327,7 @@ async function qr(ctx) {
   }
 
   function downloadPng(tb) {
-    const a = h('a', { href: render(tb), download: `QR-${company.name}-${tb.name}.png`.replace(/[^\w.-]+/g, '_') });
+    const a = h('a', { href: render(tb, QR_HD), download: `QR-${company.name}-${tb.name}.png`.replace(/[^\w.-]+/g, '_') });
     document.body.append(a); a.click(); a.remove();
   }
 
@@ -1331,7 +1336,7 @@ async function qr(ctx) {
       title: t('QR codes des tables', 'Table QR codes'),
       wide: true,
       body: h('div', { class: `qr-print qr-print-${style.template}`, style: { '--qr-print-w': QR_TEMPLATES[style.template]?.printWidth || '70mm' } },
-        ...tables.map((tb) => h('img', { src: render(tb), alt: tb.name }))),
+        ...tables.map((tb) => h('img', { src: render(tb, QR_PRINT), alt: tb.name }))),
       actions: [h('button', { class: 'btn btn-primary no-print', type: 'button', onclick: () => window.print() }, icon('print'), t('Imprimer', 'Print'))],
     });
   }

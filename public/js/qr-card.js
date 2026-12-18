@@ -12,6 +12,11 @@ export const QR_TEMPLATES = {
   a6: { name: ['Affichette A6', 'A6 flyer'], hint: ['105 × 148 mm, avec les 3 étapes pour commander.', '105 × 148 mm, with the 3 steps to order.'], printWidth: '105mm' },
 };
 
+/** Downloaded file: 4 times the screen size, over 600 dots per inch at the printed width. */
+export const QR_HD = 4;
+/** Printing every table at once: over 300 dots per inch, light enough for a phone to hold them all. */
+export const QR_PRINT = 2;
+
 export const DEFAULT_QR_STYLE = {
   color: '#1b0b3d', frame: '#6d28d9', text: 'Scannez pour voir la carte et commander', logo: true,
   dots: 'rounded', corners: 'rounded', gradient: false, color2: '#6d28d9', template: 'card',
@@ -35,7 +40,8 @@ export async function ensureFont(font) {
 
 /**
  * Draws one table QR and returns a PNG data URL.
- * opts: { url, venue, table, style, logo (Image|null), fontCss }
+ * opts: { url, venue, table, style, logo (Image|null), fontCss, scale }
+ * scale: 1 on screen; QR_HD or QR_PRINT for paper (drawn at that size, not enlarged).
  */
 export function renderQrCard(opts) {
   if (typeof qrcode !== 'function') return '';
@@ -47,7 +53,20 @@ export function renderQrCard(opts) {
   if (tpl === 'sticker') sticker(cv, g, opts, style);
   else if (tpl === 'a6') a6(cv, g, opts, style);
   else card(cv, g, opts, style);
-  return cv.toDataURL('image/png');
+  return toPng(cv);
+}
+
+/** Sets the canvas to W × H drawing units, each `scale` pixels wide. */
+function setSize(cv, g, W, H, scale = 1) {
+  cv.width = W * scale; cv.height = H * scale;
+  g.scale(scale, scale);
+  g.imageSmoothingQuality = 'high';
+}
+/** The PNG, then the canvas memory is given back (phones keep little of it, and a venue has many tables). */
+function toPng(cv) {
+  const url = cv.toDataURL('image/png');
+  cv.width = 0; cv.height = 0;
+  return url;
 }
 
 const font = (opts, weight, size) => `${weight} ${size}px ${opts.fontCss || 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'}`;
@@ -56,7 +75,7 @@ const tableLabel = (name) => (/^(table|tab\.?)\s/i.test(name) ? name : `${t('Tab
 
 function card(cv, g, opts, style) {
   const W = 600, H = 820, pad = 36, band = 110;
-  cv.width = W; cv.height = H;
+  setSize(cv, g, W, H, opts.scale);
   g.fillStyle = style.frame; roundRect(g, 0, 0, W, H, 40); g.fill();
   g.fillStyle = '#ffffff'; roundRect(g, 18, band, W - 36, H - band - 130, 28); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -77,7 +96,7 @@ function card(cv, g, opts, style) {
 
 function sticker(cv, g, opts, style) {
   const S = 640;
-  cv.width = S; cv.height = S;
+  setSize(cv, g, S, S, opts.scale);
   const c = S / 2;
   g.fillStyle = style.frame; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(c, c, c - 26, 0, Math.PI * 2); g.fill();
@@ -99,7 +118,7 @@ function sticker(cv, g, opts, style) {
 
 function a6(cv, g, opts, style) {
   const W = 840, H = 1184, pad = 56; // 105 × 148 mm
-  cv.width = W; cv.height = H;
+  setSize(cv, g, W, H, opts.scale);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
   g.fillStyle = style.frame; g.fillRect(0, 0, W, 230);
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -136,18 +155,19 @@ function tent(opts, style) {
   // Two copies of the card on one sheet; the top one upside down, so it reads right once folded.
   const one = document.createElement('canvas');
   card(one, one.getContext('2d'), opts, style);
-  const gap = 60, W = one.width, H = one.height * 2 + gap;
+  const gap = 60, k = opts.scale || 1, W = one.width / k, h1 = one.height / k, H = h1 * 2 + gap;
   const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
+  setSize(cv, g, W, H, k);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-  g.save(); g.translate(W, one.height); g.rotate(Math.PI); g.drawImage(one, 0, 0); g.restore();
-  g.drawImage(one, 0, one.height + gap);
+  g.save(); g.translate(W, h1); g.rotate(Math.PI); g.drawImage(one, 0, 0, W, h1); g.restore();
+  g.drawImage(one, 0, h1 + gap, W, h1);
+  one.width = 0; one.height = 0;
   g.strokeStyle = '#9ca3af'; g.setLineDash([14, 10]); g.lineWidth = 2;
-  g.beginPath(); g.moveTo(0, one.height + gap / 2); g.lineTo(W, one.height + gap / 2); g.stroke();
+  g.beginPath(); g.moveTo(0, h1 + gap / 2); g.lineTo(W, h1 + gap / 2); g.stroke();
   g.setLineDash([]); g.fillStyle = '#6b7280'; g.font = body(600, 18); g.textAlign = 'right'; g.textBaseline = 'middle';
-  g.fillText(t('pliez ici', 'fold here'), W - 12, one.height + gap / 2 - 14);
-  return cv.toDataURL('image/png');
+  g.fillText(t('pliez ici', 'fold here'), W - 12, h1 + gap / 2 - 14);
+  return toPng(cv);
 }
 
 /** The QR itself: modules, finder patterns, optional gradient and logo. */

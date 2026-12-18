@@ -521,6 +521,9 @@ test('establishment types: one engine per type, no business module', async () =>
   assert.equal(meta.body.modules[0].name.fr, 'Boîte de nuit');
   assert.equal((await call('GET', '/api/m/enterprise/clients', { token: owner })).status, 404);
   assert.ok(!meta.body.roles.some((r) => r.id === 'hr'));
+  // A nightclub only serves on site: no takeaway, no delivery, even through the API.
+  const away = await call('POST', `/api/public/bar/${meta.body.company.id}/order`, { body: { mode: 'takeaway', items: [] } });
+  assert.equal(away.body.error.code, 'on_site_only');
   const bad = await call('PUT', '/api/company', { token: other, body: { establishmentType: 'enterprise' } });
   assert.equal(bad.status, 400);
   const lounge = await call('PUT', '/api/company', { token: other, body: { establishmentType: 'lounge' } });
@@ -1882,8 +1885,13 @@ test('a paid delivery whose dishes are all marked served stays open until the ri
   await call('POST', `${url}/batches/${o.batches[0].id}/mobile-money`, { token: tk, body: { action: 'confirm' } });
   for (const status of ['preparing', 'ready', 'served']) await call('PATCH', `${url}/items/${o.items[0].id}`, { token: tk, body: { status } });
   assert.deepEqual([(await order()).status, (await guest()).status], ['open', 'ready'], 'it can still leave');
+  assert.equal((await guest()).canReview, false, 'no review before it arrives');
+  // The team is told it waits for a rider (not "ready to serve" at a table).
+  const alerts = async () => (await call('GET', '/api/m/restaurant/alerts', { token: tk })).body;
+  assert.deepEqual((await alerts()).toLeave.map((x) => [x.number, x.rider]), [[o.number, '']]);
   await call('PATCH', `${url}/delivery`, { token: tk, body: { driver: 'Paul' } });
   assert.equal((await call('PATCH', `${url}/delivery`, { token: tk, body: { status: 'on_the_way' } })).status, 200);
+  assert.deepEqual((await alerts()).toLeave, []);
   const going = await guest();
   assert.equal(going.status, 'on_the_way');
   assert.ok(going.delivery.onTheWayAt && going.delivery.minutes === 15 && going.delivery.location);

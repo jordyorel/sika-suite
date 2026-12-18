@@ -1,6 +1,6 @@
 // Sign in and account creation (establishment + owner). The owner picks the kind of place first.
 import { state, post, setToken, setLang, t, fieldErrorText } from '../core.js';
-import { h, icon, clear, langSwitch, toast } from '../ui.js';
+import { h, icon, clear, langSwitch, toast, sikaBrand } from '../ui.js';
 
 // Kinds of places (mirrors ESTABLISHMENT_TYPES in src/app.js).
 const TYPES = [
@@ -93,7 +93,7 @@ export function renderAuth(root, mode, { go, rerender }) {
   });
 
   const side = h('aside', { class: 'auth-side' },
-    h('a', { class: 'brand', href: '#/', style: { color: '#fff' } }, h('span', { class: 'brand-mark', style: { background: 'rgba(255,255,255,.18)' } }, icon('sparkle')), h('span', {}, 'SIKA SUITE')),
+    sikaBrand('#/', 'on-dark'),
     h('div', {},
       h('h2', {}, isRegister ? t('Votre espace est prêt en deux minutes', 'Your workspace is ready in two minutes') : t('Content de vous revoir', 'Good to see you again')),
       h('ul', {},
@@ -108,7 +108,7 @@ export function renderAuth(root, mode, { go, rerender }) {
 
   const box = h('div', { class: 'auth-box' },
     h('div', { class: 'gap', style: { justifyContent: 'space-between', marginBottom: '1.2rem' } },
-      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-mark' }, icon('sparkle')), h('span', {}, 'SIKA SUITE')),
+      sikaBrand('#/'),
       langSwitch((code) => { setLang(code); rerender(); })),
     h('h1', { style: { fontSize: '1.8rem' } }, isRegister ? t('Créer le compte de votre établissement', 'Create your venue account') : t('Connexion', 'Sign in')),
     h('p', { class: 'muted', style: { marginBottom: '1.4rem' } }, isRegister

@@ -7,7 +7,10 @@ export function h(tag, props = {}, ...children) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') {
+      // CSS variables (--name) are only taken by setProperty.
+      for (const [p, x] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, x); else el.style[p] = x; }
+    }
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, String(v));
@@ -139,6 +142,27 @@ export function icon(name, cls = '') {
 }
 
 /* ---------- Toasts ---------- */
+// The Sika mark: a swoosh "S" with a few pixels, in the brand gradient. Same drawing as favicon.svg
+// and the home screen icons (public/icons). Each copy has its own gradient id: a gradient that lives
+// in a hidden copy (closed menu) would otherwise leave the visible one uncoloured.
+let marks = 0;
+function sikaMark() {
+  const id = `sk-g${++marks}`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 48 40');
+  svg.setAttribute('class', 'logo-mark');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#4c1d95"/></linearGradient></defs>
+    <path fill="url(#${id})" d="M33 7c-9-3-21-1-22 6-1 6 9 7 15 9 6 2 4 7-3 8-6 1-14-1-19-5 3 7 13 11 22 10 10-1 15-6 13-12-2-5-9-6-15-8-5-1-6-4-1-5 4-1 8 0 11 2z"/>
+    <path fill="none" stroke="url(#${id})" stroke-width="3" stroke-linecap="round" d="M2 30c10 6 28 5 40-6"/>
+    <rect x="37" y="2" width="4" height="4" rx="1" fill="#a855f7"/><rect x="43" y="6" width="3" height="3" rx=".8" fill="#c084fc"/><rect x="41" y="10" width="2.5" height="2.5" rx=".6" fill="#7c3aed"/>`;
+  return svg;
+}
+
+/** The Sika logo (mark and name), the same on the home page, the sign-in page and the app menu. */
+export const sikaBrand = (href, cls = '') => h('a', { class: `brand brand-logo ${cls}`.trim(), href },
+  sikaMark(), h('span', {}, 'Sika ', h('span', { class: 'grad' }, 'Suite')));
+
 export function toast(message, kind = 'ok') {
   const box = document.getElementById('toasts');
   const el = h('div', { class: `toast ${kind}`, role: 'status' }, message);

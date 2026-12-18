@@ -34,11 +34,11 @@ function randomKey() {
 const STEPS = {
   table: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['Prête', 'Ready'], ['Servie', 'Served']],
   takeaway: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['Prête', 'Ready'], ['Retirée', 'Picked up']],
-  delivery: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['En route', 'On the way'], ['Livrée', 'Delivered']],
+  delivery: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['Prête', 'Ready'], ['En route', 'On the way'], ['Livrée', 'Delivered']],
 };
 const stepIndex = (o) => {
   const mode = o.mode || 'table';
-  if (mode === 'delivery') return { received: 0, preparing: 1, ready: 1, on_the_way: 2, delivered: 3, served: 3 }[o.status] ?? 0;
+  if (mode === 'delivery') return { received: 0, preparing: 1, ready: 2, on_the_way: 3, delivered: 4, served: 4 }[o.status] ?? 0;
   return { received: 0, preparing: 1, ready: 2, served: 3 }[o.status] ?? 0;
 };
 const ITEM_STATUS = {
@@ -61,7 +61,7 @@ const STATUS_TEXT = {
   delivery: {
     received: [['Commande reçue', 'Order received'], ['Elle vient d’arriver en cuisine.', 'It has just reached the kitchen.']],
     preparing: [['En préparation', 'Being prepared'], ['Le chef prépare votre commande.', 'The chef is preparing your order.']],
-    ready: [['Prête, le livreur arrive', 'Ready, rider on the way in'], ['Votre commande attend son livreur.', 'Your order is waiting for its rider.']],
+    ready: [['C’est prêt !', 'It’s ready!'], ['Votre commande attend son livreur.', 'Your order is waiting for its rider.']],
     on_the_way: [['En route', 'On the way'], ['Votre livreur arrive. Gardez votre téléphone à portée de main.', 'Your rider is coming. Keep your phone close.']],
     delivered: [['Livrée !', 'Delivered!'], ['Bon appétit, et merci pour votre commande.', 'Enjoy, and thank you for your order.']],
     served: [['Livrée !', 'Delivered!'], ['Bon appétit, et merci pour votre commande.', 'Enjoy, and thank you for your order.']],
@@ -213,7 +213,8 @@ async function renderGuest(root, route, query, ctl) {
   const info = menu.online || {};
   // Ways to order, always all shown: public page = delivery (first) or "I pick it up";
   // at a table = eat in (first), takeaway (packed and handed over) or delivery to an address.
-  const modes = online ? ['delivery', 'takeaway'] : ['table', 'takeaway', 'delivery'];
+  // (a nightclub only serves on site: nothing to choose).
+  const modes = online ? ['delivery', 'takeaway'] : menu.company.profile?.type === 'nightclub' ? ['table'] : ['table', 'takeaway', 'delivery'];
   const tm = menu.tableModes || {};
   const modeOpen = (m) => (online ? !!info[m] : m === 'table' ? true : !!tm[m]);
   // Can the guest send an order right now (in the chosen way)?
@@ -370,7 +371,7 @@ async function renderGuest(root, route, query, ctl) {
     }
     if (tableLink) howTo.append(scanNote());
     if (venueOpen || online) {
-      howTo.append(modeSwitch(() => rerender()));
+      if (modes.length > 1) howTo.append(modeSwitch(() => rerender()));
       // Eating in needs no explanation; the other ways say in one line what they mean.
       if (online || mode !== 'table') howTo.append(modeInfo());
     }
@@ -719,7 +720,7 @@ async function renderGuest(root, route, query, ctl) {
       // ---- Where: table, pickup, or delivery address ----
       const where = [];
       if (venueOpen || online) {
-        where.push(h('div', { class: 'gx-step' }, h('h2', {}, t('Comment souhaitez-vous commander ?', 'How would you like to order?'))), modeSwitch(draw));
+        if (modes.length > 1) where.push(h('div', { class: 'gx-step' }, h('h2', {}, t('Comment souhaitez-vous commander ?', 'How would you like to order?'))), modeSwitch(draw));
         if (!modeOpen(mode)) where.push(modeInfo());
         else if (mode === 'delivery') {
           where.push(h('div', { class: 'gx-step' }, h('h2', {}, t('Où livrer ?', 'Where to deliver?'))));
@@ -1053,10 +1054,11 @@ async function renderGuest(root, route, query, ctl) {
       const idx = stepIndex(o);
       const done = ['served', 'delivered'].includes(o.status);
       const justSent = query.new === '1';
-      const [title, sub] = o.awaitingPayment
+      let [title, sub] = o.awaitingPayment
         ? !o.payment.provider ? [t('Passez à la caisse', 'Please go to the till'), forPrep(o, t(`Donnez le numéro ${o.number} et réglez ${fmtMoney(o.total)} : la cuisine commence dès que c’est payé, puis nous livrons.`, `Give the number ${o.number} and pay ${fmtMoney(o.total)}: the kitchen starts as soon as it is paid, then we deliver.`))]
         : [t('En attente de votre paiement', 'Waiting for your payment'), forPrep(o, t('Payez ci-dessous : la cuisine commence dès que le paiement est vérifié.', 'Pay below: the kitchen starts as soon as the payment is checked.'))]
         : (STATUS_TEXT[m][o.status] || STATUS_TEXT[m].received).map((x) => forPrep(o, t(...x)));
+      if (m === 'delivery' && o.status === 'ready' && o.delivery?.rider) sub = t(`${o.delivery.rider}, votre livreur, va partir avec.`, `${o.delivery.rider}, your rider, is about to leave with it.`);
       // Estimated time for orders from the public page.
       let eta = null;
       if (m !== 'table' && !done && o.status !== 'cancelled' && !o.awaitingPayment) {
@@ -1078,9 +1080,9 @@ async function renderGuest(root, route, query, ctl) {
             h('div', {}, justSent && o.status === 'received' && !o.awaitingPayment ? h('small', { class: 'gx-kicker gx-sent-pop' }, h('span', { class: 'gx-sent-check', 'aria-hidden': 'true' }), t('Commande envoyée !', 'Order sent!')) : null,
               h('h2', {}, o.status === 'cancelled' ? (o.refund ? t('Annulée par le restaurant', 'Cancelled by the venue') : t('Commande annulée', 'Order cancelled')) : title),
               h('p', {}, o.status === 'cancelled' ? (o.refund ? refundNote(o.refund) : o.cancelledByGuest ? t('Vous avez annulé cette commande. Rien ne vous sera facturé.', 'You cancelled this order. You will not be charged.') : o.expiredUnpaid ? o.payment.provider ? t('Annulée automatiquement : le paiement Mobile Money n’a pas été reçu à temps. Si vous avez payé, appelez l’établissement avec votre référence.', 'Cancelled automatically: the mobile money payment did not arrive in time. If you paid, call the venue with your reference.') : t('Annulée automatiquement : elle n’a pas été réglée à la caisse à temps.', 'Cancelled automatically: it was not paid at the till in time.') : t('Adressez-vous à l’établissement.', 'Please contact the venue.')) : sub))),
-          o.status === 'cancelled' ? null : h('ol', { class: 'gx-steps gx-steps-live', style: { '--progress': `${done ? 100 : o.awaitingPayment ? 0 : Math.round((idx / (steps.length - 1)) * 100)}%` } }, ...steps.map((s, i) => {
+          o.status === 'cancelled' ? null : h('ol', { class: 'gx-steps gx-steps-live', style: { gridTemplateColumns: `repeat(${steps.length}, 1fr)` } }, ...steps.map((s, i) => {
             const st = i < idx || done ? 'done' : i === idx && !o.awaitingPayment ? 'now' : '';
-            const nowIcon = i === 0 ? 'receipt' : i === 1 ? (o.prep === 'bar' ? 'cocktail' : 'kitchen') : i === steps.length - 1 ? 'check' : m === 'delivery' ? 'scooter' : m === 'takeaway' ? 'bag' : 'bell';
+            const nowIcon = i === 0 ? 'receipt' : i === 1 ? (o.prep === 'bar' ? 'cocktail' : 'kitchen') : i === steps.length - 1 ? 'check' : m === 'delivery' ? (i === 2 ? 'bag' : 'scooter') : m === 'takeaway' ? 'bag' : 'bell';
             return h('li', { class: st }, h('span', { class: 'gx-dot' }, st === 'done' ? icon('check') : st === 'now' ? icon(nowIcon) : String(i + 1)), h('span', {}, forPrep(o, t(...s))));
           })),
           h('div', { class: 'gx-status-meta two' },

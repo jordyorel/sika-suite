@@ -11,13 +11,13 @@ const SOUND_KEY = 'sika_alert_sound';
 // Which events ring for which role. Badges on the tabs are shown to everyone concerned.
 const ROLE_EVENTS = {
   kitchen: ['toCook'],
-  barman: ['toCook', 'ready', 'qr', 'momo'],
-  waiter: ['ready', 'qr'],
-  driver: ['ready'],
-  cashier: ['qr', 'momo'],
-  manager: ['qr', 'momo', 'lowStock', 'review'],
-  admin: ['qr', 'momo', 'lowStock', 'review'],
-  owner: ['qr', 'momo', 'lowStock', 'review'],
+  barman: ['toCook', 'ready', 'qr', 'momo', 'toLeave'],
+  waiter: ['ready', 'qr', 'toLeave'],
+  driver: ['toLeave'],
+  cashier: ['qr', 'momo', 'toLeave'],
+  manager: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  admin: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  owner: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
 const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'] };
@@ -27,7 +27,7 @@ let modId = null;
 let who = ''; // venue + account: another sign-in starts from scratch
 let prev = null;
 let busy = false;
-let counts = { kitchen: 0, bar: 0, ready: 0, momo: 0 };
+let counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0 };
 let currentPage = '';
 
 export const soundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
@@ -57,7 +57,7 @@ export function stopAlerts() {
   modId = null;
   who = '';
   prev = null;
-  counts = { kitchen: 0, bar: 0, ready: 0, momo: 0 };
+  counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0 };
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) poll(); });
@@ -68,7 +68,7 @@ async function poll() {
   try {
     const now = await get(`/api/m/${modId}/alerts`);
     // Each preparation screen its own badge (older servers: everything on the kitchen).
-    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.ready?.length ?? 0, momo: now.momo?.length ?? 0 };
+    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0 };
     applyBadges();
     if (prev) notify(diff(prev, now));
     prev = now;
@@ -95,6 +95,11 @@ function diff(before, now) {
   for (const i of newOnes('ready')) {
     events.push({ type: 'ready', urgent: true, page: 'plan', icon: 'check',
       title: L ? 'Ready to serve' : 'Prêt à servir', text: `${i.place} · ${i.qty} × ${i.name}` });
+  }
+  for (const o of newOnes('toLeave')) {
+    events.push({ type: 'toLeave', urgent: true, page: 'deliveries', icon: 'scooter',
+      title: L ? 'Delivery ready to leave' : 'Livraison prête à partir',
+      text: [o.number, o.name, o.rider || (L ? 'pick a rider' : 'livreur à choisir')].filter(Boolean).join(' · ') });
   }
   for (const b of newOnes('qr')) {
     events.push({ type: 'qr', urgent: true, page: 'plan', icon: 'qr',
@@ -156,6 +161,7 @@ export function applyBadges() {
   set('bar', counts.bar);
   set('plan', counts.ready);
   set('cashier', counts.momo);
+  set('deliveries', counts.toLeave);
 }
 
 // ---- sound: a short two-note chime made with Web Audio (no file to download) ----------------

@@ -168,8 +168,6 @@ table.data tr:last-child td { border-bottom: 0; }
 .topnav .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; gap: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; letter-spacing: .06em; color: var(--ink); }
 .brand:hover { text-decoration: none; }
-.brand-mark { width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(135deg, var(--p-500), var(--p-900)); display: grid; place-items: center; color: #fff; box-shadow: 0 6px 18px -6px rgba(109, 40, 217, .7); }
-.brand-mark svg { width: 20px; height: 20px; }
 .brand small { font-weight: 600; letter-spacing: 0; color: var(--muted); margin-left: .15rem; }
 .nav-links { display: flex; gap: 1.6rem; font-weight: 600; color: var(--ink-2); }
 .nav-links a { color: var(--ink-2); }
@@ -788,7 +786,6 @@ h2 { font-size: 1.45rem; }
 /* Shell */
 .sidebar { background: #fff; border-right: 1px solid var(--line); padding-bottom: .6rem; }
 .sidebar .brand { padding: 1.25rem 1.3rem 1rem; font-size: .95rem; }
-.brand-mark { box-shadow: none; border-radius: 10px; width: 34px; height: 34px; }
 .side-company { margin: 0 .9rem .5rem; padding: .75rem .85rem; border-radius: 14px; background: linear-gradient(135deg, var(--p-50), #fff); border: 1px solid var(--line); }
 .side-section { text-transform: none; letter-spacing: 0; font-size: .76rem; font-weight: 650; color: #9a96b0; padding: 1.1rem 1.3rem .35rem; }
 .side-link { padding: .55rem .8rem; margin: 1px .7rem; border-radius: 10px; font-weight: 550; font-size: .9rem; color: #4a4562; position: relative; }
@@ -1511,6 +1508,10 @@ ol.steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: colum
 .brand-logo { letter-spacing: -.02em; font-size: 1.35rem; font-weight: 700; color: var(--p-950); gap: .45rem; }
 .brand-logo .grad { background: linear-gradient(120deg, var(--p-500), var(--p-800)); -webkit-background-clip: text; background-clip: text; }
 .logo-mark { width: 44px; height: 36px; flex: none; }
+.sidebar .brand-logo { font-size: 1.25rem; }
+.brand-logo.on-dark, .brand-logo.on-dark .grad { color: #fff; background: none; }
+.brand-logo.on-dark { gap: .7rem; }
+.brand-logo.on-dark .logo-mark { box-sizing: border-box; width: 48px; height: 48px; padding: 6px; border-radius: 14px; background: #fff; }
 .lang-pick { position: relative; display: inline-flex; align-items: center; gap: .35rem; font-weight: 650; color: var(--ink); padding: .4rem .5rem; border-radius: 10px; }
 .lang-pick select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font: inherit; color: inherit; padding: 0 1.1rem 0 0; margin-right: -1.1rem; cursor: pointer; }
 .lang-pick .ico:last-child { pointer-events: none; }
@@ -2759,9 +2760,9 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 .qr-page.gx .gx-upsell { margin: 1rem 0 .2rem; }
 .qr-page.gx .gx-upsell h3 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .6rem; font-size: 1rem; font-weight: 800; color: var(--accent); }
 .qr-page.gx .gx-upsell h3 .ico svg { width: 18px; height: 18px; }
-.qr-page.gx .gx-upsell-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 128px; gap: .6rem; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 0 1rem .3rem; scroll-snap-type: x mandatory; }
+.qr-page.gx .gx-upsell-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 140px; gap: .6rem; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 0 1rem .3rem; scroll-snap-type: x mandatory; }
 .qr-page.gx .gx-upsell-rail::-webkit-scrollbar { display: none; }
-.qr-page.gx .gx-upsell-card { scroll-snap-align: start; display: grid; gap: .3rem; text-align: left; font: inherit; color: var(--ink); background: var(--qr-surface); border: 1px solid var(--line); border-radius: 16px; padding: 5px 5px 8px; cursor: pointer; }
+.qr-page.gx .gx-upsell-card { scroll-snap-align: start; display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; text-align: left; font: inherit; color: var(--ink); background: var(--qr-surface); border: 1px solid var(--line); border-radius: 16px; padding: 5px 5px 8px; cursor: pointer; }
 .qr-page.gx .gx-upsell-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
 .qr-page.gx .gx-upsell-card b { font-size: .82rem; font-weight: 700; padding: 0 .2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qr-page.gx .gx-upsell-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 .1rem 0 .2rem; font-weight: 800; font-size: .85rem; color: var(--accent); }
@@ -2912,3 +2913,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .gx-live-note i { flex: none; }
 .gx-trip .gx-live-map { margin-top: 0; }
 .as-sheet.qr-themed .as-search, .as-sheet.qr-themed .as-back { background: var(--qr-surface-2); border: 1px solid var(--line); }
+
+/* iPhone zooms the whole page when a field written smaller than 16px is tapped: on touch screens,
+   every field of the app is at least 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea { font-size: max(16px, 1em) !important; }
+}

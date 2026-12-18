@@ -1,6 +1,6 @@
 // SIKA SUITE — client bootstrap, hash router and application shell.
 import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.js';
-import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
+import { h, icon, toast, clear, langSwitch, openModal, sikaBrand } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
 import { renderClientApp } from './views/client-app.js';
@@ -103,7 +103,7 @@ function shell(activeMod, activePage) {
   }
 
   clear(sidebar).append(
-    h('a', { class: 'brand', href: '#/app' }, brandMark(), h('span', {}, 'SIKA SUITE')),
+    sikaBrand('#/app'),
     h('div', { class: 'side-company' }, h('b', {}, company.name), h('small', {}, `${lbl(ROLE_LABEL[user.role]) || user.role} · ${company.currency}`),
       (meta.sites || []).length > 1 ? siteSwitch(meta.sites) : null),
     h('nav', { 'aria-label': t('Modules', 'Modules') }, ...navItems),
@@ -303,7 +303,6 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
 }
 
 let sideScroll = 0;
-const brandMark = () => h('span', { class: 'brand-mark' }, icon('sparkle'));
 const initials = (name) => (name || '?').replace(/\(.*?\)/g, ' ').split(/\s+/).filter((p) => /^\p{L}/u.test(p)).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
 
 async function logout() {

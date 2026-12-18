@@ -605,7 +605,9 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const out = [];
     for (const o of openOrdersOf(ctx.store, ctx.company.id)) {
       if (awaitingPayment(o)) continue;
+      const left = o.type === 'delivery' && o.delivery?.status === 'on_the_way';
       for (const i of o.items) {
+        if (left && i.status === 'ready') continue; // in the rider's bag, no longer waiting here
         if (i.status === 'served' || i.status === 'cancelled') continue;
         const station = stationOf(i);
         if (stations.includes(station)) out.push({ o, i, station });
@@ -653,8 +655,6 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const cid = ctx.company.id;
       const open = openOrdersOf(ctx.store, cid);
       const place = (o) => o.tableName || (o.type === 'delivery' ? 'Livraison' : 'À emporter');
-      const items = (pred) => open.flatMap((o) => o.items.filter(pred)
-        .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id })));
       const out = { at: new Date().toISOString() };
       if (ctx.can([`${id}.kitchen`, `${id}.bar`])) {
         // Not paid yet (online, mobile money to confirm): no ring in the kitchen until it is.
@@ -670,7 +670,17 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         for (const { i, station } of prepItems(ctx, ['kitchen', 'bar'].filter((st) => canStation(ctx, st)))) out.stations[station] += i.qty;
         out.cooking = out.stations.kitchen + out.stations.bar;
       }
-      if (ctx.can([`${id}.serve`, `${id}.pos`, cash])) out.ready = items((i) => i.status === 'ready');
+      if (ctx.can([`${id}.serve`, `${id}.pos`, cash])) {
+        // Deliveries are not served at a table: they wait for a rider, on their own screen.
+        out.ready = open.filter((o) => !toDeliver(o)).flatMap((o) => o.items.filter((i) => i.status === 'ready')
+          .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id })));
+      }
+      if (ctx.can([`${id}.serve`, `${id}.pos`, cash, deliver])) {
+        out.toLeave = open.filter((o) => toDeliver(o) && o.delivery.status === 'pending' && !awaitingPayment(o)
+          && o.items.some((i) => i.status !== 'cancelled') && o.items.every((i) => ['ready', 'served', 'cancelled'].includes(i.status))
+          && (!riderOnly(ctx) || o.delivery.driverId === ctx.user.id || (!o.delivery.driverId && !offeredElsewhere(o, ctx.user.id))))
+          .map((o) => ({ id: o.id, number: o.number, name: o.delivery.name || '', rider: o.delivery.driver || '' }));
+      }
       if (ctx.can(floor)) {
         out.qr = open.flatMap((o) => (o.batches || []).map((b) => ({
           id: b.id, orderId: o.id, place: place(o), name: b.customerName || '',
@@ -1031,7 +1041,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const stations = wanted.filter((st) => canStation(ctx, st));
       if (!stations.length) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied');
       return prepItems(ctx, stations).map(({ o, i, station }) => ({ station,
-        id: i.id, orderId: o.id, orderNumber: o.number, tableName: o.tableName || (o.type === 'delivery' ? `Livraison · ${o.delivery?.name || ''}`.trim() : o.type === 'takeaway' ? `À emporter${o.fromTable ? ` · table ${o.fromTable}` : ''}` : '—'),
+        id: i.id, orderId: o.id, orderNumber: o.number, type: o.type, tableName: o.tableName || (o.type === 'delivery' ? `Livraison · ${o.delivery?.name || ''}`.trim() : o.type === 'takeaway' ? `À emporter${o.fromTable ? ` · table ${o.fromTable}` : ''}` : '—'),
         customerName: i.customerName || o.customerName, source: i.source || o.source, name: i.name, qty: i.qty, note: i.note,
         status: i.status, createdAt: i.createdAt,
       })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -1530,6 +1540,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     if (batch.reviewId) return 'already_reviewed';
     const live = order.items.filter((i) => i.batchId === batch.id && i.status !== 'cancelled');
     if (!live.length) return 'cancelled';
+    if (order.status === 'open' && toDeliver(order)) return 'not_served'; // not in the guest's hands yet
     if (order.source === 'online' ? !live.every((i) => i.status === 'served') : !(live.every((i) => i.status === 'served') || batchPaid(order, batch) || order.status === 'paid')) return 'not_served';
     return null;
   }
@@ -1764,7 +1775,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         online: onlineInfo(c),
         onSite: here,
         // Scanned at a table: the guest may also take it away (packed) or have it delivered.
-        tableModes: here ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
+        // A nightclub only serves on site: no other way is offered.
+        tableModes: here && venueProfile(c).online ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
         popular: popularOf(ctx.store, c.id).ids,
         sold: popularOf(ctx.store, c.id).sold,
         collectCustomers: hasFeatureOf(c, 'customers'),
@@ -1798,6 +1810,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (already) return new Reply(200, submitted(already.order, already.batch, key, c));
 
       if (b.mode === 'takeaway' || b.mode === 'delivery') {
+        if (!venueProfile(c).online) throw new HttpError(400, 'on_site_only', 'Cet établissement sert seulement sur place / This venue only serves on site');
         if (!b.tableId) return onlineOrder(ctx, c, b, key, tokenHash, null);
         if (c.qrOrdering === false) throw new HttpError(403, 'ordering_closed', 'Commandes en ligne fermées : appelez un serveur / Online ordering is closed: please call a waiter');
         const from = resolveTable(ctx.store, c, b.tableId);
