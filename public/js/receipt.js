@@ -61,14 +61,14 @@ export function refundReceipt(order) {
   const why = { dish_unavailable: t('Plat indisponible', 'Dish unavailable'), no_rider: t('Pas de livreur', 'No rider'), unreachable: t('Client injoignable', 'Guest unreachable') }[r.reason] || r.note || '';
   return {
     title: t('Remboursement', 'Refund'),
-    number: r.reference,
+    number: r.reference || order.number,
     date: r.at,
     place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
     order: order.number,
     customer: order.customerName || '',
     lines: why ? [{ name: `${t('Motif', 'Reason')} : ${why}`, qty: 1, total: -r.amount }] : [],
     total: -r.amount,
-    payments: [{ label: PROVIDER[r.provider] || 'Mobile Money', amount: -r.amount, reference: r.reference }],
+    payments: [{ label: r.method === 'cash' ? lbl(METHOD_LABEL.cash) : PROVIDER[r.provider] || 'Mobile Money', amount: -r.amount, reference: r.reference }],
     change: 0,
   };
 }

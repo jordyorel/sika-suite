@@ -33,3 +33,14 @@
   from = "/r/*"
   to = "/index.html"
   status = 200
+
+# Table QR codes (/t/…) and the link that opens a demo on another device (/d/…): same thing.
+[[redirects]]
+  from = "/t/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/d/*"
+  to = "/index.html"
+  status = 200

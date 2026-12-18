@@ -230,6 +230,7 @@ test/api.test.js          tests d’API de bout en bout
 | `GET /api/m/:module/summary` · `plan` · `kitchen` · `orders` · `reports` · `closing` | Restaurant & bar |
 | `POST /api/m/:module/orders` · `…/:id/items` · `…/:id/pay` · `…/:id/cancel` | Commandes et paiements |
 | `PATCH /api/m/:module/orders/:id/items/:itemId` | Avancement d’un article |
+| `GET /api/public/:module/:companyId/visit?table=<clé QR>` | Laissez-passer « sur place » (6 h), demandé quand la page est ouverte depuis le QR imprimé `/t/…` ; sans lui, le lien d’une table se comporte comme la page en ligne |
 | `GET /api/public/:module/:companyId/menu?table=<clé QR>` · `POST …/order` | Commande par QR (public, limitée) |
 | `GET /api/public/:module/:companyId/track/:key` · `…/events` (SSE) | Suivi client, lecture ou flux en direct |
 | `GET /api/m/:module/qr-codes` · `POST /api/m/:module/tables/:id/qr/regenerate` | Clés QR des tables, révocation |

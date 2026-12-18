@@ -88,7 +88,7 @@ export async function appearancePage({ content, company, refreshMeta }) {
 
   // ---------- preview ----------
   const frame = table ? h('iframe', { class: 'ap-phone-screen', title: t('Aperçu de la page client', 'Guest page preview'),
-    src: `/#/qr/${mod}/${company.id}/${table.key}`, loading: 'lazy' }) : null;
+    src: `/t/${mod}/${company.id}/${table.key}`, loading: 'lazy' }) : null;
   const sendTheme = () => frame?.contentWindow?.postMessage({ type: 'sika-theme', theme }, location.origin);
   frame?.addEventListener('load', () => { setTimeout(sendTheme, 300); setTimeout(sendTheme, 1200); });
   const phone = h('div', { class: 'ap-phone' }, h('div', { class: 'ap-phone-notch' }),

@@ -1055,10 +1055,18 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
         return res.end('Not found');
       }
+      // Pictures and libraries are kept a day by the phone. Pages and code are checked each time, and
+      // sent again only if they changed (304 otherwise): an update shows at once, at little cost.
+      const etag = `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
+      const cache = { 'Cache-Control': /^\/(img|icons|vendor)\//.test(rel) ? 'public, max-age=86400' : 'no-cache', ETag: etag };
+      if (String(req.headers['if-none-match'] || '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)) {
+        res.writeHead(304, { ...cache, ...SECURITY_HEADERS });
+        return res.end();
+      }
       res.writeHead(200, {
         'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
         'Content-Length': stat.size,
-        'Cache-Control': 'no-cache',
+        ...cache,
         ...SECURITY_HEADERS,
       });
       fs.createReadStream(file).pipe(res);
@@ -1077,7 +1085,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Table QR codes carry a plain path (no "#"): some pages in between (link warnings, scanner
         // apps) drop what follows "#", and the guest would land on the home page instead of the menu.
         const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
-        if (table) { res.writeHead(302, { Location: `/#/qr/${table[1]}/${table[2]}/${table[3]}`, ...SECURITY_HEADERS }); return res.end(); }
+        // The page itself reads this address: it is how it knows the code was scanned (src/visit.js).
+        if (table) return serveStatic(req, res, '/');
         // Joining a demo copy from another device (code shown as a QR in the demo banner).
         const join = /^\/d\/([A-Za-z0-9_-]{8,40})\/?$/.exec(pathname);
         if (join) { res.writeHead(302, { Location: `/#/demo/rejoindre/${join[1]}`, ...SECURITY_HEADERS }); return res.end(); }

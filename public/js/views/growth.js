@@ -159,7 +159,9 @@ async function deliveries(ctx) {
     const landmark = d.landmark ?? (d.label && d.address !== d.label ? d.address : '');
     // Directions only on the customer's pin: a typed address is rarely known to map apps.
     const route = routeButton(d.location, { others: true, showApp: true });
-    const state = o.awaitingPayment ? badge(t('Paiement à vérifier', 'Payment to check'), 'warn')
+    // Ordered on site: the guest pays at the till, then it is cooked.
+    const tillFirst = o.awaitingPayment && (o.batches || []).some((b) => b.payment === 'counter');
+    const state = o.awaitingPayment ? badge(tillFirst ? t('À payer à la caisse', 'To pay at the till') : t('Paiement à vérifier', 'Payment to check'), 'warn')
       : d.status === 'pending' ? badge(ready ? t('Prête à partir', 'Ready to go') : t('En cuisine', 'In the kitchen'), ready ? 'ok' : 'warn')
         : badge(lbl(DELIVERY[d.status]), DELIVERY[d.status]?.tone || '');
 
@@ -189,7 +191,7 @@ async function deliveries(ctx) {
       else if (d.status === 'on_the_way') actions.push(h('button', { class: 'btn btn-primary', type: 'button', onclick: () => set({ status: 'delivered' }) }, icon('check'), t('Livrée', 'Delivered')));
     }
     if (canPay && canRefund(o)) actions.push(h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler et rembourser', 'Cancel and refund')));
-    if (canPay && o.status === 'open' && due > 0 && !o.awaitingPayment) actions.push(h('button', { class: 'btn btn-soft', type: 'button', onclick: () => openPayment(ctx, o.id, { onDone: refresh }) }, icon('cash'), t('Encaisser', 'Take payment')));
+    if (canPay && o.status === 'open' && due > 0 && (!o.awaitingPayment || tillFirst)) actions.push(h('button', { class: 'btn btn-soft', type: 'button', onclick: () => openPayment(ctx, o.id, { onDone: refresh }) }, icon('cash'), t('Encaisser', 'Take payment')));
     const offerNote = offeredToMe
       ? h('div', { class: 'run-offer' }, icon('bell'), h('span', {}, h('b', {}, t('Course proposée à vous', 'Run offered to you')), ` · ${d.offer.km != null ? `~${fmtKm(d.offer.km)} · ` : ''}${t(`encore ${offerLeft} s`, `${offerLeft} s left`)}`))
       : !rider && offerLeft > 0 ? h('div', { class: 'run-offer soft' }, icon('scooter'), h('span', {}, t(`Proposée à ${d.offer.name} (le plus proche) · encore ${offerLeft} s`, `Offered to ${d.offer.name} (nearest) · ${offerLeft} s left`)))
@@ -211,7 +213,7 @@ async function deliveries(ctx) {
         h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
           h('span', { class: 'muted' }, d.fee ? t(`dont livraison ${fmtMoney(d.fee)}`, `incl. delivery ${fmtMoney(d.fee)}`) : t('Livraison offerte', 'Free delivery')),
           h('b', {}, fmtMoney(o.total))),
-        o.awaitingPayment ? h('span', { class: 'muted' }, t('Mobile Money envoyé par le client : à confirmer dans Caisse avant de lancer la cuisine.', 'Mobile money sent by the customer: confirm it in Cashier before cooking.'))
+        o.awaitingPayment ? h('span', { class: 'muted' }, tillFirst ? t('Le client est sur place : il paie à la caisse, puis la cuisine commence.', 'The guest is at the venue: they pay at the till, then the kitchen starts.') : t('Mobile Money envoyé par le client : à confirmer dans Caisse avant de lancer la cuisine.', 'Mobile money sent by the customer: confirm it in Cashier before cooking.'))
           : due <= 0 ? badge(t('Déjà payée', 'Already paid'), 'ok') : badge(t(`À encaisser à la livraison : ${fmtMoney(due)}`, `To collect on delivery: ${fmtMoney(due)}`), 'warn'),
         d.driver && !rider ? h('span', { class: 'muted' }, `${t('Livreur', 'Rider')} : ${d.driver}`, d.riderAt && d.status === 'on_the_way' ? ` · ${t('position partagée', 'sharing position')}` : '') : null),
       assign,

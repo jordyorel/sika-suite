@@ -27,6 +27,25 @@ function append(el, children) {
  * Empty an element, then return a safe appender: null / undefined / false children are
  * dropped (a native append(null) would print the text "null").
  */
+/**
+ * Redraws part of a page while keeping the pictures already on screen: the same <img> elements are
+ * put back, so a tap never makes the photos blink or load again.
+ */
+export function keepImages(el, redraw) {
+  const before = [...el.querySelectorAll('img')];
+  const result = redraw();
+  const known = new Set(before);
+  const free = new Map();
+  for (const img of before) if (!img.isConnected) free.set(img.getAttribute('src'), [...(free.get(img.getAttribute('src')) || []), img]);
+  for (const img of el.querySelectorAll('img')) {
+    const old = known.has(img) ? null : free.get(img.getAttribute('src'))?.shift();
+    if (!old) continue;
+    old.className = img.className;
+    old.alt = img.alt;
+    img.replaceWith(old);
+  }
+  return result;
+}
 export const clear = (el) => {
   while (el.firstChild) el.removeChild(el.firstChild);
   return {

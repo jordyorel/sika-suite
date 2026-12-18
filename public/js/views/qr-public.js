@@ -6,13 +6,14 @@
 // /commandes orders sent from this phone · /avis guest reviews.
 // The journey is closed: no link ever leads to the SIKA SUITE home page, sign-in or the Sika app.
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
-import { h, icon, clear, loading, langSwitch, toast } from '../ui.js';
+import { h, icon, clear, keepImages, loading, langSwitch, toast } from '../ui.js';
 import { applyTheme } from '../theme.js';
 import { quoteDelivery, fmtKm, newMap, PIN_SVG, routeButton } from '../map.js';
 import { openAddressSheet } from '../address-sheet.js';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
-const MENU_TTL = 30_000;
+const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
+const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache = null; // { key, at, data }
 let reviewsCache = null; // latest reviews of the venue being shown
 const venueCache = new Map(); // slug → { module, companyId }
@@ -111,11 +112,44 @@ window.addEventListener('message', (e) => {
 });
 const currentTheme = (menu) => previewTheme || menu.company.theme || { primary: menu.company.accentColor };
 
-/** Scanned at a table. */
-export function renderPublicQr(root, parts, query, ctl) {
+// ---- on site or from home ----------------------------------------------------------------
+// The printed QR opens /t/…: the phone then asks the server for a pass, kept for a few hours. The
+// same table's link without a pass (copied, sent, opened the next day) is an order from elsewhere.
+const visitKey = (cid) => `sika-visit:${cid}`;
+const SCAN = 'sika-scan';
+let scanned = null;
+const setScan = (v) => { scanned = v; try { if (v) sessionStorage.setItem(SCAN, v); else sessionStorage.removeItem(SCAN); } catch { /* private mode */ } };
+const getScan = () => { try { return scanned || sessionStorage.getItem(SCAN); } catch { return scanned; } };
+/** The app was opened from a table's printed QR: "<module>/<companyId>/<tableKey>". */
+export function tableScanned(path) { setScan(path.split('/').slice(0, 3).join('/')); }
+const memoryVisit = {}; // when the browser keeps nothing
+function visitPass(cid, tableId) {
+  const v = memoryVisit[cid] || readJson(visitKey(cid), null);
+  return v?.table === tableId && Date.parse(v.until) > Date.now() ? v.pass : null;
+}
+function forgetVisit(cid) { delete memoryVisit[cid]; try { localStorage.removeItem(visitKey(cid)); } catch { /* nothing kept */ } }
+
+/** Page of a table: at the table (scanned), or its link opened from elsewhere. */
+export async function renderPublicQr(root, parts, query, ctl) {
   const [mod, cid, tableId, screen = '', arg = ''] = parts;
   if (!mod || !cid || !tableId) return fatal(root, t('Lien invalide. Scannez à nouveau le QR code de votre table.', 'Invalid link. Please scan your table’s QR code again.'));
-  return renderGuest(root, { mod, cid, tableId, home: `#/qr/${enc(mod)}/${enc(cid)}/${enc(tableId)}`, screen, arg }, query, ctl);
+  if (getScan() === `${mod}/${cid}/${tableId}`) {
+    clear(root).append(h('div', { class: 'qr-page' }, loading()));
+    try {
+      const res = await fetch(`/api/public/${enc(mod)}/${enc(cid)}/visit?table=${enc(tableId)}`, { cache: 'no-store' });
+      const body = await res.json();
+      if (body?.error?.code === 'demo_ended') return demoEnded(root);
+      if (!res.ok) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
+      memoryVisit[cid] = { table: tableId, ...body };
+      writeJson(visitKey(cid), memoryVisit[cid]);
+      menuCache = null;
+      setScan(null);
+    } catch (err) {
+      return fatal(root, err.message === 'Failed to fetch' || err.name === 'TypeError' ? t('Connexion impossible. Vérifiez votre réseau puis réessayez.', 'Cannot connect. Check your network and try again.') : err.message);
+    }
+  }
+  const pass = visitPass(cid, tableId);
+  return renderGuest(root, { mod, cid, tableId: pass ? tableId : null, pass, tableLink: !pass, home: `#/qr/${enc(mod)}/${enc(cid)}/${enc(tableId)}`, screen, arg }, query, ctl);
 }
 
 /** Public page at a fixed address: takeaway and delivery. */
@@ -139,31 +173,43 @@ export async function renderPublicVenue(root, parts, query, ctl) {
 }
 
 async function renderGuest(root, route, query, ctl) {
-  const { mod, cid, tableId, home, screen, arg } = route;
+  const { mod, cid, tableId, home, screen, arg, pass, tableLink } = route;
   const online = !tableId;
   // Opened from the Sika app (#/sika): the venue page shows a way back to it.
   const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
   root.dataset.view = 'public';
 
   const go = (sub = '') => { location.hash = sub ? `${home}/${sub}` : home; };
-  const rerender = () => renderGuest(root, route, query, ctl);
+  // Same screen drawn again (order type, language): the guest stays where they were on the page.
+  const rerender = () => {
+    const y = window.scrollY;
+    const done = keepImages(root, () => renderGuest(root, route, query, ctl));
+    window.scrollTo(0, y);
+    return done;
+  };
   const changeLang = (code) => { setLang(code); rerender(); };
   const api = `/api/public/${enc(mod)}/${enc(cid)}`;
 
   const cacheKey = `${mod}/${cid}/${tableId || 'online'}`;
-  if (!menuCache || menuCache.key !== cacheKey || Date.now() - menuCache.at > MENU_TTL) {
+  const readMenu = async () => {
+    const res = await fetch(`${api}/menu${tableId ? `?table=${enc(tableId)}` : ''}`, pass ? { headers: { 'X-Sika-Visit': pass } } : {});
+    return { ok: res.ok, body: await res.json() };
+  };
+  const age = menuCache?.key === cacheKey ? Date.now() - menuCache.at : Infinity;
+  if (age > MENU_MAX) {
     clear(root).append(h('div', { class: 'qr-page' }, loading()));
     try {
-      const res = await fetch(`${api}/menu${tableId ? `?table=${enc(tableId)}` : ''}`);
-      const body = await res.json();
+      const { ok, body } = await readMenu();
       if (body?.error?.code === 'demo_ended') return demoEnded(root);
-      if (!res.ok) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
+      if (!ok) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
       menuCache = { key: cacheKey, at: Date.now(), data: body };
     } catch (err) {
       return fatal(root, err.message === 'Failed to fetch' ? t('Connexion impossible. Vérifiez votre réseau puis réessayez.', 'Cannot connect. Check your network and try again.') : err.message, online);
     }
   }
   const menu = menuCache.data;
+  // The server no longer accepts the pass (too old): same page, as from elsewhere.
+  if (tableId && !menu.onSite) { forgetVisit(cid); return renderGuest(root, { ...route, tableId: null, pass: null, tableLink: true }, query, ctl); }
   const info = menu.online || {};
   // Ways to order, always all shown: public page = delivery (first) or "I pick it up";
   // at a table = eat in (first), takeaway (packed and handed over) or delivery to an address.
@@ -210,6 +256,19 @@ async function renderGuest(root, route, query, ctl) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', currentTheme(menu).primary || '#6D28D9');
   clear(root).append(page);
   window.scrollTo(0, 0);
+  // Changing screen never waits for the network: the menu already known shows at once, and is
+  // replaced only if something changed at the venue (price, dish out, closing).
+  if (age > MENU_TTL && age <= MENU_MAX) {
+    menuCache.at = Date.now();
+    readMenu().then(({ ok, body }) => {
+      if (body?.error?.code === 'demo_ended') return page.isConnected ? demoEnded(root) : null;
+      if (!ok || menuCache?.key !== cacheKey || JSON.stringify(body) === JSON.stringify(menuCache.data)) return null;
+      menuCache = { key: cacheKey, at: Date.now(), data: body };
+      const typing = page.contains(document.activeElement) && document.activeElement.matches('input:not([type=radio]):not([type=checkbox]), textarea');
+      if (page.isConnected && screen !== 'suivi' && !typing) rerender();
+      return null;
+    }).catch(() => { if (menuCache?.key === cacheKey) menuCache.at = Date.now() - MENU_TTL; }); // no network: tried again at the next screen
+  }
 
   if (screen === 'panier') return cartScreen();
   if (screen === 'suivi' && arg) return trackScreen(arg);
@@ -309,6 +368,7 @@ async function renderGuest(root, route, query, ctl) {
       howTo.append(h('div', { class: 'gx-here' }, icon('qr'),
         h('span', {}, h('b', {}, tableLabel(menu.table?.name)), ' · ', t('Commandez ici, sans compte', 'Order here, no account'))));
     }
+    if (tableLink) howTo.append(scanNote());
     if (venueOpen || online) {
       howTo.append(modeSwitch(() => rerender()));
       // Eating in needs no explanation; the other ways say in one line what they mean.
@@ -423,7 +483,7 @@ async function renderGuest(root, route, query, ctl) {
         const next = addControl(p);
         if (old && next) old.replaceWith(next); else if (old) old.remove(); else if (next) el.querySelector('.gx-feature-img').append(next);
       });
-      drawList();
+      keepImages(listEl, drawList);
       drawBar();
     }
 
@@ -465,6 +525,11 @@ async function renderGuest(root, route, query, ctl) {
     ctl.onLeave(() => window.removeEventListener('scroll', onScroll));
   }
 
+  /** A table's link opened without scanning: how to order at the table. */
+  function scanNote() {
+    return h('div', { class: 'gx-here gx-scan-note' }, icon('qr'), h('span', {}, h('b', {}, t('Vous êtes sur place ?', 'Are you at the venue?')), ' ',
+      t('Scannez le QR code de votre table pour être servi et payer sur place.', 'Scan the QR code on your table to be served and pay there.')));
+  }
   function modeLabel(m) {
     return {
       table: [t('Sur place', 'Eat in'), 'table'],
@@ -591,7 +656,26 @@ async function renderGuest(root, route, query, ctl) {
         h('small', {}, [`~${fmtKm(q.km)}`, q.minutes || info.prepMinutes ? t(`arrivée en ~${(info.prepMinutes || 0) + (q.minutes || 0)} min`, `arrives in ~${(info.prepMinutes || 0) + (q.minutes || 0)} min`) : ''].filter(Boolean).join(' · '))));
     }
 
-    function draw() {
+    // "Avec ça ?": best sellers with a photo. Chosen once when the cart opens (what is not in it yet
+    // comes first), so a dish added from here stays in its place, marked as in the cart.
+    const inCart = new Set(cart.lines.map((l) => l.productId));
+    const best = (menu.popular || []).map((id) => productById.get(id)).filter((p) => p?.photo);
+    const extras = [...best.filter((p) => !inCart.has(p.id)), ...best.filter((p) => inCart.has(p.id))].slice(0, 6);
+    /** Added from the rail: the cart above grows, but the rail stays under the finger. */
+    function addExtra(p) {
+      const rail = () => body.querySelector('.gx-upsell-rail');
+      const top = rail()?.getBoundingClientRect().top;
+      const left = rail()?.scrollLeft || 0;
+      addToCart(p.id, 1, '');
+      toast(`${p.name} ${t('ajouté', 'added')}`);
+      draw();
+      if (!rail()) return;
+      rail().scrollLeft = left;
+      window.scrollBy({ top: rail().getBoundingClientRect().top - top, behavior: 'instant' });
+    }
+
+    const draw = () => keepImages(body, drawCart);
+    function drawCart() {
       clear(body);
       if (!cart.lines.length) {
         body.append(
@@ -616,14 +700,12 @@ async function renderGuest(root, route, query, ctl) {
             h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
       }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), t('Ajouter d’autres plats', 'Add more dishes')));
 
-      // "Avec ça ?": best sellers with a photo that are not in the cart yet, added in one tap.
-      const inCart = new Set(cart.lines.map((l) => l.productId));
-      const extras = (menu.popular || []).map((id) => productById.get(id)).filter((p) => p?.photo && !inCart.has(p.id)).slice(0, 6);
       const upsell = venueOpen && extras.length >= 2 ? h('section', { class: 'gx-upsell' },
         h('h3', {}, icon('sparkle'), t('Avec ça ?', 'Anything else?')),
-        h('div', { class: 'gx-upsell-rail' }, ...extras.map((p) => h('button', { class: 'gx-upsell-card', type: 'button', 'aria-label': `${t('Ajouter', 'Add')} ${p.name}`,
-          onclick: () => { addToCart(p.id, 1, ''); toast(`${p.name} ${t('ajouté', 'added')}`); draw(); } },
-          h('img', { src: p.photo, alt: '', loading: 'lazy' }),
+        h('div', { class: 'gx-upsell-rail' }, ...extras.map((p) => h('button', { class: `gx-upsell-card${qtyOf(p.id) ? ' in' : ''}`, type: 'button',
+          'aria-label': `${t('Ajouter', 'Add')} ${p.name}${qtyOf(p.id) ? ` · ${t(`${qtyOf(p.id)} dans le panier`, `${qtyOf(p.id)} in the cart`)}` : ''}`, onclick: () => addExtra(p) },
+          h('span', { class: 'gx-upsell-pic' }, h('img', { src: p.photo, alt: '' }),
+            qtyOf(p.id) ? h('span', { class: 'gx-upsell-in' }, icon('check'), t(`${qtyOf(p.id)} au panier`, `${qtyOf(p.id)} in cart`)) : null),
           h('b', {}, p.name),
           h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))))))) : null;
 
@@ -670,12 +752,15 @@ async function renderGuest(root, route, query, ctl) {
 
       // ---- Payment ----
       const offered = menu.payments || {};
-      const allowCounter = mode === 'table' || (mode === 'takeaway' && (!online || info.payOnPickup));
+      const allowCounter = mode === 'table' || (mode === 'takeaway' && info.payOnPickup) || !online;
+      // A delivery paid at the till is cooked once paid: nobody leaves without paying.
+      const tillFirst = mode === 'delivery' && allowCounter;
       const choices = [...(allowCounter ? ['counter'] : []), ...['mtn', 'airtel'].filter((k) => offered[k])];
       if (!choices.includes(cart.pay)) cart.pay = choices[0] || 'counter';
-      const payTitle = { counter: mode === 'table' ? t('Payer sur place', 'Pay at the venue') : online ? t('Payer au retrait', 'Pay on pickup') : t('Au comptoir', 'At the counter'), mtn: 'MTN MoMo', airtel: 'Airtel Money' };
+      const payTitle = { counter: mode !== 'takeaway' ? t('Payer sur place', 'Pay at the venue') : online ? t('Payer au retrait', 'Pay on pickup') : t('Au comptoir', 'At the counter'), mtn: 'MTN MoMo', airtel: 'Airtel Money' };
       const payHint = (k) => (k === 'counter'
-        ? (mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.'))
+        ? tillFirst ? t('À la caisse avant de partir : la préparation commence dès que c’est réglé.', 'At the till before you leave: preparation starts once it is paid.')
+          : (mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.'))
         : t(`Directement sur le compte de ${offered[k].name}.`, `Straight into ${offered[k].name}’s account.`));
       const payHintEl = h('p', { class: 'gx-pay-hint' }, payHint(cart.pay));
       const payOption = (k) => h('label', { class: `qr-pay gx-pay pay-${k}` },
@@ -753,15 +838,20 @@ async function renderGuest(root, route, query, ctl) {
     localStorage.setItem(pendingKey, clientKey);
     const items = cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note }));
     const payload = away()
-      ? { mode, clientKey, ...(online ? {} : { tableId }), payment: cart.pay, items, customer: { name: (cart.name || '').trim(), phone: (cart.phone || '').trim(), smsConsent: !!cart.sms },
+      ? { mode, clientKey, ...(online ? {} : { tableId, visit: pass }), payment: cart.pay, items, customer: { name: (cart.name || '').trim(), phone: (cart.phone || '').trim(), smsConsent: !!cart.sms },
         ...(mode === 'delivery' ? { delivery: { ...(byDistance() ? {} : { zoneId: cart.zoneId }), address: ((cart.loc ? cart.landmark : cart.address) || '').trim(), ...(cart.loc ? { location: cart.loc, label: cart.locLabel || '' } : {}) } } : {}) }
-      : { tableId, clientKey, customerName: (cart.name || '').trim(), payment: cart.pay || 'counter', items,
+      : { tableId, visit: pass, clientKey, customerName: (cart.name || '').trim(), payment: cart.pay || 'counter', items,
         ...(menu.collectCustomers && (cart.phone || '').trim() ? { customer: { phone: cart.phone.trim(), smsConsent: !!cart.sms } } : {}) };
     try {
       const res = await fetch(`${api}/order`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         localStorage.removeItem(pendingKey);
+        if (body?.error?.code === 'not_on_site') { // the scan is too old: the cart is kept, the page starts again
+          toast(pickMsg(body.error.message), 'err');
+          forgetVisit(cid);
+          return renderPublicQr(root, [mod, cid, tableId, 'panier'], query, ctl);
+        }
         throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
       }
       const list = myOrders().filter((o) => o.key !== body.trackingKey);
@@ -803,7 +893,7 @@ async function renderGuest(root, route, query, ctl) {
       if (closeSheet && (o.payment.paid || ['cancelled', 'served', 'delivered', 'on_the_way'].includes(o.status))) closeSheet();
       // The kitchen started meanwhile: the guest can no longer cancel.
       if (closeCancel && !o.cancellable && o.status !== 'cancelled') { closeCancel(); toast(forPrep(o, t('La cuisine vient de commencer : adressez-vous au serveur.', 'The kitchen just started: please ask your waiter.')), 'err'); }
-      draw(o);
+      keepImages(body, () => draw(o));
       if (isFinal(o)) { finished = true; stopLive(); }
     }
 
@@ -829,7 +919,7 @@ async function renderGuest(root, route, query, ctl) {
     /** Bottom sheet to switch between counter, MTN and Airtel until the payment is confirmed. */
     function changePayment(current, o) {
       const offered = menu.payments || {};
-      const counterOk = (o?.mode || 'table') === 'table' || (o.mode === 'takeaway' && (info.payOnPickup || o.fromTable));
+      const counterOk = (o?.mode || 'table') === 'table' || !!o.fromTable || (o.mode === 'takeaway' && info.payOnPickup);
       const overlay = h('div', { class: 'qr-sheet-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
       applyTheme(overlay, currentTheme(menu));
       // The phone's back button closes the sheet instead of leaving the page.
@@ -864,7 +954,7 @@ async function renderGuest(root, route, query, ctl) {
         h('div', { class: 'qr-sheet-body' },
           h('h2', {}, t('Comment voulez-vous payer ?', 'How do you want to pay?')),
           h('div', { class: 'qr-pays' },
-            counterOk ? option('counter', o?.mode === 'takeaway' ? t('Payer au retrait', 'Pay on pickup') : t('Payer au comptoir', 'Pay at the counter'), t('Espèces, carte ou mobile money à la caisse.', 'Cash, card or mobile money at the till.'), true) : null,
+            counterOk ? option('counter', o?.mode === 'takeaway' ? t('Payer au retrait', 'Pay on pickup') : t('Payer au comptoir', 'Pay at the counter'), o?.mode === 'delivery' ? t('À la caisse avant de partir : la préparation commence dès que c’est réglé.', 'At the till before you leave: preparation starts once it is paid.') : t('Espèces, carte ou mobile money à la caisse.', 'Cash, card or mobile money at the till.'), true) : null,
             option('mtn', 'MTN Mobile Money', offered.mtn ? t('Directement sur le compte de l’établissement.', 'Straight into the venue’s account.') : t('Non proposé ici', 'Not offered here'), !!offered.mtn),
             option('airtel', 'Airtel Money', offered.airtel ? t('Directement sur le compte de l’établissement.', 'Straight into the venue’s account.') : t('Non proposé ici', 'Not offered here'), !!offered.airtel)))));
       document.body.append(overlay);
@@ -910,7 +1000,7 @@ async function renderGuest(root, route, query, ctl) {
             ? h('p', { class: 'muted' }, forPrep(lastShown, t('Vous n’avez rien à payer : la commande n’est pas encore partie en cuisine.', 'You have nothing to pay: the order has not gone to the kitchen yet.')))
             : h('p', { class: 'muted' }, forPrep(lastShown, t('La cuisine ne l’a pas encore commencée. Une fois annulée, il faudra la refaire si vous changez d’avis.',
               'The kitchen has not started it yet. Once cancelled, you will need to order again if you change your mind.'))),
-          lastShown?.awaitingPayment ? h('div', { class: 'qr-notice' }, icon('bell'), h('span', {}, t('Vous avez déjà envoyé l’argent ? N’annulez pas : la caisse va le vérifier. En cas de doute, appelez l’établissement avec votre référence.',
+          lastShown?.awaitingPayment && lastShown.payment.provider ? h('div', { class: 'qr-notice' }, icon('bell'), h('span', {}, t('Vous avez déjà envoyé l’argent ? N’annulez pas : la caisse va le vérifier. En cas de doute, appelez l’établissement avec votre référence.',
             'Already sent the money? Do not cancel: the till will check it. If in doubt, call the venue with your reference.'))) : null,
           h('div', { class: 'qr-confirm-actions' },
             h('button', { class: 'qr-btn', type: 'button', onclick: () => close() }, t('Non, garder', 'No, keep it')), yes))));
@@ -964,7 +1054,8 @@ async function renderGuest(root, route, query, ctl) {
       const done = ['served', 'delivered'].includes(o.status);
       const justSent = query.new === '1';
       const [title, sub] = o.awaitingPayment
-        ? [t('En attente de votre paiement', 'Waiting for your payment'), forPrep(o, t('Payez ci-dessous : la cuisine commence dès que le paiement est vérifié.', 'Pay below: the kitchen starts as soon as the payment is checked.'))]
+        ? !o.payment.provider ? [t('Passez à la caisse', 'Please go to the till'), forPrep(o, t(`Donnez le numéro ${o.number} et réglez ${fmtMoney(o.total)} : la cuisine commence dès que c’est payé, puis nous livrons.`, `Give the number ${o.number} and pay ${fmtMoney(o.total)}: the kitchen starts as soon as it is paid, then we deliver.`))]
+        : [t('En attente de votre paiement', 'Waiting for your payment'), forPrep(o, t('Payez ci-dessous : la cuisine commence dès que le paiement est vérifié.', 'Pay below: the kitchen starts as soon as the payment is checked.'))]
         : (STATUS_TEXT[m][o.status] || STATUS_TEXT[m].received).map((x) => forPrep(o, t(...x)));
       // Estimated time for orders from the public page.
       let eta = null;
@@ -973,7 +1064,7 @@ async function renderGuest(root, route, query, ctl) {
         eta = fmtTime(new Date(new Date(o.createdAt).getTime() + mins * 60e3).toISOString());
       }
       const place = m === 'delivery' ? t('Livraison', 'Delivery') : m === 'takeaway' ? t('À emporter', 'Takeaway') : tableLabel(o.tableName);
-      const statusIcon = o.status === 'cancelled' ? 'close' : done ? 'check' : o.awaitingPayment ? 'mobile' : m === 'delivery' && o.status === 'on_the_way' ? 'scooter' : o.status === 'ready' ? (m === 'takeaway' ? 'bag' : 'bell') : o.prep === 'bar' ? 'cocktail' : 'kitchen';
+      const statusIcon = o.status === 'cancelled' ? 'close' : done ? 'check' : o.awaitingPayment ? (o.payment.provider ? 'mobile' : 'cash') : m === 'delivery' && o.status === 'on_the_way' ? 'scooter' : o.status === 'ready' ? (m === 'takeaway' ? 'bag' : 'bell') : o.prep === 'bar' ? 'cocktail' : 'kitchen';
 
       const thanks = done && o.payment.paid;
 
@@ -984,7 +1075,7 @@ async function renderGuest(root, route, query, ctl) {
             h('span', { class: `gx-status-ico${!done && o.status !== 'cancelled' ? ' live' : ''}` }, icon(statusIcon)),
             h('div', {}, justSent && o.status === 'received' && !o.awaitingPayment ? h('small', { class: 'gx-kicker gx-sent-pop' }, h('span', { class: 'gx-sent-check', 'aria-hidden': 'true' }), t('Commande envoyée !', 'Order sent!')) : null,
               h('h2', {}, o.status === 'cancelled' ? (o.refund ? t('Annulée par le restaurant', 'Cancelled by the venue') : t('Commande annulée', 'Order cancelled')) : title),
-              h('p', {}, o.status === 'cancelled' ? (o.refund ? refundNote(o.refund) : o.cancelledByGuest ? t('Vous avez annulé cette commande. Rien ne vous sera facturé.', 'You cancelled this order. You will not be charged.') : o.expiredUnpaid ? t('Annulée automatiquement : le paiement Mobile Money n’a pas été reçu à temps. Si vous avez payé, appelez l’établissement avec votre référence.', 'Cancelled automatically: the mobile money payment did not arrive in time. If you paid, call the venue with your reference.') : t('Adressez-vous à l’établissement.', 'Please contact the venue.')) : sub))),
+              h('p', {}, o.status === 'cancelled' ? (o.refund ? refundNote(o.refund) : o.cancelledByGuest ? t('Vous avez annulé cette commande. Rien ne vous sera facturé.', 'You cancelled this order. You will not be charged.') : o.expiredUnpaid ? o.payment.provider ? t('Annulée automatiquement : le paiement Mobile Money n’a pas été reçu à temps. Si vous avez payé, appelez l’établissement avec votre référence.', 'Cancelled automatically: the mobile money payment did not arrive in time. If you paid, call the venue with your reference.') : t('Annulée automatiquement : elle n’a pas été réglée à la caisse à temps.', 'Cancelled automatically: it was not paid at the till in time.') : t('Adressez-vous à l’établissement.', 'Please contact the venue.')) : sub))),
           o.status === 'cancelled' ? null : h('ol', { class: 'gx-steps gx-steps-live', style: { '--progress': `${done ? 100 : o.awaitingPayment ? 0 : Math.round((idx / (steps.length - 1)) * 100)}%` } }, ...steps.map((s, i) => {
             const st = i < idx || done ? 'done' : i === idx && !o.awaitingPayment ? 'now' : '';
             const nowIcon = i === 0 ? 'receipt' : i === 1 ? (o.prep === 'bar' ? 'cocktail' : 'kitchen') : i === steps.length - 1 ? 'check' : m === 'delivery' ? 'scooter' : m === 'takeaway' ? 'bag' : 'bell';
@@ -1027,7 +1118,7 @@ async function renderGuest(root, route, query, ctl) {
         o.status === 'cancelled' ? null : sec(t('Paiement', 'Payment')),
         o.status === 'cancelled' ? null : h('div', { class: 'qr-card gx-rows' },
           h('div', { class: 'gx-row' }, h('span', { class: 'gx-row-label' }, t('Moyen', 'Method')),
-            h('b', {}, o.payment.provider ? o.payment.label : m === 'takeaway' ? t('Au retrait', 'On pickup') : m === 'delivery' ? t('À la livraison', 'On delivery') : t('Comptoir ou serveur', 'Counter or waiter'))),
+            h('b', {}, o.payment.provider ? o.payment.label : m === 'takeaway' ? t('Au retrait', 'On pickup') : m === 'delivery' ? t('À la caisse', 'At the till') : t('Comptoir ou serveur', 'Counter or waiter'))),
           h('div', { class: 'gx-row' }, h('span', { class: 'gx-row-label' }, t('Statut', 'Status')),
             o.payment.paid ? h('span', { class: 'gx-pill ok' }, icon('check'), t('Payé', 'Paid'))
               : o.payment.provider ? h('span', { class: 'gx-pill wait' }, t('En attente', 'Pending'))
@@ -1271,7 +1362,8 @@ const REFUND_WHY = {
 function refundNote(r) {
   const why = REFUND_WHY[r.reason] ? t(...REFUND_WHY[r.reason]) : r.note;
   return h('span', {},
-    t(`Remboursement de ${fmtMoney(r.amount)} envoyé par Mobile Money`, `Refund of ${fmtMoney(r.amount)} sent by mobile money`),
+    r.method === 'cash' ? t(`Remboursement de ${fmtMoney(r.amount)} remis en espèces`, `Refund of ${fmtMoney(r.amount)} given in cash`)
+      : t(`Remboursement de ${fmtMoney(r.amount)} envoyé par Mobile Money`, `Refund of ${fmtMoney(r.amount)} sent by mobile money`),
     r.reference ? ` (${t('réf.', 'ref.')} ${r.reference})` : '', '. ',
     why ? `${t('Motif', 'Reason')} : ${why}.` : '');
 }

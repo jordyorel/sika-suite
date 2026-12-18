@@ -622,7 +622,7 @@ async function pos(ctx) {
    ============================================================================ */
 /** A paid order not handed over yet, paid by mobile money: it may be cancelled and refunded. */
 export const canRefund = (o) => o.status === 'open' && !o.refund && o.delivery?.status !== 'delivered'
-  && (o.paid || []).some((p) => p.method === 'mobile' && p.amount > 0);
+  && (o.paid || []).some((p) => p.amount > 0 && (p.method === 'mobile' || !o.tableId));
 
 const REFUND_REASONS = [
   ['dish_unavailable', 'Plat indisponible', 'Dish unavailable'],
@@ -631,40 +631,61 @@ const REFUND_REASONS = [
   ['other', 'Autre', 'Other'],
 ];
 /**
- * "Annuler et rembourser": the manager sends the money back by MoMo themselves, then records it
- * here (reason, amount, MoMo reference). Dishes go back to stock and the run is called off.
+ * "Annuler et rembourser": the till gives the money back itself, in cash or by MoMo, then records it
+ * here (reason, amount, and the reference for MoMo). Dishes go back to stock and the run is called off.
  */
 export function openRefund(ctx, o, { onDone } = {}) {
   const paidMomo = (o.paid || []).filter((p) => p.method === 'mobile').reduce((t2, p) => t2 + p.amount, 0);
+  const paid = o.tableId ? paidMomo : o.paidAmount || 0; // same rule as the server
   const provider = (o.paid || []).find((p) => p.method === 'mobile' && p.provider)?.provider;
   const phone = o.delivery?.phone || o.customerPhone || '';
   const reason = h('select', { required: true }, h('option', { value: '' }, t('— Choisir —', '— Choose —')), ...REFUND_REASONS.map(([v, fr, en]) => h('option', { value: v }, t(fr, en))));
   const note = h('input', { type: 'text', maxlength: 200, placeholder: t('Précisez (obligatoire pour « Autre »)', 'Details (required for “Other”)') });
-  const amount = h('input', { type: 'number', min: 1, max: paidMomo, step: 1, value: paidMomo, inputmode: 'numeric' });
+  const how = h('select', {}, h('option', { value: 'cash', selected: !paidMomo }, t('Espèces', 'Cash')), h('option', { value: 'mobile', selected: !!paidMomo }, 'Mobile Money'));
+  const amount = h('input', { type: 'number', min: 1, max: paid, step: 1, value: paid, inputmode: 'numeric' });
   const reference = h('input', { type: 'text', maxlength: 40, placeholder: t('ID de la transaction de remboursement', 'Refund transaction ID'), autocomplete: 'off' });
   const sent = h('input', { type: 'checkbox' });
   const go = h('button', { class: 'btn btn-danger', type: 'button', disabled: true }, t('Annuler et rembourser', 'Cancel and refund'));
-  const check = () => { go.disabled = !(sent.checked && reason.value && reference.value.trim().length >= 3 && Number(amount.value) >= 1 && Number(amount.value) <= paidMomo && (reason.value !== 'other' || note.value.trim().length >= 3)); };
+  const cash = () => how.value === 'cash';
+  const check = () => { go.disabled = !(sent.checked && reason.value && (cash() || reference.value.trim().length >= 3) && Number(amount.value) >= 1 && Number(amount.value) <= paid && (reason.value !== 'other' || note.value.trim().length >= 3)); };
   [reason, note, amount, reference, sent].forEach((el) => { el.addEventListener('input', check); el.addEventListener('change', check); });
   const field = (label, el) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), el);
+  const help = h('p', { class: 'muted small' });
+  const sentText = h('span', {});
+  const refField = field(t('Référence du remboursement MoMo', 'MoMo refund reference'), reference);
+  // Another way to give it back: the box is ticked again, for that way.
+  const showHow = () => {
+    refField.hidden = cash();
+    refField.style.display = cash() ? 'none' : '';
+    sent.checked = false;
+    help.textContent = cash()
+      ? t('Rendez d’abord l’argent au client, puis notez-le ici : il sort de la caisse du jour. Les plats reviennent en stock et la course est annulée.', 'First give the money back to the guest, then record it here: it leaves today’s till. Dishes go back to stock and the run is cancelled.')
+      : t('Envoyez d’abord l’argent au client depuis le téléphone Mobile Money de l’établissement, puis notez-le ici. Les plats reviennent en stock et la course est annulée.', 'First send the money back from the venue’s mobile money phone, then record it here. Dishes go back to stock and the run is cancelled.');
+    sentText.textContent = cash() ? t('J’ai rendu l’argent au client en espèces', 'I gave the guest their money back in cash') : t('J’ai remboursé le client par Mobile Money', 'I refunded the guest by mobile money');
+    check();
+  };
+  how.addEventListener('change', showHow);
+  showHow();
+  const paidHow = [...new Set((o.paid || []).filter((p) => p.amount > 0).map((p) => (p.method === 'mobile' ? (provider === 'airtel' ? 'Airtel Money' : provider === 'mtn' ? 'MTN MoMo' : 'Mobile Money') : lbl(METHOD_LABEL[p.method]) || p.method)))].join(' + ');
   const m = openModal({
     title: `${t('Annuler et rembourser', 'Cancel and refund')} · ${o.number}`,
     body: h('div', { class: 'stack' },
-      h('p', { class: 'muted small' }, t('Envoyez d’abord l’argent au client depuis le téléphone Mobile Money de l’établissement, puis notez-le ici. Les plats reviennent en stock et la course est annulée.',
-        'First send the money back from the venue’s mobile money phone, then record it here. Dishes go back to stock and the run is cancelled.')),
-      h('p', {}, `${t('Payé par', 'Paid with')} : `, h('b', {}, `${provider === 'airtel' ? 'Airtel Money' : provider === 'mtn' ? 'MTN MoMo' : 'Mobile Money'} · ${fmtMoney(paidMomo)}`)),
+      help,
+      h('p', {}, `${t('Payé par', 'Paid with')} : `, h('b', {}, `${paidHow} · ${fmtMoney(paid)}`)),
       phone ? h('p', {}, `${t('Téléphone du client', 'Guest phone')} : `, h('a', { href: `tel:${phone}` }, h('b', {}, phone))) : null,
       field(t('Motif', 'Reason'), reason), note,
+      field(t('Remboursé en', 'Refunded by'), how),
       field(t('Montant remboursé', 'Amount refunded'), amount),
-      field(t('Référence du remboursement MoMo', 'MoMo refund reference'), reference),
-      h('label', { class: 'check' }, sent, h('span', {}, t('J’ai remboursé le client par Mobile Money', 'I refunded the guest by mobile money')))),
+      refField,
+      h('label', { class: 'check' }, sent, sentText)),
     actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Retour', 'Back')), go],
   });
   go.addEventListener('click', async () => {
     go.disabled = true;
     try {
-      const done = await post(`/api/m/${ctx.mod.id}/orders/${o.id}/refund`, { amount: Number(amount.value), reason: reason.value, note: note.value.trim(), reference: reference.value.trim() });
+      const done = await post(`/api/m/${ctx.mod.id}/orders/${o.id}/refund`, { method: how.value, amount: Number(amount.value), reason: reason.value, note: note.value.trim(), reference: cash() ? '' : reference.value.trim() });
       m.close();
+      if (cash()) cashDrawer(ctx.meta.company, [], { force: true });
       toast(t('Remboursement enregistré', 'Refund recorded'), 'ok');
       printReceipt(refundReceipt(done), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
       onDone?.(done);
@@ -789,7 +810,8 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
             h('button', { class: 'btn', type: 'button', onclick: () => printInvoice(ctx, res.invoice.id) }, icon('print'), t('Facture A4', 'A4 invoice')),
             h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done'))));
       } else {
-        toast(t(`Acompte enregistré · reste ${fmtMoney(res.remaining)}`, `Partial payment saved · balance ${fmtMoney(res.remaining)}`));
+        if (!(res.remaining > 0)) toast(t(`Payée : la commande part en préparation${res.change > 0 ? ` · monnaie à rendre ${fmtMoney(res.change)}` : ''}`, `Paid: the order goes to be prepared${res.change > 0 ? ` · change ${fmtMoney(res.change)}` : ''}`));
+        else toast(t(`Acompte enregistré · reste ${fmtMoney(res.remaining)}`, `Partial payment saved · balance ${fmtMoney(res.remaining)}`));
         modal.close();
       }
     } catch (err) {
@@ -916,7 +938,10 @@ async function cashier(ctx) {
   const momoOf = (o, status) => (o.batches || []).filter((b) => b.momo?.status === status);
   // Ordered from the public page and paid in advance, money not in yet: nothing to collect at the
   // till, the order only waits for its mobile money (or is cancelled after a while).
-  const heldForMomo = (o) => !!o.prepaid && (o.paidAmount || 0) + 0.001 < (o.total || 0);
+  const held = (o) => !!o.prepaid && (o.paidAmount || 0) + 0.001 < (o.total || 0);
+  // Ordered on site and paid at the till before it is cooked: that one is for the cashier.
+  const tillFirst = (o) => held(o) && (o.batches || []).some((b) => b.payment === 'counter');
+  const heldForMomo = (o) => held(o) && !tillFirst(o);
   const place = (o) => o.tableName || (o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'));
   let showRejected = false;
 
@@ -959,8 +984,9 @@ async function cashier(ctx) {
       const toCollect = live.filter((o) => due(o) > 0 || pendingPaid(o.id) > 0);
       const paidAhead = live.filter((o) => due(o) <= 0 && !pendingPaid(o.id));
       clear(openList).append(toCollect.length ? table([
-        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null) },
-        { label: t('Lieu', 'Place'), render: place },
+        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null,
+          tillFirst(o) ? h('div', { class: 'till-first' }, t('À payer avant préparation', 'Pay before cooking')) : null) },
+        { label: t('Lieu', 'Place'), render: (o) => h('span', {}, place(o), tillFirst(o) && o.customerName ? h('div', { class: 'muted small' }, o.customerName) : null) },
         { label: t('Ouverte', 'Opened'), render: (o) => elapsed(o.openedAt) },
         { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(Math.max(0, due(o))) },
         { label: '', className: 'right', render: (o) => (due(o) <= 0

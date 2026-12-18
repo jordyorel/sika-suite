@@ -4,7 +4,7 @@ import { h, icon, toast, clear, langSwitch, openModal } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
 import { renderClientApp } from './views/client-app.js';
-import { renderPublicQr, renderPublicVenue } from './views/qr-public.js';
+import { renderPublicQr, renderPublicVenue, tableScanned } from './views/qr-public.js';
 import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
 import { hospitalityPage } from './views/hospitality.js';
@@ -360,6 +360,7 @@ async function route() {
   // A table QR code (/t/…) or a venue's short address (/r/…) opened without the server's redirect
   // (offline copy of the app): turn the path into the page's own address.
   const path = /^\/(t|r|d)\/(.+?)\/?$/.exec(location.pathname);
+  if (path?.[1] === 't') tableScanned(path[2]);
   if (path) { history.replaceState(null, '', `/#/${{ t: 'qr', r: 'r', d: 'demo/rejoindre' }[path[1]]}/${path[2]}`); }
   const { parts, query } = parseHash();
   const [first] = parts;

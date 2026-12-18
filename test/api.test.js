@@ -41,12 +41,20 @@ let server;
 let base;
 let store;
 
-const call = async (method, path, { token, body } = {}) => {
+// A guest at a table has scanned its QR: the pass is asked first, as the page does. Tests about
+// links opened from elsewhere send `visit` themselves.
+const visitOf = async (api, table) => (await (await fetch(`${base}${api}/visit?table=${encodeURIComponent(table)}`)).json()).pass || '';
+const call = async (method, path, { token, body, visit } = {}) => {
+  const guest = /^(\/api\/public\/[^/]+\/[^/]+)\/(?:order$|menu\?table=(.+)$)/.exec(path);
+  const table = guest && (guest[2] || body?.tableId);
+  const pass = table ? visit ?? await visitOf(guest[1], table) : '';
+  if (body?.tableId && guest) body = { ...body, visit: pass };
   const res = await fetch(base + path, {
     method,
     headers: {
       'content-type': 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(pass ? { 'x-sika-visit': pass } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -1524,6 +1532,47 @@ test('online ordering: public page by address, takeaway, prepaid delivery held f
   const fromTable = await call('POST', `${api}/order`, { body: { mode: 'delivery', tableId: qrKey, payment: 'mtn', clientKey: key('h'), items: [{ productId: dish, qty: 1 }], customer: who, delivery: { zoneId, address: 'Rue 12, Moungali' } } });
   assert.equal(fromTable.status, 201);
   assert.equal(fromTable.body.batch.awaitingPayment, true);
+
+  // In the venue, a delivery may be paid at the till: nothing is cooked before, then it is.
+  const cooking = async (oid2) => (await call('GET', '/api/m/restaurant/kitchen', { token: tk })).body.filter((i) => i.orderId === oid2).length;
+  const tillOrder = { mode: 'delivery', tableId: qrKey, payment: 'counter', items: [{ productId: dish, qty: 1 }], customer: who, delivery: { zoneId, address: 'Rue 12, Moungali' } };
+  const till = await call('POST', `${api}/order`, { body: { ...tillOrder, clientKey: key('i') } });
+  assert.equal(till.status, 201);
+  assert.equal(till.body.batch.awaitingPayment, true);
+  assert.equal(await cooking(till.body.id), 0);
+  const payTill = (amount) => call('POST', `/api/m/restaurant/orders/${till.body.id}/pay`, { token: tk, body: { payments: [{ method: 'cash', amount }] } });
+  assert.equal((await payTill(1000)).body.remaining, 6000);
+  assert.equal(await cooking(till.body.id), 0, 'a deposit is not enough');
+  const settled = await payTill(10000);
+  assert.deepEqual([settled.body.remaining, settled.body.change, settled.body.order.status], [0, 4000, 'open']);
+  assert.equal(await cooking(till.body.id), 1);
+  const seen = (await call('GET', `${api}/track/${till.body.trackingKey}`)).body;
+  assert.deepEqual([seen.awaitingPayment, seen.payment.paid], [false, true]);
+  // Paid in cash, then it cannot be delivered: given back in cash, once, and out of the day's till.
+  const tillCash = async () => (await call('GET', '/api/m/restaurant/closing', { token: tk })).body.byMethod.cash;
+  const inTill = await tillCash();
+  const giveBack = (extra) => call('POST', `/api/m/restaurant/orders/${till.body.id}/refund`, { token: tk, body: { method: 'cash', amount: 7000, reason: 'no_rider', ...extra } });
+  assert.equal((await giveBack({ amount: 7001 })).body.error.details.fields.amount, 'range');
+  assert.equal((await giveBack({ method: 'mobile' })).body.error.details.fields.reference, 'required');
+  const back = await giveBack();
+  assert.deepEqual([back.status, back.body.status, back.body.paidAmount, back.body.delivery.status], [200, 'cancelled', 0, 'cancelled']);
+  assert.equal((await giveBack()).body.paid.filter((p) => p.refund).length, 1);
+  assert.equal(await tillCash(), inTill - 7000);
+  assert.equal(await cooking(till.body.id), 0);
+  assert.deepEqual((({ status, refund }) => [status, refund.method, refund.amount])((await call('GET', `${api}/track/${till.body.trackingKey}`)).body), ['cancelled', 'cash', 7000]);
+  // Mobile money chosen first, then the till: still held.
+  const swap = await call('POST', `${api}/track/${fromTable.body.trackingKey}/payment`, { body: { payment: 'counter' } });
+  assert.equal(swap.status, 200);
+  assert.equal(swap.body.awaitingPayment, true);
+
+  // The table's link opened from home (no scan, or an old one): no table, no till.
+  for (const visit of ['', `${Date.now() - 1000}.${'A'.repeat(43)}`, `${Date.now() + 1e6}.${'A'.repeat(43)}`]) {
+    const away = (await call('GET', `${api}/menu?table=${qrKey}`, { visit })).body;
+    assert.deepEqual([away.onSite, away.tableModes], [false, null]);
+    for (const b of [tillOrder, { ...tillOrder, mode: 'takeaway' }, { tableId: qrKey, items: tillOrder.items }]) {
+      assert.equal((await call('POST', `${api}/order`, { visit, body: { ...b, clientKey: key('j') } })).body.error.code, 'not_on_site');
+    }
+  }
 });
 
 test('online ordering: delivery priced by distance from the guest pin, areas kept as an option', async () => {
@@ -1803,6 +1852,19 @@ test('delivery end to end: priced by the server, one order per tap, paid once, o
   assert.equal(stockQty(), 8);
 });
 
+test('page files: sent again only when they changed, pictures kept by the phone', async () => {
+  const first = await fetch(`${base}/js/app.js`);
+  await first.text();
+  assert.equal(first.headers.get('cache-control'), 'no-cache');
+  const again = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': first.headers.get('etag') } });
+  assert.deepEqual([again.status, (await again.text()).length], [304, 0]);
+  const other = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': '"old"' } });
+  assert.ok(other.status === 200 && (await other.text()).length > 0);
+  const logo = await fetch(`${base}/img/pay/mtn.jpg`);
+  await logo.arrayBuffer();
+  assert.match(logo.headers.get('cache-control'), /max-age=86400/);
+});
+
 test('cancel and refund: a paid order not handed over is refunded by hand and recorded; stock, run, till and reports stay right', async () => {
   const { cid, token: tk } = await venueFor('refund@test.io', 'Chez Rembourse');
   const cat = (await call('POST', '/api/m/restaurant/categories', { token: tk, body: { name: 'Plats' } })).body.id;
@@ -1856,7 +1918,7 @@ test('cancel and refund: a paid order not handed over is refunded by hand and re
   // The guest is told, with the reason and the reference.
   const guest = (await call('GET', `${api}/track/${a.track}`)).body;
   assert.equal(guest.status, 'cancelled');
-  assert.deepEqual(guest.refund, { amount: 9000, reason: 'dish_unavailable', note: '', reference: 'RB1', at: o.refund.at });
+  assert.deepEqual(guest.refund, { amount: 9000, method: 'mobile', reason: 'dish_unavailable', note: '', reference: 'RB1', at: o.refund.at });
 
   // 2. Food ready and a rider on the run: partial refund (the venue keeps the delivery fee).
   const b = await paidOrder('b');
@@ -1886,7 +1948,7 @@ test('cancel and refund: a paid order not handed over is refunded by hand and re
   const d = await paidOrder('d', 'takeaway');
   assert.equal((await refund(d.id, { amount: 8000, reason: 'dish_unavailable', reference: 'RB5' })).body.status, 'cancelled');
   const unpaid = await call('POST', `${api}/order`, { body: { mode: 'takeaway', payment: 'mtn', clientKey: 'e'.repeat(32), items: [{ productId: dish, qty: 1 }], customer: { name: 'Ana', phone: '06 444 22 11' } } });
-  assert.equal((await refund(unpaid.body.id, { amount: 4000, reason: 'dish_unavailable', reference: 'RB6' })).body.error.code, 'not_paid_by_mobile_money');
+  assert.equal((await refund(unpaid.body.id, { amount: 4000, reason: 'dish_unavailable', reference: 'RB6' })).body.error.code, 'nothing_to_refund');
 });
 
 test('online ordering: the guest may cancel while about to pay; switching to pay on pickup sends it to the kitchen', async () => {
@@ -2065,11 +2127,11 @@ test('online ordering: offered from a table QR code too; unpaid prepaid orders e
 });
 
 
-test('table QR codes use a plain path that redirects to the guest menu (nothing after "#" to lose)', async () => {
+test('table QR codes use a plain path that opens the app (nothing after "#" to lose)', async () => {
   const cid = '6d1158ca-ff99-49e6-9b6e-02d3a6478041';
   const r = await fetch(`${base}/t/restaurant/${cid}/mgxGLRWgN5YbFIQStsxzX`, { redirect: 'manual' });
-  assert.equal(r.status, 302);
-  assert.equal(r.headers.get('location'), `/#/qr/restaurant/${cid}/mgxGLRWgN5YbFIQStsxzX`);
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /src="\/js\/app\.js"/);
 });
 
 test('a demo join link redirects to the page that opens the copy', async () => {

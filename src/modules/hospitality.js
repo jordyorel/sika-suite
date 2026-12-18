@@ -9,6 +9,7 @@ import { themeOf } from '../app.js';
 import { notify } from '../push.js';
 import { onlineOf, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
 import { venueProfile, stationFor } from '../venue.js';
+import { issueVisit, visitValid } from '../visit.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
 const KINDS = [
@@ -329,6 +330,16 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const label = MOBILE_MONEY[batch.momo.provider]?.label || 'Mobile Money';
     push(store, company, 'momo', 'cashier', { fr: `${label} à vérifier · ${placeFr(order)}`, en: `${label} to check · ${placeEn(order)}` },
       { fr: `${money(company, batch.momo.amount)} · réf. ${batch.momo.reference}`, en: `${money(company, batch.momo.amount)} · ref. ${batch.momo.reference}` }, { tag: `momo-${batch.id}` });
+  }
+  /** An order that was held for its payment: the dishes ring in the kitchen, the drinks at the bar. */
+  function announceToCook(ctx, order, fr, en) {
+    const stationOf = stationsOf(ctx.store, ctx.company);
+    for (const station of ['kitchen', 'bar']) {
+      const mine = order.items.filter((i) => i.status === 'new' && stationOf(i) === station);
+      if (!mine.length) continue;
+      push(ctx.store, ctx.company, 'toCook', station, { fr: `${fr} · ${placeFr(order)}`, en: `${en} · ${placeEn(order)}` },
+        { fr: lines(mine), en: lines(mine) }, { tag: `cook-${station}-${order.id}`, except: ctx.user?.id, area: [station] });
+    }
   }
   /** New dishes for the kitchen, and stock that just went under its threshold. */
   function announceLines(ctx, order, added) {
@@ -846,12 +857,13 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     });
 
     /**
-     * "Annuler et rembourser": an order the guest already paid by mobile money cannot be served
-     * (dish out, no rider, guest unreachable…). The manager sends the money back by MoMo themselves,
-     * then records it here: dishes back to stock, the run called off, the refund written in the
+     * "Annuler et rembourser": an order the guest already paid (mobile money, or a delivery or
+     * takeaway paid at the till) cannot be served (dish out, no rider, guest unreachable…). The
+     * till gives the money back itself, in cash or by MoMo, then records it here: dishes back to stock, the run called off, the refund written in the
      * payments (negative) so the till closing and the reports count only the money kept.
-     * Allowed while the order is not handed over (not delivered, not served). Same reference twice
-     * gives one refund.
+     * Allowed while the order is not handed over (not delivered, not served). The refund is written
+     * under the way it was given back, so the cash counted in the drawer matches. Sent twice, it
+     * gives one refund. A table's ticket paid in cash is settled at the table, not here.
      */
     const REFUND_REASONS = {
       dish_unavailable: 'Plat indisponible / Dish unavailable',
@@ -864,30 +876,34 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const order = loadOrder(ctx, ctx.params.oid);
       const b = ctx.body || {};
       const reference = String(b.reference || '').trim().slice(0, 40);
-      const done = order.refund && order.refund.reference === reference;
+      const momoPaid = round2((order.paid || []).filter((p) => p.method === 'mobile').reduce((t, p) => t + p.amount, 0));
+      const method = String(b.method || 'mobile');
+      const done = order.refund && (order.refund.method || 'mobile') === method && order.refund.reference === reference;
       if (done) return orderView(order); // sent twice (double tap, network retry): one refund
       if (order.refund) throw new HttpError(409, 'already_refunded', 'Cette commande a déjà été remboursée / This order was already refunded');
       if (order.delivery?.status === 'delivered') throw new HttpError(409, 'already_delivered', 'Commande déjà livrée : le remboursement ne se fait plus ici / Already delivered: no refund from here');
       if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande clôturée : le remboursement ne se fait plus ici / Order closed: no refund from here');
-      const momoPaid = round2((order.paid || []).filter((p) => p.method === 'mobile').reduce((t, p) => t + p.amount, 0));
-      if (momoPaid <= 0) throw new HttpError(409, 'not_paid_by_mobile_money', 'Aucun paiement Mobile Money à rembourser / No mobile money payment to refund');
+      // At a table, only mobile money is given back from here; elsewhere, everything received.
+      const refundable = order.type === 'dine_in' || order.tableId ? momoPaid : round2(order.paidAmount || 0);
+      if (refundable <= 0) throw new HttpError(409, 'nothing_to_refund', 'Aucun paiement à rembourser / No payment to refund');
       const amount = round2(Number(b.amount));
       const reason = String(b.reason || '');
       const note = String(b.note || '').trim().slice(0, 200);
       const errors = {};
-      if (!Number.isFinite(amount) || amount < 1 || amount > momoPaid) errors.amount = 'range';
+      if (!Number.isFinite(amount) || amount < 1 || amount > refundable) errors.amount = 'range';
+      if (!['cash', 'mobile'].includes(method)) errors.method = 'option';
       if (!REFUND_REASONS[reason]) errors.reason = 'required';
       if (reason === 'other' && note.length < 3) errors.note = 'required';
-      if (reference.length < 3) errors.reference = 'required';
-      if (Object.keys(errors).length) throw new HttpError(400, 'validation', `Remboursement : montant (1 à ${momoPaid}), motif et référence MoMo requis / Refund: amount, reason and MoMo reference required`, { fields: errors, max: momoPaid });
+      if (method === 'mobile' && reference.length < 3) errors.reference = 'required';
+      if (Object.keys(errors).length) throw new HttpError(400, 'validation', `Remboursement : montant (1 à ${refundable}), motif${method === 'mobile' ? ' et référence MoMo' : ''} requis / Refund: amount, reason${method === 'mobile' ? ' and MoMo reference' : ''} required`, { fields: errors, max: refundable });
 
       const at = new Date().toISOString();
-      const provider = (order.paid || []).find((p) => p.method === 'mobile' && p.provider)?.provider || '';
+      const provider = method === 'mobile' ? (order.paid || []).find((p) => p.method === 'mobile' && p.provider)?.provider || '' : '';
       // Every dish not handed over goes back to stock; the order leaves the kitchen.
       order.items.forEach((i) => { if (i.status !== 'cancelled' && i.status !== 'served') { restoreStock(ctx.store, ctx.company.id, i); i.status = 'cancelled'; } });
-      order.paid = [...(order.paid || []), { method: 'mobile', amount: -amount, at, refund: true, ...(provider ? { provider } : {}), reference, by: ctx.user.name }];
+      order.paid = [...(order.paid || []), { method, amount: -amount, at, refund: true, ...(provider ? { provider } : {}), ...(reference ? { reference } : {}), by: ctx.user.name }];
       order.paidAmount = round2(order.paid.reduce((t, p) => t + p.amount, 0));
-      order.refund = { amount, reason, note, reference, provider, at, by: ctx.user.name, byId: ctx.user.id };
+      order.refund = { amount, method, reason, note, reference, provider, at, by: ctx.user.name, byId: ctx.user.id };
       // The run is called off: the rider is told, the guest no longer sees anyone coming.
       if (order.delivery) {
         const riderId = order.delivery.driverId;
@@ -910,7 +926,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         computeTotals(order, ctx.company.taxRate);
       }
       ctx.store.save(S('orders'), order);
-      ctx.log = { action: 'order.refunded', detail: `${order.number} · ${amount} · ${reason} · réf. ${reference}` };
+      ctx.log = { action: 'order.refunded', detail: `${order.number} · ${amount} · ${method === 'cash' ? 'espèces' : 'MoMo'} · ${reason}${reference ? ` · réf. ${reference}` : ''}` };
       return orderView(order);
     });
 
@@ -932,7 +948,11 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         const when = Date.parse(b.takenAt);
         if (when <= Date.now() && when > Date.now() - 7 * 864e5) at = new Date(when).toISOString();
       }
-      const result = pay(ctx, order, b.payments, b.customer, { at });
+      // Delivery ordered on site, paid at the till before it is cooked: the money releases it to the
+      // kitchen, and the ticket stays open until the rider has handed it over.
+      const held = awaitingPayment(order);
+      const result = pay(ctx, order, b.payments, b.customer, { at, keepOpenUntilServed: held });
+      if (held && order.status === 'open' && !awaitingPayment(order)) announceToCook(ctx, order, 'Payée, à préparer', 'Paid, to prepare');
       if (clientKey) {
         order.payKeys = [...(order.payKeys || []), { key: clientKey, invoiceId: result.invoice?.id || null, change: result.change }].slice(-20);
         if (at) order.paidOffline = true;
@@ -1619,7 +1639,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       cancelledByGuest: status === 'cancelled' && !!batch.cancelledByGuest,
       expiredUnpaid: status === 'cancelled' && order.cancelReason === 'unpaid_timeout',
       // Cancelled by the venue after payment: how much was sent back, why, and the MoMo reference.
-      refund: order.refund ? { amount: order.refund.amount, reason: order.refund.reason, note: order.refund.note || '', reference: order.refund.reference, at: order.refund.at } : null,
+      refund: order.refund ? { amount: order.refund.amount, method: order.refund.method || 'mobile', reason: order.refund.reason, note: order.refund.note || '', reference: order.refund.reference, at: order.refund.at } : null,
       items: items.map((i) => ({ productId: i.productId || null, name: i.name, qty: i.qty, unitPrice: i.unitPrice, note: i.note || '', status: i.status })),
       subtotal: round2(live.reduce((s, i) => s + i.qty * i.unitPrice, 0)),
       total: round2(live.reduce((s, i) => s + i.qty * i.unitPrice, 0) + (live.length ? fee : 0)),
@@ -1697,11 +1717,25 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     };
     const version = (rec) => encodeURIComponent(rec.updatedAt || '');
 
+    /** Is this phone at the table? It scanned the printed QR a few hours ago at most. */
+    const onSite = (store, c, key, pass) => visitValid(store, c.id, String(key || ''), pass);
+    const needOnSite = (ctx, c, b) => {
+      if (!onSite(ctx.store, c, b.tableId, b.visit)) throw new HttpError(403, 'not_on_site', 'Pour commander sur place, scannez le QR code de votre table / To order at the venue, scan the QR code on your table');
+    };
+    // Called by the page when it is opened from the printed QR (/t/…).
+    r.add('GET', `${pub}/:cid/visit`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      resolveTable(ctx.store, c, ctx.query.table);
+      return issueVisit(ctx.store, c.id, String(ctx.query.table));
+    }, { public: true });
+
     r.add('GET', `${pub}/:cid/menu`, (ctx) => {
       const c = company(ctx.store, ctx.params.cid);
       openOrdersOf(ctx.store, c.id); // dishes held by expired unpaid orders come back on the menu
       let table = null;
       if (ctx.query.table) table = resolveTable(ctx.store, c, ctx.query.table);
+      // A table's link opened from elsewhere: the menu is shown, as on the public page.
+      const here = !!table && onSite(ctx.store, c, ctx.query.table, ctx.req.headers['x-sika-visit']);
       const img = (key) => `${pub}/${c.id}/image/brand/${key}?v=${version(c)}`;
       const categories = ctx.store.list(S('categories'), c.id).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
       const products = ctx.store.list(S('products'), c.id, (p) => p.available)
@@ -1722,8 +1756,9 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         },
         ordering: c.qrOrdering !== false,
         online: onlineInfo(c),
+        onSite: here,
         // Scanned at a table: the guest may also take it away (packed) or have it delivered.
-        tableModes: table ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
+        tableModes: here ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
         popular: popularOf(ctx.store, c.id).ids,
         sold: popularOf(ctx.store, c.id).sold,
         collectCustomers: hasFeatureOf(c, 'customers'),
@@ -1759,12 +1794,15 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (b.mode === 'takeaway' || b.mode === 'delivery') {
         if (!b.tableId) return onlineOrder(ctx, c, b, key, tokenHash, null);
         if (c.qrOrdering === false) throw new HttpError(403, 'ordering_closed', 'Commandes en ligne fermées : appelez un serveur / Online ordering is closed: please call a waiter');
-        return onlineOrder(ctx, c, b, key, tokenHash, resolveTable(ctx.store, c, b.tableId));
+        const from = resolveTable(ctx.store, c, b.tableId);
+        needOnSite(ctx, c, b);
+        return onlineOrder(ctx, c, b, key, tokenHash, from);
       }
       if (c.qrOrdering === false) throw new HttpError(403, 'ordering_closed', 'Commandes en ligne fermées : appelez un serveur / Online ordering is closed: please call a waiter');
       if (!rateLimit(`qr:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
       if (!b.tableId) throw new HttpError(400, 'table_not_found', 'Table introuvable / Table not found');
       const table = resolveTable(ctx.store, c, b.tableId);
+      needOnSite(ctx, c, b);
       // A guest's phone cannot empty the stock with one huge order: big orders go through the staff.
       if (Array.isArray(b.items) && (b.items.length > QR_MAX_LINES || b.items.some((i) => Math.floor(Number(i?.qty ?? 1)) > QR_MAX_QTY))) {
         throw new HttpError(400, 'qr_order_too_big', `Commande trop importante pour le QR code (max ${QR_MAX_QTY} par article) : demandez au serveur. / Order too big for QR ordering: please ask a waiter.`);
@@ -1809,7 +1847,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     /**
      * Order from the public page, without a table: takeaway or home delivery by the venue's riders.
      * Delivery is paid in advance by mobile money; takeaway too, unless the venue accepts payment
-     * on pickup. A prepaid order reaches the kitchen once the cashier confirms the money.
+     * on pickup. A guest who is in the venue (table scanned) may also pay a delivery at the till
+     * before leaving. A prepaid order reaches the kitchen once the cashier has the money.
      */
     function onlineOrder(ctx, c, b, key, tokenHash, table) {
       const info = onlineInfo(c);
@@ -1866,7 +1905,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         : quote ? { zone: '', zoneId: '', fee: quote.fee, minutes: quote.minutes, distanceKm: quote.km } : null;
       const payment = String(b.payment || '');
       if (payment === 'counter') {
-        if (mode === 'delivery' || !info.payOnPickup) throw new HttpError(400, 'prepayment_required', 'Paiement Mobile Money obligatoire pour cette commande / Mobile money payment required for this order');
+        if ((mode === 'delivery' && !table) || !info.payOnPickup) throw new HttpError(400, 'prepayment_required', 'Paiement Mobile Money obligatoire pour cette commande / Mobile money payment required for this order');
       } else {
         if (!MOBILE_MONEY[payment]) throw new HttpError(400, 'invalid_payment', 'Mode de paiement invalide / Invalid payment method');
         if (!mobileMoneyOf(c)[payment].enabled) throw new HttpError(400, 'payment_unavailable', 'Ce mode de paiement n’est pas proposé ici / This payment method is not offered here');
@@ -1884,7 +1923,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         tableId: null, type: mode === 'delivery' ? 'delivery' : 'takeaway', customerName: name || (table ? `Table ${table.name}` : ''), source: 'online', items: b.items,
         lineExtra: { batchId: batch.id, source: 'online', customerName: name },
         delivery: mode === 'delivery' ? { name, phone, address, ...where, ...(location ? { location, ...(label ? { label } : {}), ...(landmark ? { landmark } : {}) } : {}), driver: '', driverId: '', status: 'pending' } : null,
-        extra: { customerPhone: phone, prepaid: payment !== 'counter', note: String(b.note || '').trim().slice(0, 200), ...(table ? { fromTable: table.name } : {}) },
+        extra: { customerPhone: phone, prepaid: payment !== 'counter' || mode === 'delivery', note: String(b.note || '').trim().slice(0, 200), ...(table ? { fromTable: table.name } : {}) },
       });
       order.batches = [batch];
       if (payment !== 'counter') {
@@ -1898,6 +1937,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       push(ctx.store, c, 'qr', mode === 'delivery' ? 'deliveries' : 'plan', { fr: `Nouvelle commande · ${what.fr}`, en: `New order · ${what.en}` },
         { fr: `${order.customerName} · ${money(c, order.total)}`, en: `${order.customerName} · ${money(c, order.total)}` }, { tag: `qr-${batch.id}` });
       if (batch.momo) announceMomo(ctx.store, c, order, batch);
+      else if (awaitingPayment(order)) {
+        push(ctx.store, c, 'toCollect', 'cashier', { fr: `À encaisser avant préparation · ${placeFr(order)}`, en: `To collect before cooking · ${placeEn(order)}` },
+          { fr: `${order.number} · ${money(c, order.total)} · le client passe à la caisse`, en: `${order.number} · ${money(c, order.total)} · the guest is coming to the till` }, { tag: `collect-${order.id}` });
+      }
       return new Reply(201, submitted(order, batch, key, c));
     }
 
@@ -1952,7 +1995,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         if (!MOBILE_MONEY[payment]) throw new HttpError(400, 'invalid_payment', 'Mode de paiement invalide / Invalid payment method');
         if (!mobileMoneyOf(c)[payment].enabled) throw new HttpError(400, 'payment_unavailable', 'Ce mode de paiement n’est pas proposé ici / This payment method is not offered here');
       }
-      if (payment === 'counter' && order.source === 'online' && (order.type === 'delivery' || (!onlineOf(c).payOnPickup && !order.fromTable))) {
+      if (payment === 'counter' && order.source === 'online' && !order.fromTable && (order.type === 'delivery' || !onlineOf(c).payOnPickup)) {
         throw new HttpError(400, 'prepayment_required', 'Paiement Mobile Money obligatoire pour cette commande / Mobile money payment required for this order');
       }
       if (order.status !== 'open' || batchPaid(order, batch)) {
@@ -1966,7 +2009,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       // Public page: paying on pickup means the order no longer waits for mobile money, and the
       // other way round. Once it is not held any more, the kitchen gets it.
       const wasHeld = awaitingPayment(order);
-      if (order.source === 'online') order.prepaid = payment !== 'counter';
+      if (order.source === 'online') order.prepaid = payment !== 'counter' || order.type === 'delivery';
       if (wasHeld && !awaitingPayment(order)) {
         push(ctx.store, c, 'toCook', 'kitchen', { fr: `À préparer · ${placeFr(order)}`, en: `To prepare · ${placeEn(order)}` },
           { fr: lines(items), en: lines(items) }, { tag: `cook-${order.id}` });
