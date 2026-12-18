@@ -128,6 +128,62 @@ export function toast(message, kind = 'ok') {
 }
 export const toastError = (err) => toast(err?.message || t('Erreur', 'Error'), 'err');
 
+/* ---------- Bottom sheets (every window opened from the bottom of the screen) ----------
+ * One behaviour for all of them, staff windows (.modal-overlay) and guest sheets
+ * (.qr-sheet-overlay), whoever creates them: the page behind stays still, the sheet scrolls on
+ * its own, and it can be dragged down by its handle (or from its top when scrolled up) to close.
+ */
+const SHEETS = '.modal-overlay, .qr-sheet-overlay';
+function lockPage() {
+  document.documentElement.classList.toggle('sheet-open', !!document.querySelector(SHEETS));
+}
+function enhanceSheet(overlay) {
+  if (overlay.dataset.sheet) return;
+  overlay.dataset.sheet = '1';
+  const sheet = overlay.querySelector('.modal, .qr-sheet');
+  if (!sheet) return;
+  const scroller = () => sheet.querySelector('.modal-body') || sheet;
+  const closeBtn = () => overlay.querySelector('.modal-head .icon-btn, .qr-sheet-close');
+  // Touches on the dimmed background never scroll the page behind.
+  overlay.addEventListener('touchmove', (e) => { if (!sheet.contains(e.target)) e.preventDefault(); }, { passive: false });
+  let y0 = 0; let dy = 0; let dragging = false; let fromTop = false; let t0 = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    const head = e.target.closest('.modal-head, .sheet-grip');
+    y0 = e.touches[0].clientY; dy = 0; dragging = false; t0 = Date.now();
+    // Dragging starts from the handle/title, or anywhere once the content is scrolled to the top.
+    fromTop = !!head || scroller().scrollTop <= 0;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (!fromTop) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 && !dragging) { fromTop = e.target.closest('.modal-head, .sheet-grip') ? fromTop : false; return; }
+    if (e.target.closest('input, textarea, select, .leaflet-container, .maplibregl-map')) return;
+    dragging = true;
+    e.preventDefault();
+    sheet.style.transition = 'none';
+    sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+  }, { passive: false });
+  sheet.addEventListener('touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    const fast = dy > 40 && Date.now() - t0 < 250;
+    if (dy > 110 || fast) {
+      sheet.style.transition = 'transform .18s ease-in';
+      sheet.style.transform = 'translateY(110%)';
+      setTimeout(() => { const b = closeBtn(); if (b) b.click(); else overlay.remove(); }, 170);
+    } else {
+      sheet.style.transition = 'transform .2s ease';
+      sheet.style.transform = '';
+    }
+  });
+}
+if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && n.matches?.(SHEETS)) enhanceSheet(n);
+    lockPage();
+  }).observe(document.body, { childList: true });
+}
+
 /* ---------- Modals ---------- */
 export function openModal({ title, body, actions = [], wide = false, onClose }) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };

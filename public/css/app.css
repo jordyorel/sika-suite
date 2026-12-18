@@ -2848,3 +2848,26 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
   .ts-item .ts-price { grid-column: 3; grid-row: 1; }
   .ts-item .btn { grid-column: 1 / -1; }
 }
+
+/* Fenêtres du bas : la page derrière ne bouge plus, la fenêtre défile seule, poignée visible. */
+html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: none; }
+.modal-overlay, .qr-sheet-overlay { overscroll-behavior: contain; touch-action: pan-y; }
+.modal { overflow: hidden; }
+.modal-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.qr-sheet { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; will-change: transform; }
+.qr-sheet::before { content: ""; position: absolute; top: 8px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: rgba(120, 110, 150, .45); z-index: 3; pointer-events: none; }
+@media (max-width: 700px) { .modal-head { cursor: grab; touch-action: none; } }
+
+/* Fiche de table : « Prêt à servir » aux couleurs de l'appli (violet), pas en vert. */
+.ts-ready { border: 1.5px solid var(--p-400); background: linear-gradient(180deg, var(--p-50), #fff); box-shadow: 0 10px 24px -20px var(--p-600); }
+.ts-ready h4 { color: var(--p-700); }
+.ts-ready .ts-item { border-bottom-color: var(--p-100); }
+.ts-ready .badge.ok { background: var(--p-100); color: var(--p-800); }
+.bill { display: grid; gap: .2rem; font-variant-numeric: tabular-nums; }
+.bill-head { display: grid; justify-items: center; gap: .15rem; padding-bottom: .7rem; margin-bottom: .4rem; border-bottom: 1px dashed var(--line); }
+.bill-head b { font-size: 1.05rem; }
+.bill-head small { color: var(--muted); }
+.bill-lines { display: grid; gap: .1rem; padding-bottom: .5rem; border-bottom: 1px dashed var(--line); margin-bottom: .3rem; }
+.bill-line { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; }
+.bill-total { font-size: 1.05rem; }
+.bill-due { margin-top: .3rem; padding: .7rem .8rem; border-radius: 12px; background: var(--p-50); color: var(--p-800); font-size: 1.1rem; }

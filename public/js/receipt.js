@@ -229,6 +229,14 @@ ${k.by ? `<div>${t('Par', 'By')} ${esc(k.by)}</div>` : ''}${k.offline ? `<b>${t(
 
 /** Print a page through a hidden frame sized to the paper roll. */
 function printInFrame(html) {
+  // iPhone / iPad Safari ignores print() in a hidden frame: open the ticket in its own tab and
+  // print from there (the guest can also share it as a PDF from that tab).
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios) {
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const w = window.open(url, '_blank');
+    if (w) { w.addEventListener('load', () => { try { w.print(); } catch { /* the tab stays open to print by hand */ } }); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
+  }
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';

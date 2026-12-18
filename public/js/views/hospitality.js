@@ -255,6 +255,24 @@ async function tableSheet(ctx, tb, tables, onChange) {
       await load(); onChange?.();
     } catch (err) { toastError(err); }
   }
+  /** The bill on screen, to show the guests; printing is one more tap (till printer or browser). */
+  function showBill() {
+    const live = order.items.filter((i) => i.status !== 'cancelled');
+    const due = Math.max(0, round2(order.total - (order.paidAmount || 0)));
+    const c = ctx.meta.company;
+    openModal({
+      title: t(`Addition · ${order.tableName}`, `Bill · ${order.tableName}`),
+      body: h('div', { class: 'bill' },
+        h('div', { class: 'bill-head' }, h('b', {}, c.name), h('small', {}, `${order.number} · ${fmtDateTime(new Date().toISOString())}`)),
+        h('div', { class: 'bill-lines' }, ...live.map((i) => h('div', { class: 'bill-line' },
+          h('span', {}, `${i.qty} × ${i.name}`), h('span', {}, fmtMoney(i.qty * i.unitPrice))))),
+        order.tax ? h('div', { class: 'bill-line muted' }, h('span', {}, t('dont TVA', 'incl. VAT')), h('span', {}, fmtMoney(order.tax))) : null,
+        h('div', { class: 'bill-line bill-total' }, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(order.total))),
+        order.paidAmount ? h('div', { class: 'bill-line' }, h('span', {}, t('Déjà payé', 'Already paid')), h('span', {}, `− ${fmtMoney(order.paidAmount)}`)) : null,
+        h('div', { class: 'bill-line bill-due' }, h('span', {}, t('Reste à payer', 'Left to pay')), h('b', {}, fmtMoney(due)))),
+      actions: [h('button', { class: 'btn btn-primary', type: 'button', onclick: printBill }, icon('print'), t('Imprimer', 'Print'))],
+    });
+  }
   function printBill() {
     const live = order.items.filter((i) => i.status !== 'cancelled');
     printReceipt({
@@ -307,7 +325,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
         h('div', { class: 'ts-due' }, h('span', {}, t('Reste à payer', 'Left to pay')), h('b', {}, fmtMoney(due)))),
       h('div', { class: 'ts-actions' },
         canPos ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), t('Ajouter des articles', 'Add items')) : null,
-        h('button', { class: 'btn', type: 'button', onclick: printBill }, icon('print'), t('Addition', 'Bill')),
+        h('button', { class: 'btn', type: 'button', onclick: showBill }, icon('receipt'), t('Addition', 'Bill')),
         canCash && due > 0 ? h('button', { class: 'btn btn-soft', type: 'button', onclick: () => { m.close(); openPayment(ctx, order.id, { order, onDone: onChange }); } }, icon('cash'), t('Encaisser', 'Take payment')) : null,
         canPos || canCash ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), t('Changer de table', 'Move table')) : null));
   }
