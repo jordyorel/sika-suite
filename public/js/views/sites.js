@@ -38,7 +38,7 @@ export async function sitesPage({ content, go, refreshMeta }) {
         } catch (err) { toastError(err); add.disabled = false; }
       } }, icon('plus'), t('Ajouter', 'Add'));
       clear(listCard).append(
-        h('div', { class: 'card-head' }, h('h3', {}, t(`${d.sites.length} établissement(s)`, `${d.sites.length} venue(s)`))),
+        h('div', { class: 'card-head' }, h('h3', {}, t(`${d.sites.length} établissement${d.sites.length > 1 ? 's' : ''}`, `${d.sites.length} venue${d.sites.length > 1 ? 's' : ''}`))),
         table([
           { label: t('Nom', 'Name'), render: (s) => h('b', {}, s.name) },
           { label: t('Type', 'Type'), render: (s) => lbl(types.find((x) => x.id === s.establishmentType)?.label) },
@@ -46,7 +46,7 @@ export async function sitesPage({ content, go, refreshMeta }) {
           { label: '', className: 'right', render: (s) => (s.current ? badge(t('Ouvert en ce moment', 'Open now'), 'ok')
             : h('button', { class: 'btn btn-sm', type: 'button', onclick: () => switchTo(s.id) }, t('Ouvrir', 'Open'))) },
         ], d.sites),
-        d.canAdd ? h('div', { class: 'period-row mt' }, name, type, address, add) : null,
+        d.canAdd ? h('div', { class: 'period-row site-add mt' }, name, type, address, add) : null,
         h('p', { class: 'muted small' }, t('Chaque établissement a son menu, ses tables, ses QR codes, son équipe et sa caisse. L’offre est partagée.',
           'Each venue has its own menu, tables, QR codes, team and till. The plan is shared.')));
     } catch (err) { toastError(err); }

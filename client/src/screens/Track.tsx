@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorText, lostText, request } from '../lib/api';
 import { enc, fmtMoney, fmtTime, t, telHref, type Pair } from '../lib/core';
 import { fmtKm, markerEl, newMap, type GlMap, type GlMarker } from '../lib/maps';
-import { ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stationsOf, stepIndex, tableLabel } from '../lib/order';
+import { ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stationsOf, stepIndex, tableLabel, drinksOnly } from '../lib/order';
 import type { Order, OrderDelivery, PayId, Refund } from '../lib/types';
 import { TopBar, VenueLogo, useGuest } from '../guest';
 import { Empty, Icon, LangSwitch, Loading, Notice, PayLogo, RouteLink, Sheet, Stars, toast } from '../ui';
@@ -265,7 +265,7 @@ function ReviewArea({ o, url, onDone }: { o: Order; url: string; onDone: (o: Ord
   if (!o.canReview) {
     if (o.status === 'cancelled') return null;
     return <div className="card row"><span className="ico amb"><Icon name="star" /></span><div className="grow"><b>{t('Votre avis compte', 'Your opinion matters')}</b>
-      <small>{o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).')}</small></div></div>;
+      <small>{o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : drinksOnly(g.menu) ? t('Vous pourrez noter votre commande ici dès qu’elle sera servie (ou payée).', 'You can rate your order here as soon as it is served (or paid).') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).')}</small></div></div>;
   }
   const words = [t('Touchez une étoile', 'Tap a star'), t('Décevant', 'Disappointing'), t('Moyen', 'Average'), t('Bien', 'Good'), t('Très bien', 'Very good'), t('Excellent !', 'Excellent!')];
   async function send() {
@@ -279,11 +279,11 @@ function ReviewArea({ o, url, onDone }: { o: Order; url: string; onDone: (o: Ord
     setBusy(false);
   }
   return <section className="card form">
-    <div className="center"><h2>{t('Comment s’est passé votre repas ?', 'How was your meal?')}</h2>
+    <div className="center"><h2>{drinksOnly(g.menu) ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')}</h2>
       <p className="muted">{t(`Votre avis s’affichera sur la page de ${g.menu.company.name}.`, `Your review will show on ${g.menu.company.name}’s page.`)}</p>
       <div className="pick" role="radiogroup" aria-label={t('Votre note', 'Your rating')}>{[1, 2, 3, 4, 5].map((i) => <button key={i} type="button" role="radio" aria-checked={i === rating} aria-label={String(i)} className={i <= rating ? 'on' : ''} onClick={() => setRating(i)}>★</button>)}</div>
       <small>{words[rating]}</small></div>
-    <label className="lab">{t('Votre avis', 'Your review')}<textarea className="field" rows={3} maxLength={600} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Un mot sur les plats, le service, l’ambiance… (facultatif)', 'A word on the food, service, atmosphere… (optional)')} /></label>
+    <label className="lab">{t('Votre avis', 'Your review')}<textarea className="field" rows={3} maxLength={600} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={drinksOnly(g.menu) ? t('Un mot sur le service, l’ambiance… (facultatif)', 'A word on the service, the atmosphere… (optional)') : t('Un mot sur les plats, le service, l’ambiance… (facultatif)', 'A word on the food, service, atmosphere… (optional)')} /></label>
     <label className="lab">{t('Prénom affiché', 'Name shown')}<input className="field" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Votre prénom', 'Your first name')} /></label>
     <button className="b3 w" type="button" disabled={!rating || busy} onClick={send}>{t('Publier mon avis', 'Post my review')}</button>
   </section>;

@@ -1,8 +1,8 @@
 // Restaurant & bar operations: dashboard, table plan, order taking (POS), kitchen display,
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
 import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
-import { printReceipt, printKitchen, cashDrawer, invoiceReceipt, momoReceipt, partialReceipt, refundReceipt, offlineReceipt, receiptSettings, receiptLogo } from '../receipt.js';
-import { hasDevice } from '../printer.js';
+import { printReceipt, printKitchen, giveReceipt, receiptChoice, cashDrawer, invoiceReceipt, momoReceipt, partialReceipt, refundReceipt, offlineReceipt, receiptSettings, receiptLogo } from '../receipt.js';
+import { hasDevice, hasPrinter } from '../printer.js';
 import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
@@ -32,6 +32,9 @@ const servedAll = (o) => {
   const live = o.items.filter((i) => i.status !== 'cancelled');
   return live.length > 0 && live.every((i) => i.status === 'served');
 };
+/** Where an order goes: its table, or delivery / takeaway. */
+const placeOf = (o) => o.tableName || (o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'));
+const sold = (n) => `${n} ${t(n > 1 ? 'vendus' : 'vendu', 'sold')}`;
 const first = (name) => (name || '').split(' ')[0];
 
 const apiBase = (mod) => `/api/m/${mod.id}`;
@@ -77,7 +80,7 @@ async function dashboard(ctx) {
       const s = await get(`${base}/summary`);
       // A figure links to its screen only if this user may open it (role and offer).
       const pageFor = (key) => {
-        const page = KPI_PAGE[key];
+        const page = key === 'kitchen' && !meta.company.profile?.kitchen ? 'bar' : KPI_PAGE[key];
         if (!page || !canOpen(mod, page, meta.user.perms)) return null;
         const feature = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page)?.feature || mod.collections[page]?.locked?.feature;
         if (feature && !hasFeature(feature)) return null;
@@ -115,7 +118,7 @@ async function dashboard(ctx) {
         open.length
           ? table([
             { label: t('Commande', 'Order'), render: (o) => o.number },
-            { label: t('Lieu', 'Place'), render: (o) => o.tableName || t('À emporter', 'Takeaway') },
+            { label: t('Lieu', 'Place'), render: placeOf },
             { label: t('Articles', 'Items'), render: (o) => o.items.filter((i) => i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0) },
             { label: t('Ouverte', 'Opened'), render: (o) => `${fmtTime(o.openedAt)} · ${elapsed(o.openedAt)}` },
             { label: t('État', 'State'), render: (o) => (servedAll(o) ? badge(t('Servie · à encaisser', 'Served · to collect'), 'warn') : badge(t('En cours', 'In progress'))) },
@@ -147,7 +150,7 @@ const DASH_SLIDES = {
 function dashSlides(ctx) {
   const { mod, meta } = ctx;
   const slides = (DASH_SLIDES[mod.id] || DASH_SLIDES.restaurant).map((s) => {
-    const key = s.page || s.coll;
+    const key = s.page === 'kitchen' && !meta.company.profile?.kitchen ? 'bar' : s.page || s.coll;
     const item = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === key);
     const open = item && canOpen(mod, key, meta.user.perms) && (!item.feature || hasFeature(item.feature));
     return { img: s.img, eyebrow: lbl(s.eyebrow), title: lbl(s.title), href: open ? `#/app/${mod.id}/${key}` : null };
@@ -340,6 +343,7 @@ async function pos(ctx) {
   const base = apiBase(mod);
   const company = meta.company;
   const taxRate = company.taxRate || 0;
+  const cooks = !!company.profile?.kitchen; // a club or a bar sends its orders to the bar
   const canOrder = can(ctx, `${mod.id}.pos`);
   const canPay = can(ctx, `${mod.id}.cash`);
   const canServe = can(ctx, [`${mod.id}.serve`, `${mod.id}.cash`]);
@@ -507,7 +511,7 @@ async function pos(ctx) {
           h('button', { type: 'button', 'aria-label': t('Diminuer', 'Decrease'), onclick: () => { l.qty -= 1; if (l.qty < 1) lines.splice(idx, 1); renderTicket(); } }, '−'),
           h('b', { style: { minWidth: '22px', textAlign: 'center' } }, l.qty),
           h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty += 1; renderTicket(); } }, '+')),
-        h('input', { class: 'small', style: { gridColumn: '1 / -1', padding: '.4rem .6rem' }, placeholder: t('Note pour la cuisine', 'Kitchen note'), value: l.note, 'aria-label': t('Note', 'Note'), oninput: (e) => { l.note = e.target.value; } })))) :
+        h('input', { class: 'small', style: { gridColumn: '1 / -1', padding: '.4rem .6rem' }, placeholder: cooks ? t('Note pour la cuisine', 'Kitchen note') : t('Note pour le bar', 'Note for the bar'), value: l.note, 'aria-label': t('Note', 'Note'), oninput: (e) => { l.note = e.target.value; } })))) :
         (order ? null : h('p', { class: 'muted small' }, t('Ajoutez des produits depuis le catalogue.', 'Add products from the catalogue.'))),
       h('div', { class: 'totals' },
         order ? h('div', { class: 'row' }, h('span', {}, t('Déjà commandé', 'Already ordered')), h('span', {}, fmtMoney(order.total))) : null,
@@ -516,7 +520,7 @@ async function pos(ctx) {
         order && (order.paidAmount || 0) > 0 ? h('div', { class: 'row' }, h('span', {}, t('Déjà réglé', 'Already paid')), h('span', {}, `− ${fmtMoney(order.paidAmount)}`)) : null,
         h('div', { class: 'row grand' }, h('span', {}, t('Total', 'Total')), h('span', {}, fmtMoney((order ? dueNow + ct.total : ct.total) + (isDelivery() ? Number(dv.fee) || 0 : 0))))),
       h('div', { class: 'stack mt' },
-        h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', disabled: !lines.length || !canOrder, onclick: sendCart }, icon('kitchen'), t('Envoyer en cuisine', 'Send to kitchen')),
+        h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', disabled: !lines.length || !canOrder, onclick: sendCart }, icon(cooks ? 'kitchen' : 'cocktail'), cooks ? t('Envoyer en cuisine', 'Send to kitchen') : t('Envoyer au bar', 'Send to the bar')),
         order && order.status === 'open' && dueNow > 0 && canPay
           ? h('button', { class: 'btn btn-soft btn-block btn-lg', type: 'button', onclick: () => openPayment(ctx, order.id, { order, onDone: () => refreshAll() }) }, icon('cash'), t('Encaisser', 'Take payment'))
           : null,
@@ -541,7 +545,7 @@ async function pos(ctx) {
       printKitchen({ place: order.tableName || (isDelivery() ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')), order: order.number, at: new Date().toISOString(), by: meta.user?.name, lines: lines.map((l) => ({ qty: l.qty, name: l.name, note: l.note })) }, company);
       CARTS.set(cartKey(), []);
       if (isDelivery()) S.delivery = { name: '', phone: '', address: '', fee: '' };
-      toast(isDelivery() ? t(`Livraison ${order.number} envoyée en cuisine`, `Delivery ${order.number} sent to kitchen`) : t(`Envoyé en cuisine · ${order.number}`, `Sent to kitchen · ${order.number}`));
+      toast(isDelivery() ? t(`Livraison ${order.number} envoyée en cuisine`, `Delivery ${order.number} sent to kitchen`) : cooks ? t(`Envoyé en cuisine · ${order.number}`, `Sent to kitchen · ${order.number}`) : t(`Envoyé au bar · ${order.number}`, `Sent to the bar · ${order.number}`));
       await refreshAll();
     } catch (err) {
       if (err.code !== 'network') { toastError(err); return; }
@@ -687,11 +691,14 @@ export function openRefund(ctx, o, { onDone } = {}) {
       m.close();
       if (cash()) cashDrawer(ctx.meta.company, [], { force: true });
       toast(t('Remboursement enregistré', 'Refund recorded'), 'ok');
-      printReceipt(refundReceipt(done), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
+      giveReceipt(refundReceipt(done), ctx.meta.company, { always: true, phone: guestPhone(o), logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
       onDone?.(done);
     } catch (err) { toastError(err); check(); }
   });
 }
+
+/** The number a guest left with the order, if any. */
+const guestPhone = (o) => o?.delivery?.phone || (o?.batches || []).map((b) => b.customerPhone).find(Boolean) || o?.customerPhone || '';
 
 /**
  * Payment window. Without network it still works: `order` (the copy already on screen) stands in
@@ -759,26 +766,30 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
     recompute();
   }
 
+  // With a printer on this device the receipt comes out by itself; without one, the guest chooses.
+  const logoUrl = receiptLogo(company, ctx.mod.id);
+  const choice = (r) => receiptChoice(r, company, { logoUrl, phone: guestPhone(order), done: () => modal.close() });
+
   // No network: the payment stays on the till, the drawer opens, a provisional ticket prints.
-  function payOffline(paid) {
+  async function payOffline(paid) {
     const entered = paid.reduce((s, p) => s + p.amount, 0);
     const applied = round2(Math.min(entered, due));
     const change = round2(Math.max(0, entered - due));
     const remaining = round2(due - applied);
-    const place = order.tableName || t('À emporter', 'Takeaway');
+    const place = placeOf(order);
     const key = keepPayment(ctx.mod.id, offline ? { orderKey: offline.key } : { orderId: order.id }, paid, { name: customer.value.trim() }, { place, number: order.number, applied });
     cashDrawer(company, paid);
     const items = offline ? offline.lines : (order.items || []).filter((i) => i.status !== 'cancelled');
-    if (receiptSettings(company).auto) {
-      printReceipt(offlineReceipt({ key, place, order: order.number, lines: items, total: due }, paid, change, remaining), company, { logoUrl: receiptLogo(company, ctx.mod.id) });
-    }
+    const ticket = offlineReceipt({ key, place, order: order.number, lines: items, total: due }, paid, change, remaining);
+    const printer = await hasPrinter();
+    if (printer && receiptSettings(company).auto) printReceipt(ticket, company, { logoUrl });
     onDone?.({ offline: true, remaining });
     clear(body).append(h('div', { class: 'center', style: { padding: '.5rem 0 1rem' } },
       h('div', { class: 'badge warn', style: { fontSize: '.95rem', padding: '.5rem .9rem' } }, icon('check'), t('Paiement gardé sur la caisse', 'Payment kept on the till')),
       h('p', { class: 'muted' }, t('Pas de réseau : la facture sera émise automatiquement au retour de la connexion.', 'No network: the invoice will be issued automatically when the connection is back.')),
       change > 0 ? h('p', { class: 'lead', style: { fontSize: '1.1rem' } }, `${t('Rendu monnaie', 'Change')} : ${fmtMoney(change)}`) : null,
       remaining > 0 ? h('p', {}, `${t('Reste à payer', 'Balance due')} : ${fmtMoney(remaining)}`) : null,
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done'))));
+      printer ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done')) : choice(ticket)));
   }
 
   submit.addEventListener('click', async () => {
@@ -797,22 +808,24 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
       onDone?.(res);
       // Till receipt on the thermal printer, whatever the payment method (setting in "My venue").
       const auto = receiptSettings(ctx.meta.company).auto;
-      if (res.invoice && auto) ticketForInvoice(ctx, res.invoice.id);
-      if (!res.invoice && auto) printReceipt(partialReceipt(order, paid, res.remaining), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
+      const printer = await hasPrinter();
+      if (res.invoice && auto && printer) ticketForInvoice(ctx, res.invoice.id);
       if (res.invoice) {
         clear(body).append(
           h('div', { class: 'center', style: { padding: '.5rem 0 1rem' } },
             h('div', { class: 'badge ok', style: { fontSize: '.95rem', padding: '.5rem .9rem' } }, icon('check'), t('Paiement enregistré', 'Payment recorded')),
             h('h3', { style: { marginTop: '.8rem' } }, res.invoice.number),
             res.change > 0 ? h('p', { class: 'lead', style: { fontSize: '1.1rem' } }, `${t('Rendu monnaie', 'Change')} : ${fmtMoney(res.change)}`) : null),
-          h('div', { class: 'gap no-print', style: { justifyContent: 'center' } },
+          printer ? h('div', { class: 'gap no-print', style: { justifyContent: 'center' } },
             h('button', { class: 'btn btn-soft', type: 'button', onclick: () => ticketForInvoice(ctx, res.invoice.id) }, icon('receipt'), auto ? t('Réimprimer le ticket', 'Reprint receipt') : t('Imprimer le ticket', 'Print receipt')),
             h('button', { class: 'btn', type: 'button', onclick: () => printInvoice(ctx, res.invoice.id) }, icon('print'), t('Facture A4', 'A4 invoice')),
-            h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done'))));
+            h('button', { class: 'btn btn-primary', type: 'button', onclick: () => modal.close() }, t('Terminé', 'Done')))
+            : choice(invoiceReceipt(res.invoice)));
       } else {
         if (!(res.remaining > 0)) toast(t(`Payée : la commande part en préparation${res.change > 0 ? ` · monnaie à rendre ${fmtMoney(res.change)}` : ''}`, `Paid: the order goes to be prepared${res.change > 0 ? ` · change ${fmtMoney(res.change)}` : ''}`));
         else toast(t(`Acompte enregistré · reste ${fmtMoney(res.remaining)}`, `Partial payment saved · balance ${fmtMoney(res.remaining)}`));
         modal.close();
+        giveReceipt(partialReceipt(order, paid, res.remaining), company, { phone: guestPhone(order), logoUrl });
       }
     } catch (err) {
       toastError(err);
@@ -822,7 +835,7 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
 
   clear(body).append(
     h('div', { class: 'stack' },
-      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number), h('div', { class: 'small muted' }, order.tableName || t('À emporter', 'Takeaway'))), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
+      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number), h('div', { class: 'small muted' }, placeOf(order))), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Client', 'Customer')), customer),
       h('div', {}, h('span', { class: 'lbl', style: { fontSize: '.85rem', fontWeight: 600 } }, t('Modes de paiement', 'Payment methods')), rowsEl),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { rows.push({ method: 'card', amount: 0 }); renderRows(); } }, icon('plus'), t('Ajouter un mode de paiement', 'Add a payment method')),
@@ -848,9 +861,14 @@ async function kitchen(ctx, station = 'kitchen') {
       : t('Les plats commandés arrivent ici ; les boissons vont à l’écran Bar. Mise à jour automatique.', 'Dishes ordered arrive here; drinks go to the Bar screen. Updates automatically.'), counter), board);
 
   const COLS = [['new', t('À préparer', 'To prepare')], ['preparing', t('En préparation', 'Preparing')], ['ready', t('Prêt à servir', 'Ready to serve')]];
+  // Redrawn only when an item or the minute changed: a button is not replaced under the finger.
+  let drawn = '';
   async function refresh() {
     try {
       const items = await get(`${base}/kitchen?station=${station}`);
+      const now = `${Math.floor(Date.now() / 60000)} ${JSON.stringify(items)}`;
+      if (now === drawn) return;
+      drawn = now;
       { const n = items.reduce((s, i) => s + i.qty, 0); counter.textContent = atBar ? t(`${n} boisson${n > 1 ? 's' : ''} en cours`, `${n} drink${n > 1 ? 's' : ''} in progress`) : t(`${n} plat${n > 1 ? 's' : ''} en cours`, `${n} dish${n > 1 ? 'es' : ''} in progress`); }
       clear(board).append(...COLS.map(([status, title]) => {
         const list = items.filter((i) => i.status === status);
@@ -864,9 +882,9 @@ async function kitchen(ctx, station = 'kitchen') {
         tickets.sort((a, b) => new Date(a.items[0].createdAt) - new Date(b.items[0].createdAt));
         return h('section', { class: `col col-${status}` },
           h('h3', {}, h('span', {}, title), badge(String(list.reduce((n, i) => n + i.qty, 0)), status === 'new' ? 'warn' : status === 'ready' ? 'ok' : '')),
-          tickets.length ? tickets.map((tk) => ticket(tk.items, status)) : h('p', { class: 'kempty' }, status === 'new' ? t('Rien à préparer.', 'Nothing to prepare.') : status === 'preparing' ? t('Aucun plat en cours.', 'Nothing cooking.') : t('Aucun plat en attente de service.', 'Nothing waiting to be served.')));
+          tickets.length ? tickets.map((tk) => ticket(tk.items, status)) : h('p', { class: 'kempty' }, status === 'new' ? t('Rien à préparer.', 'Nothing to prepare.') : status === 'preparing' ? (atBar ? t('Aucune boisson en cours.', 'No drink in progress.') : t('Aucun plat en cours.', 'Nothing cooking.')) : atBar ? t('Aucune boisson en attente de service.', 'Nothing waiting to be served.') : t('Aucun plat en attente de service.', 'Nothing waiting to be served.')));
       }));
-    } catch (err) { clear(board).append(empty(err.message)); }
+    } catch (err) { drawn = ''; clear(board).append(empty(err.message)); }
   }
 
   function next(status) { return status === 'new' ? 'preparing' : status === 'preparing' ? 'ready' : 'served'; }
@@ -894,14 +912,14 @@ async function kitchen(ctx, station = 'kitchen') {
         h('div', {}, h('b', { class: 'kqty' }, `${i.qty}×`), h('span', {}, i.name), i.note ? h('div', { class: 'note' }, i.note) : null),
         allowed && !leaves && list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => move(i, next(status)), 'aria-label': `${label().at(-1)} ${i.name}` }, ...label().slice(0, 1)) : null))),
       leaves ? (canServe ? h('a', { class: 'btn btn-primary btn-sm kall', href: `#/app/${mod.id}/deliveries` }, icon('scooter'), t('Confier au livreur', 'Give to the rider')) : null)
-        : allowed ? h('button', { class: `btn ${status === 'ready' ? 'btn-soft' : 'btn-primary'} btn-sm kall`, type: 'button', onclick: () => moveAll(list, next(status)) },
-        ...label(), list.length > 1 ? h('span', { class: 'kall-n' }, t(`(${list.length} plats)`, `(${list.length} dishes)`)) : null) : null);
+        : allowed ? h('button', { class: `btn ${status === 'ready' ? 'btn-soft' : 'btn-primary'} btn-sm kall`, type: 'button', onclick: (e) => { e.currentTarget.disabled = true; moveAll(list, next(status)); } },
+        ...label(), list.length > 1 ? h('span', { class: 'kall-n' }, atBar ? t(`(${list.length} boissons)`, `(${list.length} drinks)`) : t(`(${list.length} plats)`, `(${list.length} dishes)`)) : null) : null);
   }
 
   async function moveAll(list, status) {
     try {
       for (const i of list) await patch(`${base}/orders/${i.orderId}/items/${i.id}`, { status });
-    } catch (err) { toastError(err); }
+    } catch (err) { toastError(err); drawn = ''; }
     refresh();
   }
 
@@ -946,7 +964,7 @@ async function cashier(ctx) {
   // Ordered on site and paid at the till before it is cooked: that one is for the cashier.
   const tillFirst = (o) => held(o) && (o.batches || []).some((b) => b.payment === 'counter');
   const heldForMomo = (o) => held(o) && !tillFirst(o);
-  const place = (o) => o.tableName || (o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'));
+  const place = placeOf;
   let showRejected = false;
 
   async function refresh() {
@@ -1034,7 +1052,7 @@ async function cashier(ctx) {
     if (!ok) return;
     try {
       await post(`${base}/orders/${o.id}/batches/${b.id}/mobile-money`, { action });
-      if (action === 'confirm' && receiptSettings(ctx.meta.company).auto) printReceipt(momoReceipt(o, b), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
+      if (action === 'confirm') giveReceipt(momoReceipt(o, b), ctx.meta.company, { phone: b.customerPhone || guestPhone(o), logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
       toast(action === 'confirm' ? t('Paiement enregistré', 'Payment recorded') : t('Le client a été prévenu', 'The guest has been told'));
       refresh(); closing();
     } catch (err) { toastError(err); }
@@ -1122,7 +1140,7 @@ async function reviews(ctx) {
       const el = h('button', { class: `seg${k === filter ? ' on' : ''}`, type: 'button', onclick: () => { filter = k; shown = PAGE; segs.forEach((x) => x.classList.toggle('on', x === el)); draw(); } }, label);
       return el;
     });
-  content.append(pageHead(t('Avis clients', 'Guest reviews'), t('Les avis laissés après un repas servi ou payé. Ils s’affichent sur la page de votre établissement.', 'Reviews left after a served or paid meal. They show on your venue page.')),
+  content.append(pageHead(t('Avis clients', 'Guest reviews'), t('Les avis laissés après une commande servie ou payée. Ils s’affichent sur la page de votre établissement.', 'Reviews left after a served or paid order. They show on your venue page.')),
     h('div', { class: 'toolbar' }, h('div', { class: 'segmented' }, ...segs)), out);
   let data = null;
   const starsOf = (n) => h('span', { class: 'stars' }, ...[1, 2, 3, 4, 5].map((i) => h('span', { class: i <= n ? 'on' : '' }, '★')));
@@ -1172,7 +1190,7 @@ async function reviews(ctx) {
     return h('article', { class: `card review-card${r.hidden ? ' is-hidden' : ''}${r.rating <= 2 ? ' is-low' : ''}` },
       h('div', { class: 'review-head' },
         h('span', { class: 'avatar' }, (r.name || '?').slice(0, 1).toUpperCase()),
-        h('div', {}, h('b', {}, r.name || t('Client', 'Guest')), h('small', { class: 'muted' }, `${fmtDateTime(r.createdAt)} · ${r.tableName || ''} · ${r.orderNumber}`)),
+        h('div', {}, h('b', {}, r.name || t('Client', 'Guest')), h('small', { class: 'muted' }, [fmtDateTime(r.createdAt), r.tableName, r.orderNumber].filter(Boolean).join(' · '))),
         starsOf(r.rating),
         r.hidden ? badge(t('Masqué', 'Hidden'), 'grey') : null),
       r.comment ? h('p', { class: 'review-text' }, r.comment) : h('p', { class: 'review-text muted' }, t('Note sans commentaire.', 'Rating without comment.')),
@@ -1383,7 +1401,7 @@ function rankList(items) {
     h('span', { class: 'rank-n' }, String(i + 1)),
     h('div', { class: 'rank-main' },
       h('div', { class: 'rank-line' }, h('span', { class: 'rank-name' }, p.name), h('b', { class: 'rank-rev' }, fmtMoney(p.revenue))),
-      h('div', { class: 'rank-sub' }, h('span', {}, `${p.qty} ${t('vendu(s)', 'sold')}`), h('div', { class: 'share-bar' }, h('i', { style: { width: `${(p.revenue / top) * 100}%` } })))))));
+      h('div', { class: 'rank-sub' }, h('span', {}, sold(p.qty)), h('div', { class: 'share-bar' }, h('i', { style: { width: `${(p.revenue / top) * 100}%` } })))))));
 }
 
 async function reports(ctx) {

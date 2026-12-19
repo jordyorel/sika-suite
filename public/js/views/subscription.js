@@ -1,6 +1,7 @@
 // Subscription: the three offers, the venue's current one, how to pay it (MoMo, transfer, cash,
 // checked by the Sika team) and the lock shown on features the offer does not include.
 import { state, get, put, post, t, lbl, fmtDate, fmtDateTime, fmtMoney } from '../core.js';
+import { canUse } from './nav.js';
 import { h, icon, pageHead, badge, loading, clear, toast, toastError, confirmDialog, table } from '../ui.js';
 import { invoicesTable } from './platform.js';
 
@@ -17,10 +18,16 @@ const canChoose = () => ['owner', 'admin'].includes(state.meta?.user?.role);
 /** Small banner at the top of every screen during the trial, or when it is over. */
 export function subscriptionBanner() {
   const s = subscription();
+  // The offer is the managers' business: a cook or a waiter cannot open that screen. They only
+  // learn that the venue is locked, since their own buttons stop working.
+  const manages = canUse(state.meta?.user?.perms || [], 'core.settings');
+  const locked = s.status === 'expired' || s.status === 'suspended';
+  if (!manages && !locked) return null;
   if (s.status === 'trial') {
     return h('div', { class: 'plan-banner' },
-      icon('sparkle'), h('span', {}, t(`Essai gratuit : toutes les fonctions sont ouvertes, encore ${s.daysLeft} jour${s.daysLeft > 1 ? 's' : ''}.`,
-        `Free trial: every feature is open, ${s.daysLeft} day${s.daysLeft > 1 ? 's' : ''} left.`)),
+      icon('sparkle'), h('span', {}, s.daysLeft == null ? t('Essai gratuit : toutes les fonctions sont ouvertes.', 'Free trial: every feature is open.')
+        : t(`Essai gratuit : toutes les fonctions sont ouvertes, encore ${s.daysLeft} jour${s.daysLeft > 1 ? 's' : ''}.`,
+          `Free trial: every feature is open, ${s.daysLeft} day${s.daysLeft > 1 ? 's' : ''} left.`)),
       h('a', { href: '#/admin/subscription' }, t('Voir les offres', 'See plans')));
   }
   if (s.status === 'payment_pending' && s.daysLeft != null && s.daysLeft <= 7) {
@@ -34,14 +41,14 @@ export function subscriptionBanner() {
       icon('wallet'), h('span', {}, t(`Votre abonnement se termine le ${fmtDate(s.paidUntil)}. Pensez à le renouveler.`, `Your subscription ends on ${fmtDate(s.paidUntil)}. Remember to renew it.`)),
       h('a', { href: '#/admin/subscription' }, t('Renouveler', 'Renew')));
   }
-  if (s.status === 'expired' || s.status === 'suspended') {
+  if (locked) {
     return h('div', { class: 'plan-banner expired' },
       icon('lock'), h('span', {}, s.status === 'suspended'
         ? t('Votre abonnement est suspendu : vous pouvez tout consulter, mais plus rien modifier. Réglez-le ou contactez l’équipe Sika.', 'Your subscription is suspended: you can view everything but not change anything. Pay it or contact the Sika team.')
         : s.plan === 'trial'
           ? t('Votre essai gratuit est terminé : vous pouvez tout consulter, mais plus rien modifier. Choisissez une offre pour continuer.', 'Your free trial has ended: you can view everything but not change anything. Choose a plan to continue.')
           : t('Votre abonnement est arrivé à échéance : vous pouvez tout consulter, mais plus rien modifier. Réglez-le pour continuer.', 'Your subscription has ended: you can view everything but not change anything. Pay it to continue.')),
-      h('a', { href: '#/admin/subscription' }, canChoose() ? t('Choisir une offre', 'Choose a plan') : t('Voir les offres', 'See plans')));
+      manages && h('a', { href: '#/admin/subscription' }, canChoose() ? t('Choisir une offre', 'Choose a plan') : t('Voir les offres', 'See plans')));
   }
   return null;
 }

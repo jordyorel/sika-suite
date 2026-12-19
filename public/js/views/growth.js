@@ -43,7 +43,7 @@ function marginList(products, tone) {
       h('span', {}, `${t('Prix', 'Price')} ${fmtMoney(p.price)}`),
       h('span', {}, `${t('Coût', 'Cost')} `, p.unitCost == null ? h('em', {}, t('à renseigner', 'missing')) : fmtMoney(p.unitCost))),
     h('div', { class: 'mi-foot' },
-      h('span', {}, `${p.qty} ${t('vendu(s)', 'sold')}`),
+      h('span', {}, `${p.qty} ${t(p.qty > 1 ? 'vendus' : 'vendu', 'sold')}`),
       p.margin == null ? h('span', { class: 'muted' }, '—') : h('b', {}, `+ ${fmtMoney(p.margin)}`)))));
 }
 
@@ -70,7 +70,7 @@ async function margins(ctx) {
           kpi({ label: t('Ventes (plats chiffrés)', 'Sales (costed dishes)'), value: fmtMoney(r.totals.revenue), iconName: 'cash' }),
           kpi({ label: t('Coût des ingrédients', 'Ingredient cost'), value: fmtMoney(r.totals.cost), iconName: 'box' })),
         r.missingCost ? h('a', { class: 'notice notice-link', href: `#/app/${mod.id}/products` }, icon('bell'), h('span', {},
-          h('b', {}, t(`${r.missingCost} produit(s) sans coût. `, `${r.missingCost} product(s) without cost. `)),
+          h('b', {}, t(`${r.missingCost} produit${r.missingCost > 1 ? 's' : ''} sans coût. `, `${r.missingCost} product${r.missingCost > 1 ? 's' : ''} without cost. `)),
           t('Indiquez leur coût de revient dans Produits & prix pour voir leur marge.', 'Enter their cost in Products & prices to see their margin.')),
           h('span', { class: 'notice-go' }, '›')) : null,
         // Phone: one short block per dish. Computer: the full table.
@@ -208,7 +208,7 @@ async function deliveries(ctx) {
         h('div', { class: 'delivery-route' },
           d.phone ? h('a', { class: 'btn btn-sm', href: `tel:${d.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${d.phone}`, `Call ${d.phone}`)) : null,
           route),
-        route ? null : h('div', { class: 'gap muted' }, icon('pin'), t('Pas de point sur la carte : appelez le client pour qu’il vous guide.', 'No pin on the map: call the customer to guide you.')),
+        route ? null : h('div', { class: 'gap muted', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, icon('pin'), t('Pas de point sur la carte : appelez le client pour qu’il vous guide.', 'No pin on the map: call the customer to guide you.')),
         h('div', {}, live.map((i) => `${i.qty} × ${i.name}`).join(', ')),
         h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
           h('span', { class: 'muted' }, d.fee ? t(`dont livraison ${fmtMoney(d.fee)}`, `incl. delivery ${fmtMoney(d.fee)}`) : t('Livraison offerte', 'Free delivery')),
@@ -586,9 +586,9 @@ async function onlinePage(ctx) {
       h('b', {}, t(...WEEK[i])),
       h('label', { class: 'gap small' }, h('input', { type: 'checkbox', checked: d.closed, disabled: !canEdit, onchange: (e) => { d.closed = e.target.checked; draw(); } }), t('Fermé', 'Closed')),
       d.closed ? null : [
-        h('input', { type: 'time', value: d.open, disabled: !canEdit, oninput: (e) => { d.open = e.target.value; } }),
+        h('input', { type: 'time', value: d.open, 'aria-label': `${t(...WEEK[i])} · ${t('ouverture', 'opening')}`, disabled: !canEdit, oninput: (e) => { d.open = e.target.value; } }),
         h('span', { class: 'muted' }, '→'),
-        h('input', { type: 'time', value: d.close, disabled: !canEdit, oninput: (e) => { d.close = e.target.value; } })])));
+        h('input', { type: 'time', value: d.close, 'aria-label': `${t(...WEEK[i])} · ${t('fermeture', 'closing')}`, disabled: !canEdit, oninput: (e) => { d.close = e.target.value; } })])));
     const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !canEdit, onclick: async () => {
       save.disabled = true;
       try {

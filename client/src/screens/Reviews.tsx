@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fmtAgo, fmtRating, t } from '../lib/core';
+import { drinksOnly } from '../lib/order';
 import type { Review, Reviews } from '../lib/types';
 import { TopBar, useGuest } from '../guest';
 import { Empty, Loading, Stars } from '../ui';
@@ -25,7 +26,7 @@ export function ReviewsScreen() {
       <TopBar title={t('Avis des clients', 'Guest reviews')} />
       <main className="body">
         {rv === undefined ? <Loading /> : !rv?.count
-          ? <Empty icon="star"><p>{t('Aucun avis pour l’instant. Après votre repas, vous pourrez donner le vôtre depuis le suivi de commande.', 'No reviews yet. After your meal, you can leave yours from the order tracking page.')}</p></Empty>
+          ? <Empty icon="star"><p>{drinksOnly(g.menu) ? t('Aucun avis pour l’instant. Après votre commande, vous pourrez donner le vôtre depuis le suivi.', 'No reviews yet. After your order, you can leave yours from the tracking page.') : t('Aucun avis pour l’instant. Après votre repas, vous pourrez donner le vôtre depuis le suivi de commande.', 'No reviews yet. After your meal, you can leave yours from the order tracking page.')}</p></Empty>
           : <>
             <div className="card rating">
               <div className="rating-big"><span className="num">{fmtRating(rv.average)}</span><Stars value={rv.average} /><small>{t(`${rv.count} avis`, `${rv.count} review${rv.count > 1 ? 's' : ''}`)}</small></div>

@@ -77,8 +77,8 @@ export async function appearancePage({ content, company, refreshMeta }) {
   let logoImg = null;
 
   content.append(pageHead(t('Apparence', 'Appearance'),
-    t('Les couleurs, la police et le style de votre page client et de vos QR codes. L’aperçu à droite change en direct.',
-      'Colours, font and style of your guest page and QR codes. The preview on the right updates live.')));
+    t('Les couleurs, la police et le style de votre page client et de vos QR codes. L’aperçu change en direct.',
+      'Colours, font and style of your guest page and QR codes. The preview updates live.')));
 
   try {
     const tables = await get(`/api/m/${mod}/qr-codes`);

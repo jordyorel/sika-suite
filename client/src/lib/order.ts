@@ -1,6 +1,6 @@
 // Words of the follow-up, by way of ordering and by place of preparation (kitchen, bar or both).
 import { t, type Pair } from './core';
-import type { ItemStatus, Mode, Order, OrderItem, Product } from './types';
+import type { ItemStatus, Menu, Mode, Order, OrderItem, Product } from './types';
 
 export const STEPS: Record<Mode, Pair[]> = {
   table: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['Prête', 'Ready'], ['Servie', 'Served']],
@@ -64,6 +64,8 @@ export const forPrep = (prep: string | undefined, text: string) => (PREP_WORDS[p
 /** Kinds made at the bar, as on the server (src/venue.js). */
 const DRINKS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
 export const isDrink = (p?: Product) => DRINKS.has(p?.kind || '');
+/** A bar or a nightclub: no dishes, so the page never speaks of “your meal”. */
+export const drinksOnly = (menu: Menu) => ['bar', 'nightclub'].includes(menu.company.profile?.type || '');
 
 /** Where each item is made: the venue's drinks at the bar, the rest in the kitchen. */
 export function stationsOf(o: Order, products: Map<string, Product>) {

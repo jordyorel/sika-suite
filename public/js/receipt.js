@@ -2,12 +2,15 @@
 // In the Sika Caisse Android app (Sunmi with built-in printer), tickets print at once on the
 // built-in printer, without any window (printer.js). Everywhere else printing goes through the
 // browser's own print dialog, so any printer the computer or tablet knows works without a
-// specific driver: the receipt is laid out in a hidden frame sized to the paper roll, then
+// specific driver. It never opens by itself on a device without a receipt printer (a phone):
+// there the till offers to print, to send the receipt by WhatsApp or SMS, or to go without.
+// With the print window, the receipt is laid out in a hidden frame sized to the paper roll, then
 // printed; the main page is never disturbed.
 import { t, lbl, fmtMoney, fmtDateTime, fmtTime, METHOD_LABEL } from './core.js';
-import { hasDevice, printLines, openDrawer, logoForPrinter } from './printer.js';
-import { receiptLines, kitchenLines } from './ticket-text.js';
-import { toast } from './ui.js';
+import { hasDevice, hasPrinter, printLines, openDrawer, logoForPrinter } from './printer.js';
+import { receiptLines, kitchenLines, receiptText, whatsappNumber } from './ticket-text.js';
+import { h, icon, openModal, toast } from './ui.js';
+import { isIOS } from './platform.js';
 
 const PROVIDER = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,7 +48,7 @@ export function momoReceipt(order, batch) {
     title: t('Reçu de paiement', 'Payment receipt'),
     number: batch.momo.reference,
     date: new Date().toISOString(),
-    place: order.tableName || t('À emporter', 'Takeaway'),
+    place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
     order: order.number,
     customer: batch.customerName || '',
     lines: items.map((i) => ({ name: i.name, qty: i.qty, total: i.qty * i.unitPrice })),
@@ -76,15 +79,15 @@ export function refundReceipt(order) {
 /** Receipt for a partial payment (deposit) on an order that stays open. */
 export function partialReceipt(order, payments, remaining) {
   return {
-    title: t('Reçu d’acompte', 'Deposit receipt'),
+    title: remaining > 0 ? t('Reçu d’acompte', 'Deposit receipt') : t('Reçu de paiement', 'Payment receipt'),
     number: order.number,
     date: new Date().toISOString(),
-    place: order.tableName || t('À emporter', 'Takeaway'),
+    place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
     order: order.number,
     lines: [],
     total: payments.reduce((s, p) => s + (Number(p.amount) || 0), 0),
     payments: payments.map((p) => ({ label: lbl(METHOD_LABEL[p.method]) || p.method, amount: p.amount })),
-    remaining,
+    ...(remaining > 0 ? { remaining } : {}),
     change: 0,
   };
 }
@@ -180,12 +183,45 @@ export async function printReceipt(r, company, opts = {}) {
 }
 
 /**
+ * "How should the guest get the receipt?": shown after a payment on a device without a printer.
+ * Returns the block to put in the page; `done` closes the window it sits in.
+ */
+export function receiptChoice(r, company, { logoUrl, phone = '', done } = {}) {
+  const text = receiptText(r, company, { footer: receiptSettings(company).footer, fmt });
+  const to = h('input', { type: 'tel', inputmode: 'tel', value: phone, placeholder: t('Numéro du client (facultatif)', 'Guest’s number (optional)'), 'aria-label': t('Numéro du client', 'Guest’s number') });
+  const link = (label, ico, href) => {
+    const a = h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: '#', onclick: () => { a.href = href(to.value); } }, icon(ico), label);
+    return a;
+  };
+  return h('div', { class: 'receipt-choice no-print' },
+    h('b', {}, t('Donner le ticket au client ?', 'Give the guest a receipt?')),
+    // The Sika Caisse app has no print window: nothing to offer there without a printer.
+    hasDevice() ? null : h('button', { class: 'btn btn-soft', type: 'button', onclick: () => printReceipt(r, company, { logoUrl }) }, icon('print'), t('Imprimer', 'Print')),
+    h('div', { class: 'receipt-send' }, to,
+      link('WhatsApp', 'chat', (v) => `https://wa.me/${whatsappNumber(v)}?text=${encodeURIComponent(text)}`),
+      link('SMS', 'mobile', (v) => `sms:${String(v).replace(/[^\d+]/g, '')}${isIOS ? '&' : '?'}body=${encodeURIComponent(text)}`)),
+    h('button', { class: 'btn btn-primary', type: 'button', onclick: () => done?.() }, t('Pas de ticket', 'No receipt')));
+}
+
+/**
+ * Receipt of something just paid or refunded outside the payment window: printed at once where
+ * there is a printer (when the venue wants it), else offered in a small window.
+ */
+export async function giveReceipt(r, company, { title, always = false, ...opts } = {}) {
+  if (await hasPrinter()) {
+    if (always || receiptSettings(company).auto) printReceipt(r, company, opts);
+    return;
+  }
+  const m = openModal({ title: title || r.title, body: receiptChoice(r, company, { ...opts, done: () => m.close() }) });
+}
+
+/**
  * Kitchen ticket for dishes just sent (or kept on the till without network), when the venue
  * asked for one in "My venue". k: { place, order, at, by, lines: [{ qty, name, note }], offline }
  */
 export async function printKitchen(k, company, { force = false } = {}) {
   const { width, kitchen } = receiptSettings(company);
-  if (!kitchen && !force) return;
+  if (!force && (!kitchen || !(await hasPrinter()))) return;
   if (hasDevice()) {
     try { await printLines(kitchenLines(k, { width, fmt })); } catch (err) { printerTrouble(err); }
     return;

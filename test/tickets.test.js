@@ -1,7 +1,7 @@
 // Tickets laid out for the till's built-in printer (Sunmi, through the Sika Caisse app).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { receiptLines, kitchenLines, row, wrap, plain, columnsFor } from '../public/js/ticket-text.js';
+import { receiptLines, kitchenLines, receiptText, whatsappNumber, row, wrap, plain, columnsFor } from '../public/js/ticket-text.js';
 
 const fmt = {
   t: (fr) => fr,
@@ -45,4 +45,17 @@ test('offline receipt says the invoice comes later; kitchen ticket has no prices
   assert.ok(k.some((l) => l.text.includes('> sans piment')));
   assert.ok(!k.some((l) => /FCFA/.test(l.text)));
   for (const l of k) assert.ok(l.text.length <= (l.big ? 16 : 32));
+});
+
+test('the receipt as a message: lines, total, change, and a WhatsApp number with its country code', () => {
+  const text = receiptText({
+    title: 'Ticket de caisse', number: 'RES-1', date: '', place: 'T1', lines: [{ name: 'Alloco', qty: 2, total: 3000 }],
+    total: 3000, payments: [{ label: 'Espèces', amount: 5000 }], change: 2000,
+  }, { name: 'Le Mbongui' }, { footer: 'Merci !', fmt });
+  assert.match(text, /^Le Mbongui\nTicket de caisse RES-1\n/);
+  assert.match(text, /2 × Alloco : 3 000 FCFA/);
+  assert.match(text, /Rendu monnaie : 2 000 FCFA\n\nMerci !$/);
+  assert.equal(whatsappNumber('06 644 22 11 '), '242066442211');
+  assert.equal(whatsappNumber('+242 06 644 22 11'), '242066442211');
+  assert.equal(whatsappNumber(''), '');
 });

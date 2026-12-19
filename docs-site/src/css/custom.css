@@ -38,6 +38,7 @@
   .footer .footer__links { gap: 0 .6rem; }
   .footer .footer__item { font-size: .75rem; line-height: 1.6rem; }
 }
+@media (max-width: 420px) { .footer .footer__links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; } }
 
 /* Screenshots of the guide: centred, rounded, light shadow, caption underneath; phones side by side in a thin frame. */
 .guide-shot, .guide-phone { text-align: center; font-size: .92rem; }

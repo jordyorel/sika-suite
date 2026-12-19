@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fmtMoney, t } from '../lib/core';
+import { isDrink } from '../lib/order';
 import type { Product } from '../lib/types';
 import { useGuest } from '../guest';
 import { Notice, Sheet, Stepper, toast } from '../ui';
@@ -20,7 +21,7 @@ export function ProductSheet({ p, onClose }: { p: Product; onClose: () => void }
       </div>
       {g.venueOpen ? <>
         <label className="lab">{t('Une demande particulière ?', 'Any special request?')}
-          <textarea className="field" rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Ex. sans piment, bien cuit…', 'E.g. no chili, well done…')} /></label>
+          <textarea className="field" rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder={isDrink(p) ? t('Ex. sans glace, bien frais…', 'E.g. no ice, well chilled…') : t('Ex. sans piment, bien cuit…', 'E.g. no chili, well done…')} /></label>
         <div className="ps-foot">
           <Stepper qty={qty} trash={false} minusLabel={t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => setQty(Math.max(1, qty - 1))} onPlus={() => setQty(Math.min(20, qty + 1))} />
           <button className="b3" type="button" onClick={add}>{t('Ajouter', 'Add')} · {fmtMoney(qty * p.price)}</button>

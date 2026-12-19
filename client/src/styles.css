@@ -327,3 +327,5 @@ textarea.field { padding: 10px 12px; resize: vertical; line-height: 1.4; }
 .android .grab { width: 32px; height: 4px; }
 .android .toasts { align-items: stretch; }
 .android .toast { border-radius: 6px; text-align: left; }
+
+@media (max-width: 350px) { .bar { gap: 8px; } .tot { font-size: 17px; } .bar .b1, .bar button { font-size: 14px; padding-left: 14px; padding-right: 14px; } }

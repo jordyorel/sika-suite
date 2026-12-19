@@ -90,6 +90,10 @@ const PREP_WORDS = {
 };
 const forPrep = (o, text) => (PREP_WORDS[o?.prep] || []).reduce((s, [re, to]) => s.replace(re, to), text);
 const DAYS = [['lundi', 'Monday'], ['mardi', 'Tuesday'], ['mercredi', 'Wednesday'], ['jeudi', 'Thursday'], ['vendredi', 'Friday'], ['samedi', 'Saturday'], ['dimanche', 'Sunday']];
+const DRINKS = ['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle'];
+const isDrink = (kind) => DRINKS.includes(kind);
+/** Stands in for a missing photo: a bottle, a glass, or a chef's hat for a dish. */
+const kindIcon = (kind) => (['bottle', 'wine', 'beer', 'spirit'].includes(kind) ? 'bottle' : isDrink(kind) ? 'cocktail' : 'kitchen');
 const hhmm = (s) => (state.lang === 'en' ? s : s.replace(':', 'h'));
 /** "Table 4", "Carré VIP 2": a name that already says what it is stays as it is; "4" becomes "Table 4". */
 /** Section title in small grey capitals, placed above a card. */
@@ -215,6 +219,7 @@ async function renderGuest(root, route, query, ctl) {
   // Ways to order, always all shown: public page = delivery (first) or "I pick it up";
   // at a table = eat in (first), takeaway (packed and handed over) or delivery to an address.
   // (a nightclub only serves on site: nothing to choose).
+  const drinksOnly = ['bar', 'nightclub'].includes(menu.company.profile?.type); // no kitchen: never “your meal”
   const modes = online ? ['delivery', 'takeaway'] : menu.company.profile?.type === 'nightclub' ? ['table'] : ['table', 'takeaway', 'delivery'];
   const tm = menu.tableModes || {};
   const modeOpen = (m) => (online ? !!info[m] : m === 'table' ? true : !!tm[m]);
@@ -398,7 +403,7 @@ async function renderGuest(root, route, query, ctl) {
     // Every category on one page; the sticky tabs jump to a category and follow the scroll.
     let search = '';
     const usable = menu.categories.filter((x) => menu.products.some((p) => p.categoryId === x.id));
-    const searchInput = h('input', { type: 'search', placeholder: t('Rechercher un plat, une boisson…', 'Search a dish, a drink…'), 'aria-label': t('Rechercher', 'Search') });
+    const searchInput = h('input', { type: 'search', placeholder: drinksOnly ? t('Rechercher une boisson…', 'Search a drink…') : t('Rechercher un plat, une boisson…', 'Search a dish, a drink…'), 'aria-label': t('Rechercher', 'Search') });
     searchInput.addEventListener('input', () => { search = searchInput.value.trim().toLowerCase(); drawList(); });
     const tabs = h('div', { class: 'gx-tabs', role: 'tablist' }, ...usable.map((x, i) => h('button', {
       class: `gx-tab${i ? '' : ' on'}`, type: 'button', 'data-cat': x.id,
@@ -429,7 +434,7 @@ async function renderGuest(root, route, query, ctl) {
       // The photo leads: big picture on the left, then name, proof it sells, a big price and the button.
       return h('article', { class: `gx-item gx-show${n ? ' in-cart' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
         h('div', { class: `gx-show-img${p.photo ? '' : ' none'}` },
-          p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : icon(p.kind === 'drink' ? 'cocktail' : 'kitchen'),
+          p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : icon(kindIcon(p.kind)),
           isPop ? h('span', { class: 'gx-show-badge' }, icon('flame'), t('Populaire', 'Popular')) : null),
         h('div', { class: 'gx-show-text' },
           h('b', {}, n ? h('span', { class: 'gx-in' }, `${n}×`) : null, p.name),
@@ -579,7 +584,7 @@ async function renderGuest(root, route, query, ctl) {
   /* ============================== Product sheet ============================== */
   function productSheet(p, onDone) {
     let qty = 1;
-    const note = h('textarea', { rows: 2, maxlength: 200, placeholder: t('Ex. sans piment, bien cuit…', 'E.g. no chili, well done…') });
+    const note = h('textarea', { rows: 2, maxlength: 200, placeholder: isDrink(p.kind) ? t('Ex. sans glace, bien frais…', 'E.g. no ice, well chilled…') : t('Ex. sans piment, bien cuit…', 'E.g. no chili, well done…') });
     const qtyEl = h('b', { class: 'qr-qty-value' }, '1');
     const addBtn = h('button', { class: 'qr-btn qr-btn-primary', type: 'button' });
     const drawBtn = () => { qtyEl.textContent = String(qty); clear(addBtn).append(`${t('Ajouter', 'Add')} · ${fmtMoney(qty * p.price)}`); };
@@ -697,14 +702,14 @@ async function renderGuest(root, route, query, ctl) {
       const lines = h('div', { class: 'qr-card gx-lines' }, ...cart.lines.map((l, idx) => {
         const p = productById.get(l.productId);
         return h('div', { class: 'qr-cart-line' },
-          p.photo ? h('img', { class: 'qr-cart-thumb', src: p.photo, alt: '' }) : h('span', { class: 'qr-cart-thumb' }),
+          p.photo ? h('img', { class: 'qr-cart-thumb', src: p.photo, alt: '' }) : h('span', { class: 'qr-cart-thumb' }, icon(kindIcon(p.kind))),
           h('div', { class: 'qr-cart-info' }, h('b', {}, p.name), l.note ? h('div', { class: 'qr-line-note' }, l.note) : null,
             h('span', { class: 'gx-price' }, fmtMoney(l.qty * p.price))),
           h('div', { class: 'qr-qty small' },
             h('button', { type: 'button', 'aria-label': l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease'), onclick: () => { if (l.qty <= 1) cart.lines.splice(idx, 1); else l.qty -= 1; saveCart(); draw(); } }, l.qty <= 1 ? icon('trash') : '−'),
             h('b', {}, String(l.qty)),
             h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
-      }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), t('Ajouter d’autres plats', 'Add more dishes')));
+      }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), drinksOnly ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')));
 
       const upsell = venueOpen && extras.length >= 2 ? h('section', { class: 'gx-upsell' },
         h('h3', {}, icon('sparkle'), t('Avec ça ?', 'Anything else?')),
@@ -740,7 +745,7 @@ async function renderGuest(root, route, query, ctl) {
               h('div', { class: 'gx-zones', role: 'radiogroup', 'aria-label': t('Zone de livraison', 'Delivery area') }, ...info.zones.map((z) => h('button', {
                 class: `gx-zone${cart.zoneId === z.id ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(cart.zoneId === z.id),
                 onclick: () => { cart.zoneId = z.id; writeJson(cartKey, cart); draw(); },
-              }, h('b', {}, z.name), h('small', {}, [z.fee ? fmtMoney(z.fee) : t('Offerte', 'Free'), z.minutes ? `~${info.prepMinutes + z.minutes} min` : ''].filter(Boolean).join(' · '))))));
+              }, h('b', {}, z.name), h('small', {}, [z.fee ? fmtMoney(z.fee) : t('Offerte', 'Free'), z.minutes ? `~${info.prepMinutes + z.minutes}\u00a0min` : ''].filter(Boolean).join(' · '))))));
             if (!cart.loc) {
               const address = h('textarea', { rows: 2, maxlength: 300, placeholder: t('Quartier, rue, point de repère (ex. derrière la pharmacie du rond-point, portail bleu)…', 'Area, street, landmark (e.g. behind the pharmacy at the roundabout, blue gate)…'), oninput: keep('address') });
               address.value = cart.address || '';
@@ -766,7 +771,7 @@ async function renderGuest(root, route, query, ctl) {
       const payTitle = { counter: mode !== 'takeaway' ? t('Payer sur place', 'Pay at the venue') : online ? t('Payer au retrait', 'Pay on pickup') : t('Au comptoir', 'At the counter'), mtn: 'MTN MoMo', airtel: 'Airtel Money' };
       const payHint = (k) => (k === 'counter'
         ? tillFirst ? t('À la caisse avant de partir : la préparation commence dès que c’est réglé.', 'At the till before you leave: preparation starts once it is paid.')
-          : (mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.'))
+          : (mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.') : drinksOnly ? t('Espèces, carte ou mobile money, auprès du serveur.', 'Cash, card or mobile money, with your waiter.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.'))
         : t(`Directement sur le compte de ${offered[k].name}.`, `Straight into ${offered[k].name}’s account.`));
       const payHintEl = h('p', { class: 'gx-pay-hint' }, payHint(cart.pay));
       const payOption = (k) => h('label', { class: `qr-pay gx-pay pay-${k}` },
@@ -1201,7 +1206,7 @@ async function renderGuest(root, route, query, ctl) {
     page.append(topBar(t('Avis des clients', 'Guest reviews'), () => go()), body);
     const rv = await loadReviews(true);
     if (!rv || !rv.count) {
-      clear(body).append(h('div', { class: 'qr-empty' }, icon('star'), h('p', {}, t('Aucun avis pour l’instant. Après votre repas, vous pourrez donner le vôtre depuis le suivi de commande.', 'No reviews yet. After your meal, you can leave yours from the order tracking page.'))));
+      clear(body).append(h('div', { class: 'qr-empty' }, icon('star'), h('p', {}, drinksOnly ? t('Aucun avis pour l’instant. Après votre commande, vous pourrez donner le vôtre depuis le suivi.', 'No reviews yet. After your order, you can leave yours from the tracking page.') : t('Aucun avis pour l’instant. Après votre repas, vous pourrez donner le vôtre depuis le suivi de commande.', 'No reviews yet. After your meal, you can leave yours from the order tracking page.'))));
       return;
     }
     const max = Math.max(...rv.distribution, 1);
@@ -1225,7 +1230,7 @@ async function renderGuest(root, route, query, ctl) {
       // Announced from the start, so the guest knows where to come back once served.
       return h('div', { class: 'qr-card qr-review-soon' }, h('span', { class: 'qr-review-ico' }, icon('star')),
         h('div', {}, h('b', {}, t('Votre avis compte', 'Your opinion matters')),
-          h('small', {}, o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).'))));
+          h('small', {}, o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : drinksOnly ? t('Vous pourrez noter votre commande ici dès qu’elle sera servie (ou payée).', 'You can rate your order here as soon as it is served (or paid).') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).'))));
     }
     let rating = 0;
     const pick = h('div', { class: 'qr-star-pick', role: 'radiogroup', 'aria-label': t('Votre note', 'Your rating') });
@@ -1236,7 +1241,7 @@ async function renderGuest(root, route, query, ctl) {
       onclick: () => { rating = i; hint.textContent = words[i]; drawStars(); send.disabled = false; },
     }, '★')));
     drawStars();
-    const comment = h('textarea', { rows: 3, maxlength: 600, placeholder: t('Un mot sur les plats, le service, l’ambiance… (facultatif)', 'A word on the food, service, atmosphere… (optional)') });
+    const comment = h('textarea', { rows: 3, maxlength: 600, placeholder: drinksOnly ? t('Un mot sur le service, l’ambiance… (facultatif)', 'A word on the service, the atmosphere… (optional)') : t('Un mot sur les plats, le service, l’ambiance… (facultatif)', 'A word on the food, service, atmosphere… (optional)') });
     const name = h('input', { maxlength: 40, placeholder: t('Votre prénom', 'Your first name'), value: o.customerName || '' });
     const send = h('button', { class: 'qr-btn qr-btn-primary', type: 'button', disabled: true }, t('Publier mon avis', 'Post my review'));
     send.onclick = async () => {
@@ -1254,7 +1259,7 @@ async function renderGuest(root, route, query, ctl) {
       }
     };
     return h('div', { class: 'qr-card qr-review-form' },
-      h('h3', {}, t('Comment s’est passé votre repas ?', 'How was your meal?')),
+      h('h3', {}, drinksOnly ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')),
       h('p', { class: 'muted small' }, t(`Votre avis s’affichera sur la page de ${menu.company.name}.`, `Your review will show on ${menu.company.name}’s page.`)),
       pick, hint,
       h('label', { class: 'qr-label' }, t('Votre avis', 'Your review'), comment),

@@ -2,7 +2,7 @@
 import { get, post, put, state, t, lbl, fmtMoney, fmtDateTime, fmtTime, ROLE_LABEL } from '../core.js';
 import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, readImageField } from '../ui.js';
 import { printReceipt, printKitchen, cashDrawer, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
-import { hasDevice, deviceInfo, changeServer } from '../printer.js';
+import { hasDevice, deviceInfo, changeServer, printerDeclared, declarePrinter } from '../printer.js';
 import { venuePicker } from '../map.js';
 
 const PERM_AREAS = {
@@ -226,7 +226,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
     }
   };
 
-  const settingsForm = h('form', { onsubmit: (e) => { e.preventDefault(); if (canEdit && !save.disabled) save.onclick(); } },
+  const settingsForm = h('form', { class: 'settings-form', onsubmit: (e) => { e.preventDefault(); if (canEdit && !save.disabled) save.onclick(); } },
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h3', {}, t('Informations', 'Information'))),
       form.node),
@@ -324,6 +324,8 @@ function receiptSettingsCard(company, canEdit) {
   const kitchen = h('input', { type: 'checkbox', checked: r.kitchen, disabled: !canEdit });
   const drawer = h('input', { type: 'checkbox', checked: r.drawer, disabled: !canEdit });
   const device = hasDevice();
+  // Kept on this device only, at once: another phone of the same venue may have no printer.
+  const here = device ? null : h('input', { type: 'checkbox', checked: printerDeclared(), onchange: () => { declarePrinter(here.checked); toast(here.checked ? t('Les tickets s’imprimeront depuis cet appareil', 'Receipts will print from this device') : t('Cet appareil proposera d’imprimer ou d’envoyer le ticket', 'This device will offer to print or send the receipt')); } });
   // Inside the Sika Caisse app: what the till reports about its printer.
   const status = h('span', { class: 'muted small' }, device ? t('Caisse Sunmi : vérification…', 'Sunmi till: checking…') : t('Imprimante thermique USB ou Bluetooth', 'USB or Bluetooth thermal printer'));
   if (device) deviceInfo(true).then((d) => {
@@ -347,6 +349,9 @@ function receiptSettingsCard(company, canEdit) {
     h('div', { class: 'form-grid' },
       h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Largeur du papier', 'Paper width')), width),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Message en bas du ticket', 'Line at the bottom of the receipt')), footer),
+      here ? h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, here,
+        h('span', {}, t('Une imprimante de tickets est branchée à cet appareil', 'A receipt printer is connected to this device'),
+          h('small', { class: 'muted', style: { display: 'block' } }, t('Sans imprimante, la caisse propose d’imprimer, d’envoyer le ticket par WhatsApp ou SMS, ou de s’en passer.', 'Without one, the till offers to print, to send the receipt by WhatsApp or SMS, or to go without.'))))) : null,
       h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, auto,
         h('span', {}, t('Imprimer le ticket automatiquement à chaque encaissement (espèces, carte, MoMo ou Airtel confirmé)', 'Print the receipt automatically on every payment (cash, card, confirmed MoMo or Airtel)')))),
       h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, kitchen,
@@ -414,7 +419,7 @@ function guestPageSettings(company, canEdit) {
 
   const images = {};
   const imageField = (key, label, opts, current) => {
-    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', disabled: !canEdit });
+    const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': label, disabled: !canEdit });
     const preview = h('img', { alt: '', style: { maxHeight: '64px', maxWidth: '160px', borderRadius: '10px', objectFit: 'cover', display: current ? 'block' : 'none' } });
     if (current) preview.src = `/api/public/${(company.modules || [])[0]}/${company.id}/image/brand/${key}?v=${Date.now()}`;
     const st = { removed: false };

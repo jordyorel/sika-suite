@@ -37,3 +37,5 @@ Dans **Mon établissement**, tout en bas. Toute imprimante reconnue par l'ordina
 **1** Choisissez la largeur du papier, 58 ou 80 mm. **2** Activez l'impression automatique à chaque encaissement si vous la voulez. **3** Appuyez sur **Imprimer un ticket test** pour vérifier.
 
 </div>
+
+Sur un ordinateur ou une tablette relié à une imprimante de tickets, activez aussi **Une imprimante de tickets est branchée à cet appareil**. Sur une caisse Sunmi avec l'appli Sika Caisse, c'est automatique. Sans imprimante, la caisse propose d'imprimer, d'envoyer le ticket par WhatsApp ou SMS, ou de s'en passer.

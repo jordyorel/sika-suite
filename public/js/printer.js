@@ -53,6 +53,18 @@ export async function deviceInfo(fresh = false) {
   return infoCache;
 }
 
+// On a computer or a tablet the browser cannot tell whether a receipt printer is plugged in: the
+// venue says so once on that device ("My venue"), and it is remembered there only.
+const HERE = 'sika_printer';
+export const printerDeclared = () => { try { return localStorage.getItem(HERE) === '1'; } catch { return false; } };
+export const declarePrinter = (on) => { try { if (on) localStorage.setItem(HERE, '1'); else localStorage.removeItem(HERE); } catch { /* private browsing */ } };
+
+/** Does a receipt printer answer on this very device? Without one, nothing prints by itself. */
+export async function hasPrinter() {
+  if (!native) return printerDeclared();
+  return (await deviceInfo())?.printer !== 'none'; // no answer: let the print say what is wrong
+}
+
 /** Prints the lines of ticket-text.js on the built-in printer. */
 export const printLines = (lines) => call('print', { lines });
 

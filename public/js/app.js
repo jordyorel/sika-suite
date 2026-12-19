@@ -334,8 +334,8 @@ function pageTitle(mod, page) {
  * bar, a lounge with a kitchen has both side by side (one tab more).
  */
 const TAB_ORDER = {
-  kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations'],
-  barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations'],
+  kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins'],
+  barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins'],
 };
 const TAB_LABELS = {
   dashboard: { fr: 'Accueil', en: 'Home' },
@@ -346,6 +346,9 @@ const TAB_LABELS = {
   cashier: { fr: 'Caisse', en: 'Till' },
   deliveries: { fr: 'Livraisons', en: 'Deliveries' },
   reservations: { fr: 'Résas', en: 'Bookings' },
+  invoices: { fr: 'Factures', en: 'Invoices' },
+  reports: { fr: 'Rapports', en: 'Reports' },
+  margins: { fr: 'Marges', en: 'Margins' },
 };
 function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   const m = meta.modules[0];

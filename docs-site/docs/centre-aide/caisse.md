@@ -22,7 +22,7 @@ Vérifiez le mode de paiement et le montant. **1** Appuyez sur **Valider le paie
 
 </div>
 
-Le ticket s'imprime tout seul si vous l'avez activé dans les [Réglages](/centre-aide/reglages).
+Avec une imprimante de tickets, le ticket s'imprime tout seul si vous l'avez activé dans les [Réglages](/centre-aide/reglages). Sans imprimante, choisissez : **Imprimer**, l'envoyer par **WhatsApp** ou **SMS**, ou **Pas de ticket**.
 
 ## Mobile Money à vérifier
 

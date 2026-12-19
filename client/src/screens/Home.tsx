@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fmtMoney, fmtRating, hhmm, t, telHref, type Pair } from '../lib/core';
-import { isDrink, tableLabel } from '../lib/order';
+import { drinksOnly, isDrink, tableLabel } from '../lib/order';
 import type { Product, Reviews } from '../lib/types';
 import { CartButton, VenueLogo, useGuest, type GuestCtx } from '../guest';
 import { Empty, Icon, LangSwitch, Notice, RouteLink, Sheet, Stepper, toast } from '../ui';
@@ -154,7 +154,7 @@ export function Home() {
         </section> : null}
 
         <div className={`sticky${stuck ? ' stuck' : ''}`} ref={nav}>
-          <label className="search"><Icon name="search" /><input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Rechercher un plat, une boisson…', 'Search a dish, a drink…')} aria-label={t('Rechercher', 'Search')} /></label>
+          <label className="search"><Icon name="search" /><input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={drinksOnly(menu) ? t('Rechercher une boisson…', 'Search a drink…') : t('Rechercher un plat, une boisson…', 'Search a dish, a drink…')} aria-label={t('Rechercher', 'Search')} /></label>
           <div className="tabs" role="tablist" ref={tabs}>{usable.map((x) => <button key={x.id} type="button" role="tab" aria-selected={x.id === current} onClick={() => jump(x.id)}>{x.name}</button>)}</div>
         </div>
         <div ref={list} className="menu">

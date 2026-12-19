@@ -93,6 +93,29 @@ export function receiptLines(r, company, { width = '80', footer = '', logo = nul
   return out;
 }
 
+/** The same receipt as a short message, to send to the guest by WhatsApp or SMS. */
+export function receiptText(r, company, { footer = '', fmt }) {
+  const { t, money, dateTime } = fmt;
+  const out = [company.name, `${r.title} ${r.number}`, `${dateTime(r.date)} · ${r.place}`];
+  if (r.offline) out.push(t('Hors ligne : facture émise au retour du réseau', 'Offline: invoice issued when back online'));
+  out.push('');
+  if (r.lines.length) out.push(...r.lines.map((l) => `${l.qty} × ${l.name} : ${money(l.total)}`), '');
+  if (r.tax) out.push(`${t('dont TVA', 'incl. VAT')} : ${money(r.tax)}`);
+  out.push(`${r.remaining !== undefined ? t('Payé', 'Paid') : t('Total', 'Total')} : ${money(r.total)}`);
+  for (const p of r.payments) out.push(`${p.label} : ${money(p.amount)}${p.reference ? ` (${t('réf.', 'ref.')} ${p.reference})` : ''}`);
+  if (r.change > 0) out.push(`${t('Rendu monnaie', 'Change')} : ${money(r.change)}`);
+  if (r.remaining !== undefined) out.push(`${t('Reste à payer', 'Balance due')} : ${money(r.remaining)}`);
+  if (footer) out.push('', footer);
+  return out.join('\n').replace(/[\u202f\u00a0]/g, ' ');
+}
+
+/** Number for a wa.me link: digits with the country code; a local Congo number (06…) gets 242. */
+export function whatsappNumber(phone) {
+  const raw = String(phone || '').trim();
+  const digits = raw.replace(/\D/g, '');
+  return !raw.startsWith('+') && /^0\d{8}$/.test(digits) ? `242${digits}` : digits.replace(/^00/, '');
+}
+
 /**
  * Kitchen ticket: what to cook, big and without prices.
  * k: { place, order, at, by, lines: [{ qty, name, note }], offline }

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { ApiError, errorText, isOffline, request } from '../lib/api';
 import { enc, fmtMoney, randomKey, removeKey, t, writeJson } from '../lib/core';
 import { fmtKm } from '../lib/maps';
-import { isDrink, tableLabel } from '../lib/order';
+import { drinksOnly, isDrink, tableLabel } from '../lib/order';
 import type { Order, PayId, Product, Provider } from '../lib/types';
 import { forgetVisit } from '../lib/visit';
 import { TopBar, payName, useGuest, type GuestCtx } from '../guest';
@@ -130,7 +130,7 @@ function Payment() {
   const hint = pay !== 'counter' ? t(`Directement sur le compte de ${menu.payments?.[pay as Provider]?.name}.`, `Straight into ${menu.payments?.[pay as Provider]?.name}’s account.`)
     : mode === 'delivery' ? t('À la caisse avant de partir : la préparation commence dès que c’est réglé.', 'At the till before you leave: preparation starts once it is paid.')
       : mode === 'takeaway' ? t('Espèces ou mobile money au moment de récupérer votre commande.', 'Cash or mobile money when you collect your order.')
-        : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.');
+        : drinksOnly(menu) ? t('Espèces, carte ou mobile money, auprès du serveur.', 'Cash, card or mobile money, with your waiter.') : t('Espèces, carte ou mobile money, après le repas.', 'Cash, card or mobile money, after your meal.');
   return <div className="card">
     <h3>{t('Paiement', 'Payment')}</h3>
     {g.away && !allowCounter ? <p className="lockline"><Icon name="lock" size={18} /><span>{t('Paiement d’avance : votre commande part en préparation dès que l’établissement a reçu votre paiement.', 'Paid in advance: your order is prepared as soon as the venue has received your payment.')}</span></p> : null}
@@ -242,7 +242,7 @@ export function CartScreen() {
               <Stepper qty={l.qty} minusLabel={l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => g.setQty(idx, l.qty - 1)} onPlus={() => g.setQty(idx, l.qty + 1)} />
             </div>;
           })}
-          <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{t('Ajouter d’autres plats', 'Add more dishes')}</button>
+          <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{drinksOnly(menu) ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')}</button>
         </div>
         <Extras list={extras} />
         <Contact />
