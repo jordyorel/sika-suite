@@ -44,7 +44,11 @@ let store;
 // A guest at a table has scanned its QR: the pass is asked first, as the page does. Tests about
 // links opened from elsewhere send `visit` themselves.
 const visitOf = async (api, table) => (await (await fetch(`${base}${api}/visit?table=${encodeURIComponent(table)}`)).json()).pass || '';
-const call = async (method, path, { token, body, visit } = {}) => {
+// A guest order carries who orders, as the page requires it; `bare` sends the body as it is.
+const call = async (method, path, { token, body, visit, bare } = {}) => {
+  if (!bare && method === 'POST' && body && /^\/api\/public\/[^/]+\/[^/]+\/order$/.test(path)) {
+    body = { consent: true, customer: { name: body.customerName || 'Client', phone: '06 000 00 00' }, ...body };
+  }
   const guest = /^(\/api\/public\/[^/]+\/[^/]+)\/(?:order$|menu\?table=(.+)$)/.exec(path);
   const table = guest && (guest[2] || body?.tableId);
   const pass = table ? visit ?? await visitOf(guest[1], table) : '';
@@ -927,6 +931,22 @@ test('customers from QR scans (with consent) and SMS promotions waiting for a pr
   // Restaurants also get bookings.
   const res = await call('POST', '/api/m/restaurant/reservations', { token: waiter, body: { name: 'M. Nzaba', date: '2026-12-31', time: '20:30', people: 6, status: 'confirmed' } });
   assert.equal(res.status, 201);
+});
+
+test('a guest order needs a first name, a phone and the agreement to leave them', async () => {
+  const path = `/api/public/restaurant/${ids.companyId}/order`;
+  const good = { tableId: ids.qrKey, consent: true, customer: { name: 'Nadia', phone: '06 777 11 22' }, items: [{ productId: ids.prod2, qty: 1 }] };
+  const fields = async (patch) => {
+    const r = await call('POST', path, { bare: true, body: { ...good, ...patch } });
+    assert.equal(r.status, 400);
+    return Object.keys(r.body.error.details.fields);
+  };
+  assert.deepEqual(await fields({ customer: undefined, consent: undefined }), ['name', 'phone', 'consent']);
+  assert.deepEqual(await fields({ customer: { name: 'Nadia' } }), ['phone']);
+  assert.deepEqual(await fields({ customer: { phone: '06 777 11 22' } }), ['name']);
+  assert.deepEqual(await fields({ consent: 'false' }), ['consent']);
+  assert.deepEqual(await fields({ mode: 'takeaway', payment: 'counter', customer: { name: 'Nadia' } }), ['phone'], 'takeaway from the table too');
+  assert.equal((await call('POST', path, { bare: true, body: good })).status, 201);
 });
 
 test('premium: detailed comparison, forecasts and monthly review with advice', async () => {

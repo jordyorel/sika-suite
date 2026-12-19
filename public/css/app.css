@@ -2473,6 +2473,7 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
    Sika, l'appli client (#/sika) : style « épuré » v2. Fond gris clair, cartes blanches bordées,
    titres de section nets, un trait entre chaque ligne, barre d'onglets en bas.
    ===================================================================================== */
+/* MISE DE CÔTÉ : styles .ca-* et .cx-* de l'appli Sika pour les clients, pas encore en service (views/client-app.js). */
 .ca { --ca-bg: #F4F4F1; --ca-card: #fff; --ca-line: #E4E3DE; --ca-ink: #171717; --ca-ink-2: #3a3a3a; --ca-muted: #6b6b6b; --ca-green: #1F4A3C;
   min-height: 100vh; background: var(--ca-bg); color: var(--ca-ink); font-weight: 400; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 .ca :is(b, strong, h1, h2, h3) { font-weight: 600; }
@@ -2811,11 +2812,6 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
 .qr-page.gx .gx-upsell-foot i { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
 .qr-page.gx .gx-upsell-foot i .ico svg { width: 15px; height: 15px; stroke-width: 2.6; }
 .qr-page.gx .gx-upsell-card:active { transform: scale(.97); }
-.qr-page.gx .gx-name-fold { display: flex; align-items: center; gap: .8rem; width: 100%; margin-top: 1rem; padding: .85rem 1rem; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
-  background: var(--qr-surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 16px; }
-.qr-page.gx .gx-name-fold > span:not(.ico) { gap: .1rem; }
-.qr-page.gx .gx-name-fold small { color: var(--muted); }
-.qr-page.gx .gx-name-fold > .ico:first-child { color: var(--accent); }
 .qr-page.gx .gx-pay-tiles { display: grid; gap: .55rem; }
 .qr-page.gx .gx-pay-tiles.n2 { grid-template-columns: 1fr 1fr; }
 .qr-page.gx .gx-pay-tiles.n3 { grid-template-columns: 1fr 1fr 1fr; }
@@ -2828,9 +2824,6 @@ body:has([data-view="public"]) .toast.err { background: var(--danger); border-ra
   font-size: .7rem; font-weight: 800; background: var(--accent); color: var(--on-accent); }
 .qr-page.gx .gx-pay-tiles .gx-pay:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qr-page.gx .gx-pay-hint { margin: .5rem .2rem 0; font-size: .84rem; color: var(--muted); }
-.qr-page.gx .gx-name-fold { justify-content: flex-start; }
-.qr-page.gx .gx-name-fold > span:not(.ico) { flex: 1 1 0%; min-width: 0; display: grid; justify-items: start; text-align: left; }
-.qr-page.gx .gx-name-fold > .ico { flex: none; }
 .qr-page.gx .gx-upsell-rail { margin: 0; padding: 0 0 .3rem; }
 .qr-page.gx .gx-checkout .qr-cart-line { gap: .8rem; }
 
@@ -3066,6 +3059,12 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 }
 .cx-row-foot { flex-wrap: wrap; }
 .cx-row-foot .cx-price { white-space: nowrap; }
+
+/* The guest's details, required before any order. */
+.qr-consent.must { padding-top: .6rem; border-top: 1px solid var(--line); }
+.qr-form .is-missing input { border-color: var(--danger); }
+.qr-consent.is-missing { color: color-mix(in srgb, var(--danger) 65%, var(--ink)); }
+.qr-consent input { width: 20px; height: 20px; flex: none; }
 
 /* After a payment on a device without a printer: print, send, or go without. */
 .receipt-choice { display: grid; gap: .6rem; margin-top: 1rem; text-align: center; }

@@ -3,7 +3,10 @@ import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.
 import { h, icon, toast, clear, langSwitch, openModal, sikaBrand } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
-import { renderClientApp } from './views/client-app.js';
+// Appli Sika pour les clients (accueil, recherche, commandes, compte) : MISE DE CÔTÉ, pas encore en
+// service. Aujourd'hui un client arrive seulement sur la page d'un établissement, par son QR code.
+// Pour la remettre en service : voir l'en-tête de views/client-app.js.
+// import { renderClientApp } from './views/client-app.js';
 import { renderPublicQr, renderPublicVenue, tableScanned } from './views/qr-public.js';
 import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
@@ -468,11 +471,11 @@ async function route() {
     root.dataset.view = 'public';
     return renderPublicVenue(root, parts.slice(1), query, ctl);
   }
-  // Sika, the customer app (all the venues that sell online). Not the managers' home ('#/').
-  if (first === 'sika' || first === 'explore') {
-    root.dataset.view = 'public';
-    return renderClientApp(root, parts.slice(1), query, ctl);
-  }
+  // Appli Sika pour les clients : MISE DE CÔTÉ (voir l'import en haut du fichier).
+  // if (first === 'sika' || first === 'explore') {
+  //   root.dataset.view = 'public';
+  //   return renderClientApp(root, parts.slice(1), query, ctl);
+  // }
 
   // '/#features' is the address the help pages use for the features of the home page.
   if (!first || first === 'features') {

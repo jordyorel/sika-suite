@@ -7,7 +7,7 @@ import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
 import { registerAdRoutes } from './ads.js';
-import { registerDirectoryRoutes } from './directory.js';
+// import { registerDirectoryRoutes } from './directory.js'; // MISE DE CÔTÉ : appli Sika pour les clients
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -687,8 +687,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
   registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue });
   registerAdRoutes(router, { store, needSuper });
-  // The customer app's list of venues (#/sika): only those that sell online.
-  registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
+  // MISE DE CÔTÉ : liste des établissements de l'appli Sika pour les clients, pas encore en service
+  // (voir l'en-tête de public/js/views/client-app.js).
+  // registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {

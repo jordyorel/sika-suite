@@ -101,7 +101,8 @@ export function Home() {
   const kind = ({ lounge: t('Lounge bar', 'Lounge bar'), nightclub: t('Boîte de nuit', 'Nightclub'), bar: t('Bar', 'Bar'), restaurant: t('Restaurant', 'Restaurant') } as Record<string, string>)[c.profile?.type || ''];
   const where = c.address ? c.address.split(',').slice(-2).join(',').trim() : '';
   const pop = g.popular.slice(0, 8);
-  const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
+  // MISE DE CÔTÉ : l'appli Sika pour les clients n'est pas en service (public/js/views/client-app.js).
+  // const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
   const rating = menu.rating?.count ? menu.rating : null;
 
   return (
@@ -109,8 +110,7 @@ export function Home() {
       <header className={`cover${c.cover ? '' : ' plain'}`}>
         {c.cover ? <img src={c.cover} alt="" /> : null}
         <div className="cover-bar">
-          {/* Came from the Sika app: a way back to it. */}
-          {fromApp ? <a className="ib f" href="/#/sika" aria-label={t('Retour à Sika', 'Back to Sika')}><Icon name="back" /></a> : null}
+          {/* MISE DE CÔTÉ : fromApp ? <a className="ib f" href="/#/sika" aria-label={t('Retour à Sika', 'Back to Sika')}><Icon name="back" /></a> : null */}
           {g.myOrders().length ? <button className="chip" type="button" onClick={() => go('commandes')}><Icon name="receipt" size={18} />{t('Mes commandes', 'My orders')}</button> : null}
           <span className="sp" /><LangSwitch /><CartButton />
         </div>

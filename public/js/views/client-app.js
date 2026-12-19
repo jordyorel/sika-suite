@@ -1,3 +1,13 @@
+// ============================================================================================
+// APPLI SIKA POUR LES CLIENTS : MISE DE CÔTÉ, PAS ENCORE EN SERVICE (décision du 19/12/2026).
+// Rien ne charge ce fichier. Aujourd'hui, un client scanne le QR code imprimé dans l'établissement
+// et tombe sur son menu (qr-public.js) : pas d'accueil Sika, pas de recherche, pas de compte.
+// Pour la remettre en service un jour, décommenter les passages marqués « MISE DE CÔTÉ » :
+//   - public/js/app.js          l'import et l'adresse #/sika
+//   - src/app.js                la liste des établissements (src/directory.js)
+//   - public/js/views/qr-public.js et client/src/screens/Home.tsx   le retour vers Sika
+//   - public/js/views/platform.js   les emplacements de bannières « Appli »
+// ============================================================================================
 // Sika, the customer app (#/sika): every venue that sells online, in one place.
 // Tabs: Accueil (address, search, delivery / takeaway / eat in, kinds of place, sponsored banner,
 // "À la une", near you, nights out, all places), Recherche (places and dishes), Commandes (orders

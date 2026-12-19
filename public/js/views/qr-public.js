@@ -180,8 +180,8 @@ export async function renderPublicVenue(root, parts, query, ctl) {
 async function renderGuest(root, route, query, ctl) {
   const { mod, cid, tableId, home, screen, arg, pass, tableLink } = route;
   const online = !tableId;
-  // Opened from the Sika app (#/sika): the venue page shows a way back to it.
-  const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
+  // MISE DE CÔTÉ : l'appli Sika pour les clients n'est pas en service (client-app.js).
+  // const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
   root.dataset.view = 'public';
 
   const go = (sub = '') => { location.hash = sub ? `${home}/${sub}` : home; };
@@ -297,7 +297,6 @@ async function renderGuest(root, route, query, ctl) {
     return h('span', { class: 'gx-open' }, h('i'), when);
   }
   /** Name and phone are required when the order leaves the table: delivery, or anything from the public page. */
-  function contactNeeded() { return online || mode === 'delivery'; }
   function deliveryRange() {
     if (byDistance()) {
       const tiers = info.tiers || [];
@@ -353,8 +352,7 @@ async function renderGuest(root, route, query, ctl) {
         : h('div', { class: 'gx-cover gx-cover-art', 'aria-hidden': 'true' }),
       h('div', { class: 'gx-hero-bar' },
         h('div', { class: 'gx-hero-actions' },
-          // Came from the Sika app: a way back to it.
-          fromApp ? h('a', { class: 'gx-glass gx-icon-btn', href: '#/sika', 'aria-label': t('Retour à Sika', 'Back to Sika') }, icon('back')) : null,
+          // MISE DE CÔTÉ : fromApp ? h('a', { class: 'gx-glass gx-icon-btn', href: '#/sika', 'aria-label': t('Retour à Sika', 'Back to Sika') }, icon('back')) : null,
           myOrders().length ? h('button', { class: 'gx-glass', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders'))) : null),
         h('div', { class: 'gx-hero-actions' }, langSwitch(changeLang), cartButton('gx-glass gx-icon-btn'))));
     const kind = { lounge: t('Lounge bar', 'Lounge bar'), nightclub: t('Boîte de nuit', 'Nightclub'), bar: t('Bar', 'Bar'), restaurant: t('Restaurant', 'Restaurant') }[c.profile?.type || ''];
@@ -720,9 +718,12 @@ async function renderGuest(root, route, query, ctl) {
           h('b', {}, p.name),
           h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))))))) : null;
 
-      const keep = (key) => (e) => { cart[key] = e.target.value; writeJson(cartKey, cart); };
-      const name = h('input', { maxlength: 60, placeholder: t('Votre prénom', 'Your first name'), autocomplete: 'given-name', value: cart.name || '', oninput: keep('name') });
-      const phone = h('input', { type: 'tel', maxlength: 20, placeholder: t('Ex. 06 444 22 11', 'E.g. 06 444 22 11'), autocomplete: 'tel', inputmode: 'tel', value: cart.phone || '', oninput: keep('phone') });
+      // First name, phone and the agreement to leave them: required for every order, at the table too.
+      const keep = (key) => (e) => { e.target.closest('label').classList.remove('is-missing'); cart[key] = e.target.value; writeJson(cartKey, cart); };
+      const name = h('input', { maxlength: 60, placeholder: t('Votre prénom', 'Your first name'), autocomplete: 'given-name', required: true, value: cart.name || '', oninput: keep('name') });
+      const phone = h('input', { type: 'tel', maxlength: 20, placeholder: t('Ex. 06 444 22 11', 'E.g. 06 444 22 11'), autocomplete: 'tel', inputmode: 'tel', required: true, value: cart.phone || '', oninput: keep('phone') });
+      const ok = h('input', { type: 'checkbox', required: true, checked: !!cart.agree, onchange: () => { cart.agree = ok.checked; agree.classList.remove('is-missing'); writeJson(cartKey, cart); } });
+      const agree = h('label', { class: 'qr-consent must' }, ok, h('span', {}, t(`J’accepte de laisser mon prénom et mon numéro à ${menu.company.name} pour ma commande.`, `I agree to leave my first name and number with ${menu.company.name} for my order.`)));
       const sms = h('input', { type: 'checkbox', checked: !!cart.sms, onchange: () => { cart.sms = sms.checked; writeJson(cartKey, cart); } });
       const consent = menu.collectCustomers ? h('label', { class: 'qr-consent' }, sms, h('span', {}, t(`J’accepte de recevoir les offres de ${menu.company.name} par SMS. Je peux arrêter à tout moment en répondant STOP.`,
         `I agree to receive offers from ${menu.company.name} by SMS. I can stop at any time by replying STOP.`))) : null;
@@ -796,15 +797,12 @@ async function renderGuest(root, route, query, ctl) {
           mode === 'table' && menu.table ? h('span', { class: 'qr-table-badge' }, icon('table'), tableLabel(menu.table.name)) : null),
         lines,
         upsell,
-        ...(contactNeeded() || cart.name || cart.phone || cart.showName ? [
-          h('div', { class: 'gx-step' }, h('h2', {}, contactNeeded() ? t('Vos coordonnées', 'Your details') : t('Votre prénom', 'Your name')), contactNeeded() ? null : h('small', { class: 'muted' }, t('facultatif', 'optional'))),
-          h('div', { class: 'qr-card qr-form' },
-            field(t('Prénom', 'First name'), name),
-            contactNeeded() || away() || menu.collectCustomers ? field(contactNeeded() ? t('Téléphone (pour vous joindre)', 'Phone (to reach you)') : t('Téléphone', 'Phone'), phone, { optional: !contactNeeded() }) : null,
-            consent)]
-          // At the table the name is optional: one line, opened on demand.
-          : [h('button', { class: 'gx-name-fold', type: 'button', onclick: () => { cart.showName = true; writeJson(cartKey, cart); draw(); name.focus?.(); } },
-            icon('users'), h('span', {}, h('b', {}, t('Ajouter votre prénom', 'Add your name')), h('small', {}, t('Facultatif · pour que le serveur vous trouve', 'Optional · so the waiter finds you'))), icon('next'))]),
+        h('div', { class: 'gx-step' }, h('h2', {}, t('Vos coordonnées', 'Your details')), h('small', { class: 'muted' }, t('obligatoire', 'required'))),
+        h('div', { class: 'qr-card qr-form gx-contact' },
+          field(t('Prénom', 'First name'), name),
+          field(t('Téléphone (pour vous joindre)', 'Phone (to reach you)'), phone),
+          agree,
+          consent),
         h('div', { class: 'gx-step' }, h('h2', {}, t('Paiement', 'Payment'))),
         away() && !allowCounter ? h('p', { class: 'gx-hint' }, icon('lock'), t('Paiement d’avance : votre commande part en préparation dès que l’établissement a reçu votre paiement.', 'Paid in advance: your order is prepared as soon as the venue has received your payment.')) : null,
         choices.length ? h('div', { class: `qr-pays gx-pay-tiles n${choices.length}` }, ...choices.map(payOption)) : h('div', { class: 'qr-notice' }, t('Aucun moyen de paiement n’est disponible pour ce mode.', 'No payment method is available for this order type.')),
@@ -834,25 +832,36 @@ async function renderGuest(root, route, query, ctl) {
 
   async function submit(btn) {
     // Checked here so the guest sees what is missing, before the server says it.
+    const miss = [];
+    const noName = (cart.name || '').trim().length < 2;
+    const noPhone = (cart.phone || '').replace(/\D/g, '').length < 6;
+    if (noName) miss.push(t('votre prénom', 'your first name'));
+    if (noPhone) miss.push(t('votre téléphone', 'your phone'));
+    if (!cart.agree) miss.push(t('votre accord pour laisser vos coordonnées', 'your agreement to leave your details'));
     if (away()) {
-      const miss = [];
-      if (contactNeeded() && (cart.name || '').trim().length < 2) miss.push(t('votre prénom', 'your first name'));
-      if (contactNeeded() && (cart.phone || '').replace(/\D/g, '').length < 6) miss.push(t('votre téléphone', 'your phone'));
       if (mode === 'delivery' && byDistance() && !cart.loc) { toast(t('Choisissez l’adresse de livraison sur la carte.', 'Choose the delivery address on the map.'), 'err'); return; }
       if (mode === 'delivery' && !byDistance() && !zoneOf()) miss.push(t('la zone de livraison', 'the delivery area'));
       if (mode === 'delivery' && ((cart.loc ? cart.landmark : cart.address) || '').trim().length < 5 && !(cart.loc && (cart.locLabel || '').length >= 3)) miss.push(byDistance() ? t('un repère pour le livreur', 'a landmark for the rider') : t('l’adresse', 'the address'));
-      if (miss.length) { toast(t(`Il manque ${miss.join(', ')}.`, `Missing: ${miss.join(', ')}.`), 'err'); return; }
+    }
+    if (miss.length) {
+      // Show where: what is missing turns red, and the first one comes into view.
+      const boxes = [...document.querySelectorAll('.gx-contact label')];
+      [noName, noPhone, !cart.agree].forEach((bad, i) => boxes[i]?.classList.toggle('is-missing', bad));
+      const firstBad = boxes.find((x) => x.classList.contains('is-missing'));
+      if (firstBad) { firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' }); firstBad.querySelector('input').focus({ preventScroll: true }); }
+      toast(t(`Il manque ${miss.join(', ')}.`, `Missing: ${miss.join(', ')}.`), 'err');
+      return;
     }
     btn.disabled = true;
     // The same key is reused if the first attempt failed on the network: no duplicate order.
     const clientKey = localStorage.getItem(pendingKey) || randomKey();
     localStorage.setItem(pendingKey, clientKey);
     const items = cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note }));
+    const customer = { name: (cart.name || '').trim(), phone: (cart.phone || '').trim(), smsConsent: !!cart.sms };
     const payload = away()
-      ? { mode, clientKey, ...(online ? {} : { tableId, visit: pass }), payment: cart.pay, items, customer: { name: (cart.name || '').trim(), phone: (cart.phone || '').trim(), smsConsent: !!cart.sms },
+      ? { mode, clientKey, consent: true, ...(online ? {} : { tableId, visit: pass }), payment: cart.pay, items, customer,
         ...(mode === 'delivery' ? { delivery: { ...(byDistance() ? {} : { zoneId: cart.zoneId }), address: ((cart.loc ? cart.landmark : cart.address) || '').trim(), ...(cart.loc ? { location: cart.loc, label: cart.locLabel || '' } : {}) } } : {}) }
-      : { tableId, visit: pass, clientKey, customerName: (cart.name || '').trim(), payment: cart.pay || 'counter', items,
-        ...(menu.collectCustomers && (cart.phone || '').trim() ? { customer: { phone: cart.phone.trim(), smsConsent: !!cart.sms } } : {}) };
+      : { tableId, visit: pass, clientKey, consent: true, customerName: customer.name, payment: cart.pay || 'counter', items, customer };
     try {
       const res = await fetch(`${api}/order`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const body = await res.json().catch(() => null);

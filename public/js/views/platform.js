@@ -493,6 +493,8 @@ export async function platformPage({ content, query }) {
     const [list, venuesList] = await Promise.all([get('/api/platform/ads'), get('/api/platform/companies')]);
     const live = list.filter((a) => a.live);
     const PLACE = { landing: t('Accueil du site', 'Website home'), app_home: t('Appli : carrousel', 'App: carousel'), app_featured: t('Appli : À la une', 'App: Featured') };
+    // MISE DE CÔTÉ : les emplacements « Appli » (app_home, app_featured) attendent l'appli Sika pour les clients.
+    const OPEN_PLACES = ['landing'];
     const rate = (a) => (a.views ? `${((a.clicks / a.views) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
     const state_ = (a) => (a.live ? badge(t('En ligne', 'Live'), 'ok')
       : !a.active ? badge(t('Arrêtée', 'Stopped'), '')
@@ -535,7 +537,7 @@ export async function platformPage({ content, query }) {
       const to = h('input', { type: 'date', value: a?.to || isoDay(30) });
       const active = h('input', { type: 'checkbox', checked: a ? a.active : true });
       // Where it shows: the website home, the customer app's carousel, its "À la une" row (a venue is needed).
-      const places = Object.entries(PLACE).map(([k, label]) => [k, h('input', { type: 'checkbox', value: k, checked: (a?.placements || ['landing']).includes(k) }), label]);
+      const places = Object.entries(PLACE).filter(([k]) => OPEN_PLACES.includes(k) || a?.placements?.includes(k)).map(([k, label]) => [k, h('input', { type: 'checkbox', value: k, checked: (a?.placements || ['landing']).includes(k) }), label]);
       const priority = h('input', { type: 'number', min: 0, max: 100, value: a?.priority || 0 });
       const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
       const preview = h('img', { class: 'ad-preview', alt: '', src: a?.image || '', style: { display: a?.image ? '' : 'none' } });
@@ -552,7 +554,9 @@ export async function platformPage({ content, query }) {
           h('div', { class: 'form-row' }, h('label', {}, t('Du', 'From'), from), h('label', {}, t('Au', 'To'), to)),
           h('div', {}, h('div', { class: 'small', style: { fontWeight: 600, marginBottom: '.3rem' } }, t('Où l’afficher', 'Where to show it')),
             ...places.map(([, box, label]) => h('label', { class: 'check' }, box, label)),
-            h('p', { class: 'small muted', style: { margin: '.2rem 0 0' } }, t('« À la une » met l’établissement qui paie en avant dans l’appli client, avec la mention « Sponsorisé ».', '“Featured” promotes the paying venue in the customer app, marked “Sponsored”.'))),
+            // MISE DE CÔTÉ avec l'appli Sika pour les clients.
+            // h('p', { class: 'small muted', style: { margin: '.2rem 0 0' } }, t('« À la une » met l’établissement qui paie en avant dans l’appli client, avec la mention « Sponsorisé ».', '“Featured” promotes the paying venue in the customer app, marked “Sponsored”.')),
+          ),
           h('label', {}, t('Priorité (0 à 100 : la plus haute passe en premier)', 'Priority (0 to 100: highest first)'), priority),
           h('label', { class: 'check' }, active, t('Bannière active', 'Banner active'))),
         actions: [

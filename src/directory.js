@@ -1,3 +1,6 @@
+// MISE DE CÔTÉ : sert seulement à l'appli Sika pour les clients, pas encore en service. La route
+// n'est pas ouverte (src/app.js) ; voir l'en-tête de public/js/views/client-app.js.
+//
 // The customer app's directory: the venues that chose to sell online, as the app's home
 // lists them ("Près de vous", "Ouverts maintenant", "Les mieux notés", search).
 // Public data only: what each venue's own public page already shows, nothing more.

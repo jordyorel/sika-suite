@@ -37,6 +37,17 @@ export const normPhone = (v) => {
   if (digits.length < 6 || digits.length > 15) return '';
   return (raw.startsWith('+') ? '+' : '') + digits;
 };
+/** Who orders: first name, phone and the guest's agreement to leave them, required for every guest order. */
+const guestContact = (b) => {
+  const name = String(b.customer?.name || b.customerName || '').trim().slice(0, 60);
+  const phone = normPhone(b.customer?.phone);
+  const errors = {};
+  if (name.length < 2) errors.name = 'required';
+  if (!phone) errors.phone = 'phone';
+  if (b.consent !== true) errors.consent = 'required';
+  return { name, phone, errors };
+};
+const contactError = (fields) => new HttpError(400, 'validation', 'Indiquez votre prénom et votre téléphone, et acceptez de les laisser à l’établissement / Give your first name and phone, and agree to leave them with the venue', { fields });
 const SMS_STATUS = 'not_configured'; // no SMS provider plugged in yet: campaigns are saved, not sent
 const ITEM_FLOW = ['new', 'preparing', 'ready', 'served'];
 const newQrToken = () => newToken().slice(0, 24);
@@ -1832,10 +1843,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         if (!MOBILE_MONEY[payment]) throw new HttpError(400, 'invalid_payment', 'Mode de paiement invalide / Invalid payment method');
         if (!mobileMoneyOf(c)[payment].enabled) throw new HttpError(400, 'payment_unavailable', 'Ce mode de paiement n’est pas proposé ici / This payment method is not offered here');
       }
-      const batch = {
-        id: newId(), tokenHash, createdAt: new Date().toISOString(), payment,
-        customerName: String(b.customerName || '').trim().slice(0, 120),
-      };
+      const { name, phone, errors } = guestContact(b);
+      if (Object.keys(errors).length) throw contactError(errors);
+      const now = new Date().toISOString();
+      const batch = { id: newId(), tokenHash, createdAt: now, payment, customerName: name, customerPhone: phone, consentAt: now };
       const sub = { company: c, store: ctx.store, user: null, log: null, need: () => {}, can: () => true, body: b };
       const order = createOrder(sub, {
         tableId: table.id, type: 'dine_in', customerName: batch.customerName,
@@ -1843,11 +1854,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         lineExtra: { batchId: batch.id, source: 'qr', customerName: batch.customerName },
       });
       order.batches = [...(order.batches || []), batch];
-      // Customer list (Pro): the guest may leave a number, and say yes to promo SMS.
-      if (hasFeatureOf(c, 'customers') && b.customer && normPhone(b.customer.phone)) {
-        rememberCustomer(ctx.store, c.id, { name: b.customer.name || batch.customerName, phone: b.customer.phone, smsConsent: !!b.customer.smsConsent });
-        batch.customerPhone = normPhone(b.customer.phone);
-      }
+      // Customer list (Pro). Promo SMS stay a separate choice of the guest.
+      if (hasFeatureOf(c, 'customers')) rememberCustomer(ctx.store, c.id, { name, phone, smsConsent: !!b.customer.smsConsent });
       if (payment !== 'counter') {
         const amount = round2(order.items.filter((i) => i.batchId === batch.id).reduce((t, i) => t + i.qty * i.unitPrice, 0));
         // Short reference the guest types as the payment reason: order number + letter of the batch.
@@ -1885,12 +1893,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         throw new HttpError(400, 'qr_order_too_big', `Commande trop importante (max ${QR_MAX_QTY} par article) : appelez l’établissement. / Order too big: please call the venue.`);
       }
       const cu = b.customer || {};
-      const name = String(cu.name || b.customerName || '').trim().slice(0, 60);
-      const phone = normPhone(cu.phone);
-      const errors = {};
-      const contactNeeded = !table || mode === 'delivery';
-      if (contactNeeded && name.length < 2) errors.name = 'required';
-      if (contactNeeded && !phone) errors.phone = 'phone';
+      const { name, phone, errors } = guestContact(b);
       // Where to: an area picked from the venue's list, or a point on the map priced by distance.
       // The point is optional with areas (it guides the rider) and required with distance pricing.
       let zone = null;
@@ -1919,6 +1922,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       // The point confirmed on the map wins over any text: its name is the address, the text is the landmark.
       let landmark = '';
       if (location && label.length >= 3) { landmark = address === label ? '' : address; address = label; }
+      if (errors.name || errors.phone || errors.consent) throw contactError(errors);
       if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Renseignez votre nom, votre téléphone et l’adresse de livraison / Please give your name, phone and delivery address', { fields: errors });
       const where = zone ? { zone: zone.name, zoneId: zone.id, fee: zone.fee, minutes: zone.minutes }
         : quote ? { zone: '', zoneId: '', fee: quote.fee, minutes: quote.minutes, distanceKm: quote.km } : null;
@@ -1936,10 +1940,10 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       }, 0);
       if (info.minOrder && subtotal < info.minOrder) throw new HttpError(400, 'min_order', `Minimum de commande : ${money(c, info.minOrder)} / Minimum order: ${money(c, info.minOrder)}`, { minOrder: info.minOrder });
 
-      const batch = { id: newId(), tokenHash, createdAt: new Date().toISOString(), payment, customerName: name, customerPhone: phone };
+      const batch = { id: newId(), tokenHash, createdAt: new Date().toISOString(), payment, customerName: name, customerPhone: phone, consentAt: new Date().toISOString() };
       const sub = { company: c, store: ctx.store, user: null, log: null, need: () => {}, can: () => true, body: b };
       const order = createOrder(sub, {
-        tableId: null, type: mode === 'delivery' ? 'delivery' : 'takeaway', customerName: name || (table ? `Table ${table.name}` : ''), source: 'online', items: b.items,
+        tableId: null, type: mode === 'delivery' ? 'delivery' : 'takeaway', customerName: name, source: 'online', items: b.items,
         lineExtra: { batchId: batch.id, source: 'online', customerName: name },
         delivery: mode === 'delivery' ? { name, phone, address, ...where, ...(location ? { location, ...(label ? { label } : {}), ...(landmark ? { landmark } : {}) } : {}), driver: '', driverId: '', status: 'pending' } : null,
         extra: { customerPhone: phone, prepaid: payment !== 'counter' || mode === 'delivery', note: String(b.note || '').trim().slice(0, 200), ...(table ? { fromTable: table.name } : {}) },
@@ -1948,7 +1952,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (payment !== 'counter') {
         batch.momo = { provider: payment, amount: round2(order.total), reference: order.number.replace(/\D/g, '').replace(/^0+/, '') || '0', status: 'pending' };
       }
-      if (hasFeatureOf(c, 'customers') && phone) rememberCustomer(ctx.store, c.id, { name, phone, smsConsent: !!cu.smsConsent });
+      if (hasFeatureOf(c, 'customers')) rememberCustomer(ctx.store, c.id, { name, phone, smsConsent: !!cu.smsConsent });
       ctx.store.save(S('orders'), order);
       const from = table ? { fr: ` (table ${table.name})`, en: ` (table ${table.name})` } : { fr: ' en ligne', en: '' };
       const place = zone ? zone.name : quote ? `~${String(quote.km).replace('.', ',')} km` : '';

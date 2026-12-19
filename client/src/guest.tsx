@@ -63,7 +63,6 @@ function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart
     modes, mode, modeOpen, venueOpen, canOrder: venueOpen && modeOpen(mode), away: mode !== 'table',
     setMode: (m: Mode) => { modeTouched.add(touchKey); update({ [modeKey]: m }); },
     /** Name and phone are required when the order leaves the table. */
-    contactNeeded: online || mode === 'delivery',
     byDistance, zones, zone, zoneId, quote,
     fee: mode !== 'delivery' ? 0 : byDistance ? (quote && !quote.out ? quote.fee : 0) : zone?.fee || 0,
     count: cart.lines.reduce((s, l) => s + l.qty, 0),

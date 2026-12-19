@@ -30,7 +30,7 @@ export interface Menu {
 
 export interface CartLine { productId: string; qty: number; note: string }
 export interface Cart {
-  lines: CartLine[]; tableId?: string | null; name?: string; phone?: string; sms?: boolean; showName?: boolean;
+  lines: CartLine[]; tableId?: string | null; name?: string; phone?: string; sms?: boolean; agree?: boolean;
   mode?: Mode; tableMode?: Mode; pay?: PayId; zoneId?: string; address?: string; loc?: Point; locLabel?: string; landmark?: string;
 }
 
