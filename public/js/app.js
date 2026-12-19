@@ -16,6 +16,7 @@ import { platformPage } from './views/platform.js';
 import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
 import { registerWorker, syncPush, forgetSync, currentEndpoint, pushSwitch } from './push.js';
 import { installButton } from './install.js';
+import { swipeMenu } from './menu-swipe.js';
 import { startOffline, forgetData } from './offline.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
 
@@ -36,6 +37,18 @@ function runCleanups() {
   for (const fn of cleanups) { try { fn(); } catch { /* ignore */ } }
   cleanups = [];
 }
+
+/**
+ * Each app screen's place in the history (kept in its history entry, so it survives a reload):
+ * the back arrow returns to the previous screen, or to the first one when there is none (app
+ * opened straight on this screen, from a notification for example).
+ */
+let depth = -1;
+function markDepth() {
+  if (history.state?.depth == null) history.replaceState({ ...history.state, depth: depth + 1 }, '');
+  depth = history.state.depth;
+}
+const goBack = () => (depth > 0 ? history.back() : go('/app'));
 
 /** Lifecycle helper passed to views: polling intervals are cleared on navigation. */
 function lifecycle() {
@@ -130,12 +143,20 @@ function shell(activeMod, activePage) {
   document.body.classList.remove('menu-open');
   const tabbar = bottomTabs(meta, activeMod, activePage, () => toggleSidebar(!sidebar.classList.contains('open')));
 
+  const subScreen = !!tabbar && !tabbar.querySelector('a.active');
+  markDepth();
+  cleanups.push(swipeMenu({ sidebar, overlay, toggle: toggleSidebar }));
+
   const title = pageTitle(activeMod, activePage);
   const content = h('div', { class: 'content', id: 'content' });
   const main = h('div', { class: 'main' },
     h('header', { class: 'topbar' },
       h('div', { class: 'title' },
-        h('button', { class: 'icon-btn burger', type: 'button', 'aria-label': t('Menu', 'Menu'), onclick: () => toggleSidebar(!sidebar.classList.contains('open')) }, icon('menu')),
+        // A screen that is not in the bottom bar was opened from another one: the way back takes the
+        // place of the menu button (the menu stays in the bottom bar, and opens with a slide).
+        subScreen
+          ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: goBack }, icon('arrowLeft'))
+          : h('button', { class: 'icon-btn burger', type: 'button', 'aria-label': t('Menu', 'Menu'), onclick: () => toggleSidebar(!sidebar.classList.contains('open')) }, icon('menu')),
         h('h1', {}, title)),
       h('div', { class: 'gap' },
         langSwitch((code) => { setLang(code); rerender(); }),
@@ -272,8 +293,14 @@ function pageTitle(mod, page) {
 /**
  * Phone and tablet: the screens used all day are one tap away in a bar at the bottom of the
  * screen (the thumb's reach); everything else stays in the "Menu" tab. Which screens depends on
- * the role: the owner gets home / tables / order / till, a cook gets the kitchen, and so on.
+ * the role: the owner gets home / tables / order / kitchen or bar, a cook gets the kitchen, and so on.
+ * Kitchen or bar first follows the venue: a restaurant has its kitchen, a bar and a nightclub their
+ * bar, a lounge with a kitchen has both side by side (one tab more).
  */
+const TAB_ORDER = {
+  kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations'],
+  barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations'],
+};
 const TAB_LABELS = {
   dashboard: { fr: 'Accueil', en: 'Home' },
   plan: { fr: 'Tables', en: 'Tables' },
@@ -289,18 +316,22 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   if (!m) return null;
   const perms = meta.user.perms;
   const tabs = [];
-  for (const key of ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations']) {
-    if (tabs.length === 4) break;
+  const type = meta.company?.profile?.type;
+  const both = type === 'lounge' && canOpen(m, 'kitchen', perms) && canOpen(m, 'bar', perms);
+  const max = both ? 5 : 4;
+  for (const key of TAB_ORDER[type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
+    if (tabs.length === max) break;
     const item = (NAV[m.id] || []).find((x) => (x.coll || x.page) === key);
     if (!item || !canOpen(m, key, perms)) continue;
     if (item.feature && !hasFeature(item.feature)) continue;
     const label = TAB_LABELS[key];
     const active = activeMod === m.id && activePage === key;
-    tabs.push(h('a', { class: `tab${active ? ' active' : ''}`, href: `#/app/${m.id}/${key}`, 'aria-current': active ? 'page' : null }, icon(item.icon), h('span', {}, lbl(label))));
+    tabs.push(h('a', { class: `tab${active ? ' active' : ''}`, href: `#/app/${m.id}/${key}`, 'aria-current': active ? 'page' : null },
+      icon(key === 'pos' ? 'cart' : item.icon), h('span', {}, lbl(label)))); // the glass is the Bar tab's
   }
   if (!tabs.length) return null;
   const elsewhere = !tabs.some((x) => x.classList.contains('active'));
-  return h('nav', { class: 'tabbar', 'aria-label': t('Raccourcis', 'Shortcuts') }, ...tabs,
+  return h('nav', { class: `tabbar${tabs.length > 4 ? ' tabbar-6' : ''}`, 'aria-label': t('Raccourcis', 'Shortcuts') }, ...tabs,
     h('button', { class: `tab${elsewhere ? ' active' : ''}`, type: 'button', onclick: toggleMenu }, icon('menu'), h('span', {}, t('Menu', 'Menu'))));
 }
 
@@ -322,6 +353,7 @@ async function logout() {
   forgetData();
   setToken(null);
   state.meta = null;
+  depth = -1;
   go('/');
 }
 

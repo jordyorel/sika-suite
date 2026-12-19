@@ -1237,6 +1237,8 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   }
   .tab svg { width: 23px; height: 23px; }
   .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabbar-6 { padding-left: 2px; padding-right: 2px; }
+  .tabbar-6 .tab { font-size: .68rem; padding: 4px 0; }
   .tab.active { color: var(--p-700); }
   .tab.active svg { background: var(--p-100); border-radius: 10px; padding: 3px 12px; width: 47px; height: 29px; margin: -3px 0; }
   .shell.has-tabbar .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -1248,6 +1250,11 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   /* ---- top bar: title only (language is in the menu, the avatar stays small) ---- */
   .topbar { padding: calc(.6rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) .6rem max(1rem, env(safe-area-inset-left)); }
   .topbar .title h1 { color: var(--ink); font-size: 1.05rem; }
+  /* Menu button and back arrow: bold and easy to hit with the thumb. */
+  .topbar .burger { width: 50px; height: 50px; flex: none; margin: -2px 0 -2px -8px; border-radius: 14px; color: var(--ink); touch-action: manipulation; }
+  .topbar .burger svg { width: 34px; height: 34px; stroke-width: 2.8; }
+  .topbar .burger.go-back svg { stroke-width: 3.2; }
+  .topbar .burger:active { background: var(--p-100); color: var(--p-800); }
   .side-lang { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .8rem; }
 
   /* ---- order taking: tables on one sideways row, the bar with the total ---- */
@@ -1272,6 +1279,7 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   /* ---- kitchen / bar board: no tall empty columns ---- */
   .kanban .col { min-height: 0; }
 }
+@media (max-width: 350px) { .tabbar-6 .tab { font-size: .57rem; letter-spacing: -.01em; } }
 @keyframes cartIn { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (max-width: 700px) {
