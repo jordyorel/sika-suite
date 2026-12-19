@@ -319,7 +319,9 @@ test('partial then full payment issues a numbered invoice and frees the table', 
   assert.equal(full.body.invoice.total, full.body.order.total);
 
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
-  assert.equal(plan.body.find((x) => x.id === ids.table).status, 'free');
+  const paidTable = plan.body.find((x) => x.id === ids.table);
+  assert.equal(paidTable.orderId, null); // nothing left to pay; what is not served yet stays to do
+  assert.equal(paidTable.status, paidTable.paidOrderIds.length ? 'occupied' : 'free');
 
   const invoices = await call('GET', '/api/m/restaurant/invoices', { token: owner });
   assert.equal(invoices.status, 200);
@@ -616,6 +618,69 @@ test('a table is occupied while a guest at the table is on the page, even withou
   assert.equal(sup.modules[0].type.fr, 'Restaurant');
   assert.ok(sup.modules[0].occupiedTables.some((x) => x.name === 'Présence 1' && x.total === null));
   await call('DELETE', `/api/m/restaurant/tables/${made.id}`, { token: owner });
+});
+
+test('one phone counts at one table only: the one it scanned last, until its page is closed', async () => {
+  const cid = (await call('GET', '/api/auth/me', { token: owner })).body.company.id;
+  const api = `/api/public/restaurant/${cid}`;
+  const [a, b] = [(await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'Tel A', seats: 2 } })).body,
+    (await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'Tel B', seats: 2 } })).body];
+  const states = async () => { const p = (await call('GET', '/api/m/restaurant/plan', { token: waiter })).body; return [a, b].map((x) => p.find((y) => y.id === x.id).status); };
+  const here = (tb, visit, more) => call('POST', `${api}/here`, { body: { tableId: tb.qrToken, visit, phone: 'phone-aaaaaaaaaaaa', page: 'p1', ...more } });
+  const va = await visitOf(api, a.qrToken);
+  await here(a, va);
+  assert.deepEqual(await states(), ['occupied', 'free']);
+  await new Promise((r) => setTimeout(r, 5));
+  const vb = await visitOf(api, b.qrToken);
+  await here(b, vb, { page: 'p2' });
+  assert.deepEqual(await states(), ['free', 'occupied']);
+  await here(a, va); // the older tab, still open
+  assert.deepEqual(await states(), ['free', 'occupied']);
+  await here(b, vb, { page: 'p1', left: true }); // the older tab is closed
+  assert.deepEqual(await states(), ['free', 'occupied']);
+  await here(b, vb, { page: 'p2', left: true });
+  assert.deepEqual(await states(), ['free', 'free']);
+  // From the camera's viewer to the browser: the address of the page gives a pass; an invented one does not.
+  const { link } = await (await fetch(`${base}${api}/visit?table=${b.qrToken}`)).json();
+  const swap = (l, tb = b) => fetch(`${base}${api}/visit?table=${tb.qrToken}&link=${encodeURIComponent(l)}`);
+  assert.equal((await swap(link)).status, 200);
+  assert.equal((await swap(link, a)).status, 403);
+  assert.equal((await swap(vb)).status, 403);
+  for (const x of [a, b]) await call('DELETE', `/api/m/restaurant/tables/${x.id}`, { token: owner });
+});
+
+test('taking the money does not serve the dishes: kitchen, table and guest still follow them', async () => {
+  const cid = (await call('GET', '/api/auth/me', { token: owner })).body.company.id;
+  const api = `/api/public/restaurant/${cid}`;
+  const tb = (await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'Payée avant', seats: 2 } })).body;
+  const dish = (await call('GET', '/api/m/restaurant/products', { token: owner })).body.find((p) => p.available && !p.stockItemId);
+  const sent = (await call('POST', `${api}/order`, { body: { tableId: tb.qrToken, items: [{ productId: dish.id, qty: 2 }] } })).body;
+  const row = async () => (await call('GET', '/api/m/restaurant/plan', { token: waiter })).body.find((x) => x.id === tb.id);
+  const guest = async () => (await call('GET', `${api}/track/${sent.trackingKey}`)).body;
+  const order = await row();
+  assert.deepEqual(order.todo, { new: 2, preparing: 0, ready: 0 });
+  const paid = await call('POST', `/api/m/restaurant/orders/${order.orderId}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: order.total }] } });
+  assert.ok(paid.body.invoice, 'receipt at once');
+  const inKitchen = async () => (await call('GET', '/api/m/restaurant/kitchen', { token: owner })).body.filter((i) => i.orderId === order.orderId);
+  assert.equal((await inKitchen()).length, 1);
+  assert.deepEqual([(await guest()).status, (await guest()).payment.paid], ['received', true]);
+  assert.deepEqual([(await row()).status, (await row()).orderId, (await row()).paidOrderIds], ['occupied', null, [order.orderId]]);
+  const item = (await inKitchen())[0];
+  const step = (status) => call('PATCH', `/api/m/restaurant/orders/${order.orderId}/items/${item.id}`, { token: owner, body: { status } });
+  assert.equal((await step('cancelled')).status, 409, 'paid: not cancelled this way');
+  for (const [status, seen] of [['preparing', 'preparing'], ['ready', 'ready'], ['served', 'served']]) {
+    assert.equal((await step(status)).status, 200);
+    assert.equal((await guest()).status, seen);
+  }
+  assert.equal((await inKitchen()).length, 0);
+  assert.deepEqual((await row()).paidOrderIds, []);
+  // "Tout est servi" settles another one in one tap.
+  const two = (await call('POST', '/api/m/restaurant/orders', { token: owner, body: { tableId: tb.id, items: [{ productId: dish.id, qty: 1 }] } })).body;
+  await call('POST', `/api/m/restaurant/orders/${two.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: two.total }] } });
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${two.id}/served`, { token: waiter, body: {} })).status, 403);
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${two.id}/served`, { token: cashier, body: {} })).status, 200);
+  assert.deepEqual((await row()).paidOrderIds, []);
+  assert.equal((await call('DELETE', `/api/m/restaurant/tables/${tb.id}`, { token: owner })).status, 200);
 });
 
 test('each role only gets the screens and actions of its job', async () => {

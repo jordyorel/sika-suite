@@ -5,7 +5,7 @@ import { useEffect, useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiError, errorText, request } from './lib/api';
 import { enc, t } from './lib/core';
-import { hasScan, saveVisit, setScan, tableScanned, visitPass } from './lib/visit';
+import { hasScan, saveVisit, setScan, tableScanned, visitPass, writeLink } from './lib/visit';
 import { DemoEnded, Fatal, Guest, forgetMenu } from './guest';
 import { Loading, Toasts, whenLangChanges } from './ui';
 import './styles.css';
@@ -26,15 +26,18 @@ function TableEntry({ parts, query }: Where) {
   const [, again] = useReducer((n: number) => n + 1, 0);
   const [failed, setFailed] = useState<Failure | null>(null);
   const path = `${mod}/${cid}/${tableId}`;
-  const scanned = !!tableId && hasScan(path);
+  const scan = !!tableId && hasScan(path);
+  const [oldLink, setOldLink] = useState(false);
+  const link = !scan && !oldLink && tableId && !visitPass(cid, tableId) ? query.s || '' : '';
+  const scanned = scan || !!link;
   useEffect(() => {
     if (!scanned) return;
-    request<{ pass: string; until: string }>(`/api/public/${enc(mod)}/${enc(cid)}/visit?table=${enc(tableId)}`).then((v) => {
+    request<{ pass: string; until: string; link: string }>(`/api/public/${enc(mod)}/${enc(cid)}/visit?table=${enc(tableId)}${link ? `&link=${enc(link)}` : ''}`).then((v) => {
       saveVisit(cid, { table: tableId, ...v });
       forgetMenu();
       setScan(null);
       again();
-    }, (err) => setFailed(failure(err)));
+    }, (err) => { if (link && err instanceof ApiError && err.code === 'not_on_site') { writeLink(); setOldLink(true); } else setFailed(failure(err)); });
   }, [scanned, mod, cid, tableId]);
   if (!tableId) return <Fatal message={t('Lien invalide. Scannez à nouveau le QR code de votre table.', 'Invalid link. Please scan your table’s QR code again.')} />;
   if (failed) return failed.ended ? <DemoEnded /> : <Fatal message={failed.message} />;

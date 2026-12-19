@@ -6,7 +6,7 @@ import { enc, readJson, removeKey, state, t, writeJson } from './lib/core';
 import { quoteDelivery } from './lib/maps';
 import { applyTheme } from './lib/theme';
 import type { Cart, Menu, Mode, OnlineInfo, PayId, Product, Reviews, SentOrder, Theme } from './lib/types';
-import { forgetVisit } from './lib/visit';
+import { PAGE_ID, forgetVisit, phoneId, saveVisit, visitOf, writeLink } from './lib/visit';
 import { Icon, Loading, toast } from './ui';
 import { Home } from './screens/Home';
 import { CartScreen } from './screens/Cart';
@@ -17,6 +17,7 @@ import { ReviewsScreen } from './screens/Reviews';
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
 const HERE_EVERY = 60_000; // a guest at a table: the venue is told that the page is still open
 let hereAt = 0;
+let hereFor = '';
 const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache: { key: string; at: number; data: Menu } | null = null;
@@ -72,7 +73,11 @@ function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart
 
   return {
     route, query, menu, info, api, online, home, keys, cart, update, productById, onPassLost, refreshMenu, canAdd,
-    modes, mode, modeOpen, venueOpen, canOrder: venueOpen && modeOpen(mode), away: mode !== 'table',
+    modes, mode, modeOpen, venueOpen, onSiteOnly: menu.company.profile?.type === 'nightclub',
+    /** Why nothing can be ordered from elsewhere right now. */
+    awayText: () => (menu.company.profile?.type === 'nightclub' ? t('Scannez le QR code de votre table pour commander.', 'Scan the QR code on your table to order.')
+      : info.enabled ? t('Établissement fermé : vous pourrez commander dès l’ouverture.', 'Closed now: you can order as soon as it opens.')
+        : t('La commande à distance n’est pas disponible ici. Sur place, scannez le QR code de votre table.', 'Remote ordering is not available here. On site, scan the QR code on your table.')), canOrder: venueOpen && modeOpen(mode), away: mode !== 'table',
     setMode: (m: Mode) => { modeTouched.add(touchKey); update({ [modeKey]: m }); },
     /** Name and phone are required when the order leaves the table. */
     byDistance, zones, zone, zoneId, quote,
@@ -119,7 +124,8 @@ const keysOf = ({ mod, cid }: Route) => ({ cart: `sika-cart:${mod}:${cid}`, orde
 /** Public page: delivery or "I pick it up". At a table: eat in, takeaway or delivery. */
 function modesOf(route: Route, menu: Menu) {
   const online = !route.tableId;
-  const modes: Mode[] = online ? ['delivery', 'takeaway'] : ['table', 'takeaway', 'delivery'];
+  const onSiteOnly = menu.company.profile?.type === 'nightclub'; // no delivery, no takeaway: nothing to choose
+  const modes: Mode[] = onSiteOnly ? ['table'] : online ? ['delivery', 'takeaway'] : ['table', 'takeaway', 'delivery'];
   const modeOpen = (m: Mode) => (m === 'table' ? !online : online ? !!menu.online?.[m] : !!menu.tableModes?.[m]);
   const modeKey: 'mode' | 'tableMode' = online ? 'mode' : 'tableMode';
   return { modes, modeOpen, modeKey, touchKey: keysOf(route).cart + modeKey };
@@ -173,15 +179,34 @@ export function Guest({ route, query, onPassLost }: { route: Route; query: Recor
   };
   useEffect(() => {
     if (!route.tableId || !route.pass) return undefined;
+    const { tableId, pass, cid } = route;
+    const url = `/api/public/${enc(route.mod)}/${enc(cid)}/here`;
+    const me = { tableId, visit: pass, phone: phoneId(), page: PAGE_ID };
+    let on = true;
+    writeLink(visitOf(cid)?.link);
     const here = () => {
-      if (document.hidden || Date.now() - hereAt < HERE_EVERY - 5000) return;
+      if (document.hidden || (hereFor === tableId && Date.now() - hereAt < HERE_EVERY - 5000)) return;
       hereAt = Date.now();
-      request(`/api/public/${enc(route.mod)}/${enc(route.cid)}/here`, { body: { tableId: route.tableId, visit: route.pass } }).catch(() => {});
+      hereFor = tableId;
+      request<{ link?: string }>(url, { body: me }).then(({ link }) => {
+        const v = visitOf(cid);
+        if (!link || v?.table !== tableId) return;
+        saveVisit(cid, { ...v, link });
+        if (on) writeLink(link);
+      }).catch(() => {});
     };
+    // The page is closed: the table is free again at once (a screen that only goes dark says nothing).
+    const bye = () => { hereFor = ''; navigator.sendBeacon?.(url, new Blob([JSON.stringify({ ...me, left: true })], { type: 'application/json' })); };
     here();
     const beat = setInterval(here, HERE_EVERY);
     document.addEventListener('visibilitychange', here);
-    return () => { clearInterval(beat); document.removeEventListener('visibilitychange', here); };
+    window.addEventListener('pagehide', bye);
+    window.addEventListener('pageshow', here);
+    return () => {
+      on = false;
+      clearInterval(beat); document.removeEventListener('visibilitychange', here);
+      window.removeEventListener('pagehide', bye); window.removeEventListener('pageshow', here);
+    };
   }, [cacheKey, route.pass]);
   const watching = !route.screen || route.screen === 'panier';
   useEffect(() => {

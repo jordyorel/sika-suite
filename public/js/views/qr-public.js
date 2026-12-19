@@ -16,6 +16,7 @@ const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailabl
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
 const HERE_EVERY = 60_000; // a guest at a table: the venue is told that the page is still open
 let hereAt = 0;
+let hereFor = '';
 const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache = null; // { key, at, data }
@@ -133,6 +134,27 @@ const getScan = () => { try { return scanned || sessionStorage.getItem(SCAN); } 
 /** The app was opened from a table's printed QR: "<module>/<companyId>/<tableKey>". */
 export function tableScanned(path) { setScan(path.split('/').slice(0, 3).join('/')); }
 const memoryVisit = {}; // when the browser keeps nothing
+const visitOf = (cid) => memoryVisit[cid] || readJson(visitKey(cid), null) || {};
+function keepVisit(cid, v) { memoryVisit[cid] = v; writeJson(visitKey(cid), v); }
+// A random number for this phone's browser (nothing personal): one phone counts at one table only.
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
+const PAGE_ID = randomId();
+let phone = '';
+function phoneId() {
+  if (!phone) { phone = readJson('sika-phone', '') || randomId(); writeJson('sika-phone', phone); }
+  return phone;
+}
+/**
+ * The address carries a token good for a few minutes: the camera's own viewer hands only the address
+ * over to Safari or Chrome, where the guest is then still at the table. Without it, a plain link.
+ */
+function writeLink(link) {
+  const [path, q = ''] = location.hash.split('?');
+  const params = new URLSearchParams(q);
+  if (link) params.set('s', link); else params.delete('s');
+  const next = `${path}${params.size ? `?${params}` : ''}`;
+  if (next !== location.hash) history.replaceState(history.state, '', next);
+}
 function visitPass(cid, tableId) {
   const v = memoryVisit[cid] || readJson(visitKey(cid), null);
   return v?.table === tableId && Date.parse(v.until) > Date.now() ? v.pass : null;
@@ -143,22 +165,25 @@ function forgetVisit(cid) { delete memoryVisit[cid]; try { localStorage.removeIt
 export async function renderPublicQr(root, parts, query, ctl) {
   const [mod, cid, tableId, screen = '', arg = ''] = parts;
   if (!mod || !cid || !tableId) return fatal(root, t('Lien invalide. Scannez à nouveau le QR code de votre table.', 'Invalid link. Please scan your table’s QR code again.'));
-  if (getScan() === `${mod}/${cid}/${tableId}`) {
+  const scan = getScan() === `${mod}/${cid}/${tableId}`;
+  const link = !scan && !visitPass(cid, tableId) ? query.s : '';
+  if (scan || link) {
     clear(root).append(h('div', { class: 'qr-page' }, loading()));
     try {
-      const res = await fetch(`/api/public/${enc(mod)}/${enc(cid)}/visit?table=${enc(tableId)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/public/${enc(mod)}/${enc(cid)}/visit?table=${enc(tableId)}${link ? `&link=${enc(link)}` : ''}`, { cache: 'no-store' });
       const body = await res.json();
       if (body?.error?.code === 'demo_ended') return demoEnded(root);
-      if (!res.ok) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
-      memoryVisit[cid] = { table: tableId, ...body };
-      writeJson(visitKey(cid), memoryVisit[cid]);
-      menuCache = null;
-      setScan(null);
+      if (res.ok) {
+        keepVisit(cid, { table: tableId, ...body });
+        menuCache = null;
+        setScan(null);
+      } else if (!link || res.status !== 403) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error')); // an old link: from elsewhere
     } catch (err) {
       return fatal(root, err.message === 'Failed to fetch' || err.name === 'TypeError' ? t('Connexion impossible. Vérifiez votre réseau puis réessayez.', 'Cannot connect. Check your network and try again.') : err.message);
     }
   }
   const pass = visitPass(cid, tableId);
+  if (!pass) writeLink('');
   return renderGuest(root, { mod, cid, tableId: pass ? tableId : null, pass, tableLink: !pass, home: `#/table/${enc(mod)}/${enc(cid)}/${enc(tableId)}`, screen, arg }, query, ctl);
 }
 
@@ -240,9 +265,10 @@ async function renderGuest(root, route, query, ctl) {
   // (a nightclub only serves on site: nothing to choose).
   const DRINKS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
   const drinksOnly = ['bar', 'nightclub'].includes(menu.company.profile?.type); // no kitchen: never “your meal”
-  const modes = online ? ['delivery', 'takeaway'] : menu.company.profile?.type === 'nightclub' ? ['table'] : ['table', 'takeaway', 'delivery'];
+  const onSiteOnly = menu.company.profile?.type === 'nightclub';
+  const modes = onSiteOnly ? ['table'] : online ? ['delivery', 'takeaway'] : ['table', 'takeaway', 'delivery'];
   const tm = menu.tableModes || {};
-  const modeOpen = (m) => (online ? !!info[m] : m === 'table' ? true : !!tm[m]);
+  const modeOpen = (m) => (online && onSiteOnly ? false : online ? !!info[m] : m === 'table' ? true : !!tm[m]);
   // Can the guest send an order right now (in the chosen way)?
   const venueOpen = online ? !!(info.enabled && info.open) : menu.ordering;
   state.currency = menu.company.currency;
@@ -324,15 +350,25 @@ async function renderGuest(root, route, query, ctl) {
   }
   if (age > MENU_TTL && age <= MENU_MAX) refreshMenu({ entering: true });
   if (tableId && pass) {
+    writeLink(visitOf(cid).link);
     const here = () => {
-      if (document.hidden || !page.isConnected || Date.now() - hereAt < HERE_EVERY - 5000) return;
+      if (document.hidden || !page.isConnected || (hereFor === tableId && Date.now() - hereAt < HERE_EVERY - 5000)) return;
       hereAt = Date.now();
-      fetch(`${api}/here`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tableId, visit: pass }) }).catch(() => {});
+      hereFor = tableId;
+      fetch(`${api}/here`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tableId, visit: pass, phone: phoneId(), page: PAGE_ID }) })
+        .then((res) => (res.ok ? res.json() : null)).then((r) => { if (!r?.link) return; keepVisit(cid, { ...visitOf(cid), link: r.link }); if (page.isConnected) writeLink(r.link); }).catch(() => {});
     };
+    // The page is closed: the table is free again at once (a screen that only goes dark says nothing).
+    const bye = () => { hereFor = ''; navigator.sendBeacon?.(`${api}/here`, new Blob([JSON.stringify({ tableId, visit: pass, phone: phoneId(), page: PAGE_ID, left: true })], { type: 'application/json' })); };
     here();
     const beat = setInterval(here, HERE_EVERY);
     document.addEventListener('visibilitychange', here);
-    ctl.onLeave(() => { clearInterval(beat); document.removeEventListener('visibilitychange', here); });
+    window.addEventListener('pagehide', bye);
+    window.addEventListener('pageshow', here);
+    ctl.onLeave(() => {
+      clearInterval(beat); document.removeEventListener('visibilitychange', here);
+      window.removeEventListener('pagehide', bye); window.removeEventListener('pageshow', here);
+    });
   }
   if (!screen || screen === 'panier') {
     const look = () => { if (!document.hidden && page.isConnected) refreshMenu(); };
@@ -439,15 +475,15 @@ async function renderGuest(root, route, query, ctl) {
       howTo.append(h('div', { class: 'gx-here' }, icon('qr'),
         h('span', {}, h('b', {}, tableLabel(menu.table?.name)), ' · ', t('Commandez ici, sans compte', 'Order here, no account'))));
     }
-    if (tableLink) howTo.append(scanNote());
-    if (venueOpen || online) {
+    if (tableLink || (online && onSiteOnly)) howTo.append(scanNote());
+    if (venueOpen || (online && !onSiteOnly)) {
       if (modes.length > 1) howTo.append(modeSwitch(() => rerender()));
       // Eating in needs no explanation; the other ways say in one line what they mean.
       if (online || mode !== 'table') howTo.append(modeInfo());
     }
     if (howTo.childElementCount) panel.append(howTo);
 
-    const closed = !venueOpen ? h('div', { class: 'qr-notice gx-notice' }, icon('bell'), online
+    const closed = !venueOpen && !(online && onSiteOnly) ? h('div', { class: 'qr-notice gx-notice' }, icon('bell'), online
       ? (info.enabled && !info.open ? t('Nous sommes fermés : vous pouvez consulter la carte et commander dès l’ouverture.', 'We are closed: browse the menu and order as soon as we open.') : t('La commande en ligne n’est pas disponible pour le moment.', 'Online ordering is not available right now.'))
       : t('La commande depuis la table est fermée pour le moment. Consultez la carte et appelez un serveur pour commander.', 'Ordering from the table is closed right now. Browse the menu and call a waiter to order.')) : null;
 
@@ -605,7 +641,13 @@ async function renderGuest(root, route, query, ctl) {
   /** A table's link opened without scanning: how to order at the table. */
   function scanNote() {
     return h('div', { class: 'gx-here gx-scan-note' }, icon('qr'), h('span', {}, h('b', {}, t('Vous êtes sur place ?', 'Are you at the venue?')), ' ',
-      t('Scannez le QR code de votre table pour être servi et payer sur place.', 'Scan the QR code on your table to be served and pay there.')));
+      onSiteOnly ? t('Ici, on commande seulement sur place. Scannez le QR code de votre table pour commander.', 'Orders are taken on site only. Scan the QR code on your table to order.')
+        : t('Scannez le QR code de votre table pour être servi et payer sur place.', 'Scan the QR code on your table to be served and pay there.')));
+  }
+  /** Why nothing can be ordered from elsewhere right now. */
+  function awayText() {
+    if (onSiteOnly) return t('Scannez le QR code de votre table pour commander.', 'Scan the QR code on your table to order.');
+    return info.enabled ? t('Établissement fermé : vous pourrez commander dès l’ouverture.', 'Closed now: you can order as soon as it opens.') : t('La commande à distance n’est pas disponible ici. Sur place, scannez le QR code de votre table.', 'Remote ordering is not available here. On site, scan the QR code on your table.');
   }
   function modeLabel(m) {
     return {
@@ -719,7 +761,7 @@ async function renderGuest(root, route, query, ctl) {
               qtyEl,
               h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { qty = Math.min(20, qty + 1); drawBtn(); } }, '+')),
             addBtn),
-        ] : h('p', { class: 'qr-notice' }, online ? t('La commande ouvrira avec l’établissement.', 'Ordering opens with the venue.') : t('Appelez un serveur pour commander.', 'Call a waiter to order.')))));
+        ] : h('p', { class: 'qr-notice' }, online ? awayText() : t('Appelez un serveur pour commander.', 'Call a waiter to order.')))));
     drawBtn();
     document.body.append(overlay);
     document.addEventListener('keydown', onKey);
@@ -827,7 +869,7 @@ async function renderGuest(root, route, query, ctl) {
 
       // ---- Where: table, pickup, or delivery address ----
       const where = [];
-      if (venueOpen || online) {
+      if (venueOpen || (online && !onSiteOnly)) {
         if (modes.length > 1) where.push(h('div', { class: 'gx-step' }, h('h2', {}, t('Comment souhaitez-vous commander ?', 'How would you like to order?'))), modeSwitch(draw));
         if (!modeOpen(mode)) where.push(modeInfo());
         else if (mode === 'delivery') {
@@ -910,7 +952,7 @@ async function renderGuest(root, route, query, ctl) {
           h('div', { class: 'qr-summary-total' }, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(total)))),
         short ? h('div', { class: 'qr-notice' }, t('Un article n’est plus disponible en quantité suffisante. Retirez-le ou réduisez la quantité pour commander.', 'One item is no longer available in this quantity. Remove it or lower the quantity to order.')) : null,
         below ? h('div', { class: 'qr-notice' }, t(`Minimum de commande : ${fmtMoney(minOrder)}. Ajoutez encore ${fmtMoney(minOrder - subtotal)}.`, `Minimum order: ${fmtMoney(minOrder)}. Add ${fmtMoney(minOrder - subtotal)} more.`)) : null,
-        !venueOpen ? h('div', { class: 'qr-notice' }, online ? t('L’établissement est fermé : la commande ouvrira avec lui.', 'The venue is closed: ordering opens with it.') : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')) : null,
+        !venueOpen ? h('div', { class: 'qr-notice' }, online ? awayText() : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')) : null,
         ...sentSection(),
         h('div', { class: 'qr-bar gx-bar' }, confirm)].filter(Boolean));
     }

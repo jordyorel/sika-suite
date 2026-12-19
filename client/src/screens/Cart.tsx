@@ -211,7 +211,7 @@ export function CartScreen() {
     <div className="page">
       <TopBar title={t('Mon panier', 'My cart')} withCart={false} />
       <main className="body withbar">
-        {g.venueOpen || online ? <><h2 className="sec first">{t('Comment souhaitez-vous commander ?', 'How would you like to order?')}</h2><ModeTiles /><Where onPick={() => setPicking(true)} /></> : null}
+        {g.modes.length > 1 && (g.venueOpen || online) ? <><h2 className="sec first">{t('Comment souhaitez-vous commander ?', 'How would you like to order?')}</h2><ModeTiles /><Where onPick={() => setPicking(true)} /></> : null}
 
         <h2 className="sec">{t('Votre commande', 'Your order')}{mode === 'table' && menu.table ? <span className="tag">{tableLabel(menu.table.name)}</span> : null}</h2>
         <div className="card list">
@@ -235,7 +235,7 @@ export function CartScreen() {
         </div>
         {short ? <Notice>{t('Un article n’est plus disponible en quantité suffisante. Retirez-le ou réduisez la quantité pour commander.', 'One item is no longer available in this quantity. Remove it or lower the quantity to order.')}</Notice> : null}
         {below ? <Notice>{t(`Minimum de commande : ${fmtMoney(minOrder)}. Ajoutez encore ${fmtMoney(minOrder - g.total)}.`, `Minimum order: ${fmtMoney(minOrder)}. Add ${fmtMoney(minOrder - g.total)} more.`)}</Notice> : null}
-        {!g.venueOpen ? <Notice>{online ? t('L’établissement est fermé : la commande ouvrira avec lui.', 'The venue is closed: ordering opens with it.') : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')}</Notice> : null}
+        {!g.venueOpen ? <Notice>{online ? g.awayText() : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')}</Notice> : null}
         {sentSection}
       </main>
       <div className="bar">

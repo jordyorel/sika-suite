@@ -65,7 +65,8 @@ export async function supervisionPage({ content, ctl }) {
             h('div', { class: 'small muted' }, lbl(k.label)),
             h('div', { style: { fontWeight: 800, fontSize: '1.15rem', color: k.alert ? 'var(--danger)' : 'var(--ink)' } }, k.money ? fmtMoney(k.value) : String(k.value))))),
         m.occupiedTables.length ? h('div', { class: 'sup-tables' }, ...m.occupiedTables.map((x) => h('span', {}, h('b', {}, x.name), ' ',
-          x.total != null ? fmtMoney(x.total) : t('client présent', 'guest here')))) : null)));
+          [x.todo?.new ? t(`${x.todo.new} à préparer`, `${x.todo.new} to prepare`) : '', x.todo?.ready ? t(`${x.todo.ready} à servir`, `${x.todo.ready} to serve`) : '',
+            x.total != null ? fmtMoney(x.total) : x.todo ? t('déjà payée', 'already paid') : t('client présent', 'guest here')].filter(Boolean).join(' · ')))) : null)));
       clear(membersHost).append(table([
         { label: t('Nom', 'Name'), render: (u) => h('span', { class: 'gap' }, h('span', { class: `dot${u.online && u.active ? ' on' : ''}` }), u.name) },
         { label: t('Rôle', 'Role'), render: (u) => lbl(ROLE_LABEL[u.role]) || u.role },
@@ -88,7 +89,7 @@ export async function supervisionPage({ content, ctl }) {
 function actionLabel(a) {
   const map = {
     'order.created': t('a ouvert une commande', 'opened an order'), 'order.items_added': t('a ajouté des articles', 'added items'),
-    'order.cancelled': t('a annulé une commande', 'cancelled an order'), 'invoice.issued': t('a émis une facture', 'issued an invoice'),
+    'order.served': t('a servi toute la commande', 'served the whole order'), 'order.cancelled': t('a annulé une commande', 'cancelled an order'), 'invoice.issued': t('a émis une facture', 'issued an invoice'),
     'order.partial_payment': t('a encaissé un acompte', 'took a partial payment'), 'auth.login': t('s’est connecté', 'signed in'),
     'record.created': t('a créé', 'created'), 'record.updated': t('a modifié', 'updated'), 'record.deleted': t('a supprimé', 'deleted'),
     'member.created': t('a ajouté un membre', 'added a member'), 'member.updated': t('a modifié un membre', 'updated a member'),

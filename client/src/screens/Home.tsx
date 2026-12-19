@@ -132,9 +132,9 @@ export function Home() {
         </section>
 
         {!online ? <div className="here"><Icon name="qr" /><span><b>{tableLabel(menu.table?.name)}</b> · {t('Commandez ici, sans compte', 'Order here, no account')}</span></div> : null}
-        {route.tableLink ? <div className="here"><Icon name="qr" /><span><b>{t('Vous êtes sur place ?', 'Are you at the venue?')}</b> {t('Scannez le QR code de votre table pour être servi et payer sur place.', 'Scan the QR code on your table to be served and pay there.')}</span></div> : null}
-        {venueOpen || online ? <><ModeTiles />{/* Eating in needs no explanation. */}{online || g.mode !== 'table' ? <ModeInfo /> : null}</> : null}
-        {!venueOpen ? <Notice>{online
+        {route.tableLink || (online && g.onSiteOnly) ? <div className="here"><Icon name="qr" /><span><b>{t('Vous êtes sur place ?', 'Are you at the venue?')}</b> {g.onSiteOnly ? t('Ici, on commande seulement sur place. Scannez le QR code de votre table pour commander.', 'Orders are taken on site only. Scan the QR code on your table to order.') : t('Scannez le QR code de votre table pour être servi et payer sur place.', 'Scan the QR code on your table to be served and pay there.')}</span></div> : null}
+        {venueOpen || (online && !g.onSiteOnly) ? <>{g.modes.length > 1 ? <ModeTiles /> : null}{/* Eating in needs no explanation. */}{online || g.mode !== 'table' ? <ModeInfo /> : null}</> : null}
+        {!venueOpen && !(online && g.onSiteOnly) ? <Notice>{online
           ? (info.enabled && !info.open ? t('Nous sommes fermés : vous pouvez consulter la carte et commander dès l’ouverture.', 'We are closed: browse the menu and order as soon as we open.') : t('La commande en ligne n’est pas disponible pour le moment.', 'Online ordering is not available right now.'))
           : t('La commande depuis la table est fermée pour le moment. Consultez la carte et appelez un serveur pour commander.', 'Ordering from the table is closed right now. Browse the menu and call a waiter to order.')}</Notice> : null}
 

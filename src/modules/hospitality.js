@@ -9,7 +9,7 @@ import { themeOf } from '../app.js';
 import { notify } from '../push.js';
 import { onlineOf, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
 import { venueProfile, stationFor } from '../venue.js';
-import { issueVisit, visitValid } from '../visit.js';
+import { issueLink, issueVisit, linkValid, visitValid } from '../visit.js';
 import { learn, suggest } from '../suggest.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
@@ -129,7 +129,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         return data;
       },
       beforeDelete(store, company, rec) {
-        if (store.list(S('orders'), company.id, (o) => o.status === 'open' && o.tableId === rec.id).length) {
+        if (store.list(S('orders'), company.id, (o) => (o.status === 'open' || toServe(o)) && o.tableId === rec.id).length) {
           throw new HttpError(409, 'table_busy', 'Table occupée : clôturez la commande d’abord / Table is occupied');
         }
       },
@@ -307,6 +307,15 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return out;
   }
   const openOrdersOf = (store, cid) => expireUnpaid(store, cid, store.list(S('orders'), cid, (o) => o.status === 'open'));
+  /**
+   * Paid, but not everything is served: paying says nothing about the dishes. They stay on the kitchen and
+   * bar screens, on the table, and in the guest's tracking until they are served (half a day at most).
+   */
+  const PAID_KEEP_MS = 12 * 3600e3;
+  const toServe = (o) => o.status === 'paid' && Date.now() - Date.parse(o.closedAt) < PAID_KEEP_MS
+    && o.items.some((i) => i.status !== 'served' && i.status !== 'cancelled');
+  /** Everything the team still has to do something about: open orders, and paid ones not served yet. */
+  const activeOrdersOf = (store, cid) => expireUnpaid(store, cid, store.list(S('orders'), cid, (o) => o.status === 'open' || toServe(o)));
   // Everything ordered has been served: the ticket now only waits to be paid.
   const allServed = (o) => {
     const live = o.items.filter((i) => i.status !== 'cancelled');
@@ -326,7 +335,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
    * see it (no fake orders cooked for nothing). It shows up there once the cashier confirms.
    */
   function awaitingPayment(order) {
-    return !!order.prepaid && order.status === 'open' && round2(order.paidAmount || 0) + 0.001 < round2(order.total || 0);
+    // (at a table nothing is held back: what is added after paying is prepared, and paid later)
+    return !!order.prepaid && order.type !== 'dine_in' && order.status === 'open' && round2(order.paidAmount || 0) + 0.001 < round2(order.total || 0);
   }
   // ---- runs offered to the venue's own riders: the nearest one on duty first, then everyone ----
   const RIDER_FRESH_MS = 3 * 60e3; // a position older than this does not count
@@ -577,7 +587,6 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   function closePaid(ctx, order, customer, change = 0, at = new Date().toISOString()) {
     order.status = 'paid';
     order.closedAt = at;
-    order.items.forEach((i) => { if (i.status !== 'cancelled') i.status = 'served'; });
     const invoice = createInvoice(ctx, order, customer, round2(change), at);
     order.invoiceId = invoice.id;
     order.change = round2(change);
@@ -662,7 +671,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   function prepItems(ctx, stations) {
     const stationOf = stationsOf(ctx.store, ctx.company);
     const out = [];
-    for (const o of openOrdersOf(ctx.store, ctx.company.id)) {
+    for (const o of activeOrdersOf(ctx.store, ctx.company.id)) {
       if (awaitingPayment(o)) continue;
       const left = o.type === 'delivery' && o.delivery?.status === 'on_the_way';
       for (const i of o.items) {
@@ -677,31 +686,54 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
 
   /**
    * Guests at a table without an open order yet (or any more): their phone, let in by the table's QR,
-   * says it is still on the page about once a minute. Kept with the venue's data, so it survives a restart.
+   * says it is still on the page about once a minute, and when the page is closed. One record per phone,
+   * at the table it scanned last: going from one table to another frees the first one.
    */
-  const PRESENT_MS = 5 * 60e3;
-  function guestHere(store, cid, tableId) {
-    const seen = store.find(S('presence'), cid, tableId);
-    if (seen && Date.now() - Date.parse(seen.at) < 30e3) return; // several phones at the table: one is enough
-    store.save(S('presence'), { id: tableId, companyId: cid, at: new Date().toISOString() });
+  const PRESENT_MS = 3 * 60e3;
+  function guestHere(store, cid, tableId, { visit, phone, page, left }) {
+    const pid = /^[A-Za-z0-9_-]{16,64}$/.test(String(phone || '')) ? String(phone) : `visit-${String(visit).slice(-32)}`;
+    const scan = Number(String(visit).split('.')[0]);
+    const seen = store.find(S('presence'), cid, pid);
+    if (left) {
+      if (seen && seen.page === page) { seen.at = ''; store.save(S('presence'), seen); }
+      return;
+    }
+    if (seen && seen.scan > scan) return; // an older tab, still open on the table left before
+    if (seen && seen.tableId === tableId && seen.page === page && Date.now() - Date.parse(seen.at) < 30e3) return;
+    if (!seen) for (const p of store.list(S('presence'), cid, (x) => !(x.scan > Date.now()))) store.remove(S('presence'), cid, p.id); // passes over
+    store.save(S('presence'), { id: pid, companyId: cid, tableId, scan, page: String(page || '').slice(0, 40), at: new Date().toISOString() });
   }
-  const guestTables = (store, cid) => new Set(store.list(S('presence'), cid, (p) => Date.now() - Date.parse(p.at) < PRESENT_MS).map((p) => p.id));
+  const guestTables = (store, cid) => new Set(store.list(S('presence'), cid, (p) => Date.now() - Date.parse(p.at) < PRESENT_MS).map((p) => p.tableId));
+
+  /** Per table: its open order, the paid ones not fully served, and what is left to do (quantities). */
+  function tableWork(active) {
+    const out = new Map();
+    for (const o of active) {
+      if (!o.tableId) continue;
+      if (!out.has(o.tableId)) out.set(o.tableId, { order: null, paid: [], todo: { new: 0, preparing: 0, ready: 0 } });
+      const w = out.get(o.tableId);
+      if (o.status === 'open') w.order = o; else w.paid.push(o);
+      for (const i of o.items) if (w.todo[i.status] != null) w.todo[i.status] += i.qty;
+    }
+    return out;
+  }
 
   function summary(store, company) {
     const cid = company.id;
-    const open = openOrdersOf(store, cid);
+    const active = activeOrdersOf(store, cid);
+    const open = active.filter((o) => o.status === 'open');
     const tables = store.list(S('tables'), cid);
-    const orderOf = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId, o]));
+    const work = tableWork(active);
     const guests = guestTables(store, cid);
-    const occupiedTables = tables.filter((x) => orderOf.has(x.id) || guests.has(x.id))
+    const occupiedTables = tables.filter((x) => work.has(x.id) || guests.has(x.id))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }))
-      .map((x) => ({ id: x.id, name: x.name, guest: guests.has(x.id), total: orderOf.get(x.id)?.total ?? null }));
+      .map((x) => ({ id: x.id, name: x.name, guest: guests.has(x.id), total: work.get(x.id)?.order?.total ?? null, todo: work.get(x.id)?.todo || null }));
     const t = today();
     const paidToday = store.list(S('orders'), cid, (o) => o.status === 'paid' && (o.closedAt || '').slice(0, 10) === t);
     const lowStockItems = store.list(S('stock'), cid, isLow)
       .map((s) => ({ id: s.id, name: s.name, qty: s.qty, minQty: s.minQty, unit: s.unit }));
     // Online orders waiting for their mobile money are not for the kitchen yet.
-    const pending = open.filter((o) => !awaitingPayment(o)).reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
+    const pending = active.filter((o) => !awaitingPayment(o)).reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
     const toCollect = open.filter(allServed);
     const kpis = [
       { key: 'openOrders', label: { fr: 'Commandes en cours', en: 'Orders in progress' }, value: open.length - toCollect.length },
@@ -728,7 +760,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     // phone compares with the previous one; each part is only sent to the roles concerned.
     r.add('GET', `${base}/alerts`, (ctx) => {
       const cid = ctx.company.id;
-      const open = openOrdersOf(ctx.store, cid);
+      const open = activeOrdersOf(ctx.store, cid);
       const place = (o) => o.tableName || (o.type === 'delivery' ? 'Livraison' : 'À emporter');
       const out = { at: new Date().toISOString() };
       if (ctx.can([`${id}.kitchen`, `${id}.bar`])) {
@@ -757,6 +789,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           .map((o) => ({ id: o.id, number: o.number, name: o.delivery.name || '', rider: o.delivery.driver || '' }));
       }
       if (ctx.can(floor)) {
+        // Tables with something nobody has started yet, or ready to be served: the badge of the Tables tab.
+        out.tables = [...tableWork(open).values()].filter((w) => w.todo.new || w.todo.ready).length;
         out.qr = open.flatMap((o) => (o.batches || []).map((b) => ({
           id: b.id, orderId: o.id, place: place(o), name: b.customerName || '',
           count: o.items.filter((i) => i.batchId === b.id && i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0),
@@ -778,8 +812,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     r.add('GET', `${base}/plan`, (ctx) => {
       ctx.need(floor);
       const cid = ctx.company.id;
-      const open = openOrdersOf(ctx.store, cid);
-      const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId, o]));
+      const work = tableWork(activeOrdersOf(ctx.store, cid));
       const guests = guestTables(ctx.store, cid);
       const products = new Map(ctx.store.list(S('products'), cid).map((p) => [p.id, p]));
       // Bottle service: bottles served at the table (and on their way).
@@ -787,10 +820,13 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       return ctx.store.list(S('tables'), cid)
         .sort((a, b) => `${a.zone || ''}${a.name}`.localeCompare(`${b.zone || ''}${b.name}`, 'fr', { numeric: true }))
         .map((t) => {
-          const o = byTable.get(t.id);
+          const w = work.get(t.id);
+          const o = w?.order;
           return {
             id: t.id, name: t.name, zone: t.zone || '', seats: t.seats || 0, vip: !!t.vip,
-            status: o || guests.has(t.id) ? 'occupied' : 'free', guest: guests.has(t.id),
+            status: w || guests.has(t.id) ? 'occupied' : 'free', guest: guests.has(t.id),
+            todo: w?.todo || { new: 0, preparing: 0, ready: 0 },
+            paidOrderIds: (w?.paid || []).map((x) => x.id), // already paid, not fully served
             orderId: o?.id || null, orderNumber: o?.number || null,
             total: o ? o.total : 0, openedAt: o?.openedAt || null,
             bottles: bottlesOf(o),
@@ -864,7 +900,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const item = order.items.find((i) => i.id === ctx.params.iid);
       if (!item) throw new HttpError(404, 'item_not_found', 'Article introuvable / Item not found');
       const next = String(ctx.body?.status || '');
-      if (order.status !== 'open') throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
+      if (order.status !== 'open' && !(toServe(order) && next !== 'cancelled')) throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
       const pos = ctx.can(`${id}.pos`);
       const station = stationsOf(ctx.store, ctx.company)(item);
       // A venue with no bartender on its team: the floor staff pour the drinks themselves.
@@ -890,7 +926,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       } else {
         throw new HttpError(400, 'invalid_status', 'Statut invalide / Invalid status');
       }
-      computeTotals(order, ctx.company.taxRate);
+      if (order.status === 'open') computeTotals(order, ctx.company.taxRate);
       // A ticket paid in advance closes by itself once everything is served.
       const live = order.items.filter((i) => i.status !== 'cancelled');
       // (a delivery: once the rider has handed it over, see PATCH …/delivery).
@@ -909,6 +945,19 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           { tag: `collect-${order.id}`, except: ctx.user.id });
       }
       ctx.log = { action: `order.item_${item.status}`, detail: `${order.number} · ${item.name}` };
+      return order;
+    });
+
+    // "Tout est servi": a venue that does not follow each dish on screen settles the whole order in one tap.
+    r.add('POST', `${base}/orders/:oid/served`, (ctx) => {
+      ctx.need(cash);
+      const order = loadOrder(ctx, ctx.params.oid);
+      if (order.status !== 'open' && !toServe(order)) throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
+      if (toDeliver(order) || awaitingPayment(order)) throw new HttpError(409, 'not_served_here', 'Cette commande ne se sert pas à table / This order is not served at a table');
+      order.items.forEach((i) => { if (i.status !== 'cancelled') i.status = 'served'; });
+      if (order.prepaid && order.status === 'open' && round2(order.total - (order.paidAmount || 0)) <= 0) closePaid(ctx, order, null);
+      ctx.store.save(S('orders'), order);
+      ctx.log = { action: 'order.served', detail: order.number };
       return order;
     });
 
@@ -1688,7 +1737,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     else if (order.delivery?.status === 'on_the_way') status = 'on_the_way';
     // A delivery whose dishes left the kitchen still has to reach the guest.
     else if (order.status === 'open' && toDeliver(order) && live.every((i) => i.status === 'ready' || i.status === 'served')) status = 'ready';
-    else if (live.every((i) => i.status === 'served') || (!online && order.status === 'paid')) status = 'served';
+    else if (live.every((i) => i.status === 'served')) status = 'served'; // paid is not served
     else if (live.every((i) => i.status === 'ready' || i.status === 'served')) status = 'ready';
     else if (live.some((i) => i.status !== 'new')) status = 'preparing';
     const payment = { method: batch.payment || 'counter', paid: batchPaid(order, batch) };
@@ -1755,7 +1804,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const momo = Object.values(mobileMoneyOf(c)).some((m) => m.enabled);
     const st = openState(o);
     return {
-      enabled: o.enabled, slug: o.slug, open: st.open, closesAt: st.closesAt || null, opensAt: st.opensAt || null,
+      enabled: o.enabled && venueProfile(c).online, slug: o.slug, open: st.open, closesAt: st.closesAt || null, opensAt: st.opensAt || null,
       takeaway: o.enabled && o.takeaway && (momo || o.payOnPickup),
       delivery: o.enabled && deliveryReady(c),
       payOnPickup: o.payOnPickup, minOrder: o.minOrder, prepMinutes: o.prepMinutes,
@@ -1830,16 +1879,19 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     // Called by the page when it is opened from the printed QR (/t/…).
     r.add('GET', `${pub}/:cid/visit`, (ctx) => {
       const c = company(ctx.store, ctx.params.cid);
-      guestHere(ctx.store, c.id, resolveTable(ctx.store, c, ctx.query.table).id);
-      return issueVisit(ctx.store, c.id, String(ctx.query.table));
+      const key = String(ctx.query.table);
+      resolveTable(ctx.store, c, key);
+      // From the camera's viewer to the browser: the address must be a fresh one.
+      if (ctx.query.link && !linkValid(ctx.store, c.id, key, ctx.query.link)) throw new HttpError(403, 'not_on_site', 'Scannez le QR code de votre table / Scan the QR code on your table');
+      return { ...issueVisit(ctx.store, c.id, key), link: issueLink(ctx.store, c.id, key) };
     }, { public: true });
     // The page is still open on the phone of a guest at the table: the table shows as occupied.
     r.add('POST', `${pub}/:cid/here`, (ctx) => {
       const c = company(ctx.store, ctx.params.cid);
       const { tableId, visit } = ctx.body || {};
       needOnSite(ctx, c, { tableId, visit });
-      guestHere(ctx.store, c.id, resolveTable(ctx.store, c, tableId).id);
-      return { ok: true };
+      guestHere(ctx.store, c.id, resolveTable(ctx.store, c, tableId).id, ctx.body);
+      return { ok: true, link: issueLink(ctx.store, c.id, String(tableId)) };
     }, { public: true });
 
     // What to offer next to the items of a cart or of an order already sent: ids, best first.

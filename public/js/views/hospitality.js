@@ -193,21 +193,28 @@ async function plan(ctx) {
   // A free table opens order taking; an occupied one opens its sheet first (what was ordered,
   // what is ready to serve, the bill), since that is what the floor team usually comes to check.
   let tablesNow = [];
+  /** What is waiting on a table: not started yet first, then ready to serve, then under way. */
+  const todoTags = (tb) => [
+    tb.todo?.new ? h('span', { class: 'ttodo new' }, icon('bell'), t(`${tb.todo.new} à préparer`, `${tb.todo.new} to prepare`)) : null,
+    tb.todo?.ready ? h('span', { class: 'ttodo ready' }, icon('check'), t(`${tb.todo.ready} à servir`, `${tb.todo.ready} to serve`)) : null,
+    tb.todo?.preparing ? h('span', { class: 'ttodo preparing' }, icon('clock'), t(`${tb.todo.preparing} en préparation`, `${tb.todo.preparing} being prepared`)) : null];
+  const hasOrder = (tb) => !!(tb.orderId || tb.paidOrderIds?.length);
   const tile = (tb) => h('a', {
-    class: `table-tile ${tb.status}${tb.vip ? ' vip' : ''}`,
+    class: `table-tile ${tb.status}${tb.vip ? ' vip' : ''}${tb.todo?.new ? ' todo' : ''}`,
     href: `#/app/${mod.id}/pos?table=${tb.id}`,
-    onclick: tb.status === 'occupied' && tb.orderId ? (e) => { e.preventDefault(); tableSheet(ctx, tb, tablesNow, refresh); } : null,
+    onclick: hasOrder(tb) ? (e) => { e.preventDefault(); tableSheet(ctx, tb, tablesNow, refresh); } : null,
     'aria-label': `${tb.name} — ${tb.status === 'free' ? t('libre', 'free') : t('occupée', 'occupied')}`,
   },
     tb.vip ? h('span', { class: 'vip-tag' }, 'VIP') : null,
     h('span', { class: 'tname' }, tb.name),
     h('span', { class: 'tmeta' }, `${tb.seats || 0} ${t('pers.', 'seats')}`),
-    tb.status === 'occupied' && !tb.orderId
+    tb.status === 'occupied' && !hasOrder(tb)
       ? [h('span', { class: 'tmeta' }, t('Client présent', 'Guest here')), h('span', { class: 'tmeta' }, t('Pas de commande en cours', 'No open order'))]
       : tb.status === 'occupied'
-      ? [h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`),
+      ? [tb.orderId ? h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`) : null,
+        ...todoTags(tb),
         tb.bottles ? h('span', { class: 'tmeta tbottles' }, icon('bottle'), t(`${tb.bottles} bouteille${tb.bottles > 1 ? 's' : ''}`, `${tb.bottles} bottle${tb.bottles > 1 ? 's' : ''}`)) : null,
-        h('span', { class: 'amount' }, fmtMoney(tb.total))]
+        h('span', { class: 'amount' }, tb.orderId ? fmtMoney(tb.total) : t('Déjà payée', 'Already paid'))]
       : h('span', { class: 'tmeta' }, t('Libre', 'Free')));
 
   async function refresh() {
@@ -250,16 +257,25 @@ async function tableSheet(ctx, tb, tables, onChange) {
   const body = h('div', { class: 'table-sheet' }, loading());
   const m = openModal({ title: tb.name, body });
   let order = null;
+  let paidBefore = []; // paid, but not everything was served: they stay here until it is
 
   async function load() {
-    try { order = await get(`${base}/orders/${tb.orderId}`); draw(); } catch (err) { clear(body).append(empty(err.message)); }
-  }
-  async function serve(item) {
     try {
-      await patch(`${base}/orders/${order.id}/items/${item.id}`, { status: 'served' });
+      const ids = [tb.orderId, ...(tb.paidOrderIds || [])].filter(Boolean);
+      [order, ...paidBefore] = await Promise.all(ids.map((x) => get(`${base}/orders/${x}`)));
+      draw();
+    } catch (err) { clear(body).append(empty(err.message)); }
+  }
+  async function serve(item, of) {
+    try {
+      await patch(`${base}/orders/${of.id}/items/${item.id}`, { status: 'served' });
       toast(t(`${item.name} servi`, `${item.name} served`));
       await load(); onChange?.();
     } catch (err) { toastError(err); }
+  }
+  async function allServed(of) {
+    if (!await confirmDialog(t('Tout a été servi à cette table ? Les articles quittent la cuisine et le bar, et le client les voit comme servis.', 'Has everything been served at this table? The items leave the kitchen and the bar, and the guest sees them as served.'))) return;
+    try { await post(`${base}/orders/${of.id}/served`, {}); await load(); onChange?.(); } catch (err) { toastError(err); }
   }
   /** The bill on screen, to show the guests; printing is one more tap (till printer or browser). */
   function showBill() {
@@ -291,7 +307,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     }, ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, mod.id) });
   }
   function moveTo() {
-    const free = tables.filter((x) => !x.orderId); // the guests may already have scanned their new table
+    const free = tables.filter((x) => !x.orderId && !x.paidOrderIds?.length); // the guests may already have scanned their new table
     if (!free.length) return toast(t('Aucune table libre pour le moment.', 'No free table right now.'), 'err');
     const sel = h('select', {}, ...free.map((x) => h('option', { value: x.id }, x.zone ? `${x.name} · ${x.zone}` : x.name)));
     const mm = openModal({
@@ -313,27 +329,33 @@ async function tableSheet(ctx, tb, tables, onChange) {
     const ready = live.filter((i) => i.status === 'ready');
     const rest = live.filter((i) => i.status !== 'ready');
     const due = Math.max(0, round2(order.total - (order.paidAmount || 0)));
-    const row = (i) => h('div', { class: `ts-item s-${i.status}` },
+    const closed = order.status !== 'open';
+    const left = (o) => o.items.filter((i) => !['served', 'cancelled'].includes(i.status));
+    const row = (i, of = order) => h('div', { class: `ts-item s-${i.status}` },
       h('span', { class: 'ts-qty' }, `${i.qty}×`),
       h('span', { class: 'ts-name' }, h('b', {}, i.name), i.note ? h('small', {}, i.note) : null),
       badge(lbl(STATUS_LABEL[i.status]), STATUS_TONE[i.status]),
       h('span', { class: 'ts-price' }, fmtMoney(i.qty * i.unitPrice)),
-      i.status === 'ready' && canServe ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => serve(i) }, icon('check'), t('Servi', 'Served')) : null);
+      i.status === 'ready' && canServe ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => serve(i, of) }, icon('check'), t('Servi', 'Served')) : null);
     clear(body).append(
       h('div', { class: 'ts-head' },
         h('span', {}, h('b', {}, order.number), ` · ${t('ouverte', 'open')} ${elapsed(order.openedAt)}`),
         order.customerName ? h('span', { class: 'muted' }, order.customerName) : null),
-      ready.length ? h('div', { class: 'ts-ready' }, h('h4', {}, icon('bell'), t(`Prêt à servir (${ready.length})`, `Ready to serve (${ready.length})`)), ...ready.map(row)) : null,
-      h('div', { class: 'ts-list' }, ...rest.map(row)),
+      ready.length ? h('div', { class: 'ts-ready' }, h('h4', {}, icon('bell'), t(`Prêt à servir (${ready.length})`, `Ready to serve (${ready.length})`)), ...ready.map((i) => row(i))) : null,
+      h('div', { class: 'ts-list' }, ...rest.map((i) => row(i))),
+      ...paidBefore.filter((o) => left(o).length).map((o) => h('div', { class: 'ts-list ts-paid' },
+        h('h4', {}, t(`${o.number} · déjà payée, reste à servir`, `${o.number} · already paid, still to serve`)), ...left(o).map((i) => row(i, o)),
+        canCash ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => allServed(o) }, icon('check'), t('Tout est servi', 'All served')) : null)),
       h('div', { class: 'ts-totals' },
         h('div', {}, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(order.total))),
         order.paidAmount ? h('div', {}, h('span', {}, t('Déjà payé', 'Already paid')), h('span', {}, fmtMoney(order.paidAmount))) : null,
         h('div', { class: 'ts-due' }, h('span', {}, t('Reste à payer', 'Left to pay')), h('b', {}, fmtMoney(due)))),
       h('div', { class: 'ts-actions' },
-        canPos ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), t('Ajouter des articles', 'Add items')) : null,
+        canPos ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), closed ? t('Nouvelle commande', 'New order') : t('Ajouter des articles', 'Add items')) : null,
+        canCash && left(order).length ? h('button', { class: 'btn', type: 'button', onclick: () => allServed(order) }, icon('check'), t('Tout est servi', 'All served')) : null,
         h('button', { class: 'btn', type: 'button', onclick: showBill }, icon('receipt'), t('Addition', 'Bill')),
         canCash && due > 0 ? h('button', { class: 'btn btn-soft', type: 'button', onclick: () => { m.close(); openPayment(ctx, order.id, { order, onDone: onChange }); } }, icon('cash'), t('Encaisser', 'Take payment')) : null,
-        canPos || canCash ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), t('Changer de table', 'Move table')) : null));
+        !closed && (canPos || canCash) ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), t('Changer de table', 'Move table')) : null));
   }
   await load();
 }
@@ -418,7 +440,7 @@ async function pos(ctx) {
       ...S.plan.map((tb) => h('button', {
         class: `chip ${tb.status === 'occupied' ? 'table-occ' : 'table-free'}${S.tableId === tb.id ? ' on' : ''}`,
         type: 'button', role: 'tab', 'aria-selected': S.tableId === tb.id, onclick: () => select(tb.id),
-      }, tb.name)));
+      }, tb.name, tb.todo?.new ? h('span', { class: 'chip-todo', title: t('À préparer', 'To prepare') }, String(tb.todo.new)) : null)));
   }
 
   function renderCats() {
@@ -841,7 +863,8 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
           h('div', { class: 'center', style: { padding: '.5rem 0 1rem' } },
             h('div', { class: 'badge ok', style: { fontSize: '.95rem', padding: '.5rem .9rem' } }, icon('check'), t('Paiement enregistré', 'Payment recorded')),
             h('h3', { style: { marginTop: '.8rem' } }, res.invoice.number),
-            res.change > 0 ? h('p', { class: 'lead', style: { fontSize: '1.1rem' } }, `${t('Rendu monnaie', 'Change')} : ${fmtMoney(res.change)}`) : null),
+            res.change > 0 ? h('p', { class: 'lead', style: { fontSize: '1.1rem' } }, `${t('Rendu monnaie', 'Change')} : ${fmtMoney(res.change)}`) : null,
+            (res.order?.items || []).some((i) => !['served', 'cancelled'].includes(i.status)) ? h('p', { class: 'muted' }, t('Tout n’est pas encore servi : la commande reste affichée à la préparation et sur la table.', 'Not everything is served yet: the order stays on the preparation screen and on the table.')) : null),
           printer ? h('div', { class: 'gap no-print', style: { justifyContent: 'center' } },
             h('button', { class: 'btn btn-soft', type: 'button', onclick: () => ticketForInvoice(ctx, res.invoice.id) }, icon('receipt'), auto ? t('Réimprimer le ticket', 'Reprint receipt') : t('Imprimer le ticket', 'Print receipt')),
             h('button', { class: 'btn', type: 'button', onclick: () => printInvoice(ctx, res.invoice.id) }, icon('print'), t('Facture A4', 'A4 invoice')),

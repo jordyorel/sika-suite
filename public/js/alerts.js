@@ -68,7 +68,7 @@ async function poll() {
   try {
     const now = await get(`/api/m/${modId}/alerts`);
     // Each preparation screen its own badge (older servers: everything on the kitchen).
-    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0 };
+    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.tables ?? now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0 };
     applyBadges();
     if (prev) notify(diff(prev, now));
     prev = now;
@@ -145,7 +145,7 @@ function banner(e) {
   const close = swipeAway(el, e.urgent ? 9000 : 6000);
 }
 
-/** Counters on the tab bar and in the side menu (Kitchen: dishes to make, Tables: ready, Till: payments). */
+/** Counters on the tab bar and in the side menu (Kitchen: dishes to make, Tables: those with something to do, Till: payments). */
 export function applyBadges() {
   if (!modId) return;
   const set = (page, n) => {

@@ -27,7 +27,7 @@ export function ProductSheet({ p: shown, onClose }: { p: Product; onClose: () =>
           <Stepper qty={qty} trash={false} minusLabel={t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => setQty(Math.max(1, qty - 1))} onPlus={() => setQty(Math.min(20, qty + 1))} />
           <button className="b3" type="button" onClick={add}>{t('Ajouter', 'Add')} · {fmtMoney(qty * p.price)}</button>
         </div>
-      </> : <Notice>{g.online ? t('La commande ouvrira avec l’établissement.', 'Ordering opens with the venue.') : t('Appelez un serveur pour commander.', 'Call a waiter to order.')}</Notice>}
+      </> : <Notice>{g.online ? g.awayText() : t('Appelez un serveur pour commander.', 'Call a waiter to order.')}</Notice>}
     </Sheet>
   );
 }
