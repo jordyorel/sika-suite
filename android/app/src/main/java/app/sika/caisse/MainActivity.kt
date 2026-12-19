@@ -3,9 +3,12 @@ package app.sika.caisse
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -15,8 +18,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -44,7 +50,7 @@ class MainActivity : AppCompatActivity() {
         printer = SunmiPrinter(applicationContext).also { it.connect() }
 
         web = WebView(this)
-        setContentView(web)
+        setContentView(framed(web))
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true      // offline orders and payments are kept in localStorage
@@ -68,6 +74,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (server == null) askServer() else start()
+    }
+
+    /**
+     * From Android 15 the system draws apps under its status and navigation bars: the page is kept
+     * between them, and above the keyboard. Older versions already do this themselves.
+     */
+    private fun framed(page: WebView): View {
+        if (Build.VERSION.SDK_INT < 35) return page
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(Color.parseColor("#111827")) // same as the status bar colour of the theme
+        frame.addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        return frame
     }
 
     private fun start() {
@@ -153,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         return a.scheme == b.scheme && a.authority == b.authority
     }
 
+    // The page closes what is open on it, then shows its previous screen (public/js/back.js).
     @Deprecated("Back goes back in the app's own pages first")
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()

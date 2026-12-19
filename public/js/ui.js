@@ -1,6 +1,8 @@
 // UI toolkit: DOM builder, icons, modals, toasts, form controls and tables.
 // All user-provided text is inserted with textContent (never innerHTML), so the app is XSS-safe.
 import { lbl, t, state, fieldErrorText } from './core.js';
+import { backLayer } from './back.js';
+import { isAndroid } from './platform.js';
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -133,6 +135,7 @@ const ICONS = {
 };
 
 export function icon(name, cls = '') {
+  if (name === 'back' && isAndroid) name = 'arrowLeft'; // a chevron on iPhone, an arrow on Android
   const span = document.createElement('span');
   span.className = `ico ${cls}`.trim();
   span.setAttribute('aria-hidden', 'true');
@@ -185,7 +188,7 @@ function enhanceSheet(overlay) {
   if (overlay.dataset.sheet) return;
   overlay.dataset.sheet = '1';
   const sheet = overlay.querySelector('.modal, .qr-sheet');
-  if (!sheet) return;
+  if (!sheet || (isAndroid && overlay.classList.contains('dialog'))) return; // a centred dialog is not dragged
   const scroller = () => sheet.querySelector('.modal-body') || sheet;
   const closeBtn = () => overlay.querySelector('.modal-head .icon-btn, .qr-sheet-close');
   // Touches on the dimmed background never scroll the page behind.
@@ -229,9 +232,9 @@ if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') 
 }
 
 /* ---------- Modals ---------- */
-export function openModal({ title, body, actions = [], wide = false, onClose }) {
+export function openModal({ title, body, actions = [], wide = false, dialog = false, onClose }) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
-  const overlay = h('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+  const overlay = h('div', { class: `modal-overlay${dialog ? ' dialog' : ''}`, onclick: (e) => { if (e.target === overlay) close(); } },
     h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'modal-head' },
         h('h3', {}, title),
@@ -240,7 +243,9 @@ export function openModal({ title, body, actions = [], wide = false, onClose }) 
       actions.length ? h('div', { class: 'modal-foot' }, ...actions) : null));
   // Leaving the page (menu link, back button) closes the window too.
   const onNav = () => close();
+  let closedNow = () => {};
   function close() {
+    closedNow();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('hashchange', onNav);
     overlay.remove();
@@ -249,6 +254,7 @@ export function openModal({ title, body, actions = [], wide = false, onClose }) 
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', onNav);
   document.body.append(overlay);
+  closedNow = backLayer(close);
   const first = overlay.querySelector('input, select, textarea, button.btn-primary');
   first?.focus();
   return { close, el: overlay };
@@ -260,6 +266,7 @@ export function confirmDialog(message, { okLabel, danger = true } = {}) {
     const finish = (v) => { if (!done) { done = true; modal.close(); resolve(v); } };
     const modal = openModal({
       title: t('Confirmation', 'Confirm'),
+      dialog: true,
       body: h('p', {}, message),
       actions: [
         h('button', { class: 'btn', type: 'button', onclick: () => finish(false) }, t('Annuler', 'Cancel')),

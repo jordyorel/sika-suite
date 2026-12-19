@@ -34,6 +34,8 @@ const ICONS: Record<string, string> = {
   qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4',
   star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
 };
+export const isAndroid = /Android/i.test(navigator.userAgent);
+if (isAndroid) ICONS.back = 'M20 12H5M11.5 5 4.5 12l7 7'; // a chevron on iPhone, an arrow on Android
 export function Icon({ name, size = 20, style }: { name: string; size?: number; style?: CSSProperties }) {
   return <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={{ width: size, height: size, ...style }}><path d={ICONS[name]} /></svg>;
 }
@@ -119,7 +121,7 @@ export function useBackCloses(onClose: () => void, on = true) {
 }
 export function Sheet({ label, onClose, back = false, photo, children }: { label: string; onClose: () => void; back?: boolean; photo?: string | null; children: ReactNode }) {
   useLockPage();
-  const close = useBackCloses(onClose, back);
+  const close = useBackCloses(onClose, back || isAndroid); // Android users close with the back gesture
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef({ y0: 0, dy: 0, t0: 0, ok: false, on: false });
   useEffect(() => {

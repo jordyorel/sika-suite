@@ -15,15 +15,23 @@ import { sitesPage } from './views/sites.js';
 import { platformPage } from './views/platform.js';
 import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
 import { registerWorker, syncPush, forgetSync, currentEndpoint, pushSwitch } from './push.js';
-import { installButton } from './install.js';
+import { installButton, isInstalled } from './install.js';
 import { swipeMenu } from './menu-swipe.js';
+import { backLayer, onSpareEntry } from './back.js';
+import { isAndroid } from './platform.js';
 import { startOffline, forgetData } from './offline.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
 
 const root = document.getElementById('app');
 let cleanups = [];
 
-export const go = (hash) => { location.hash = hash; };
+export const go = (hash) => {
+  // Signed in: the sign-in page is not a screen to come back to.
+  if (state.token && /^\/app/.test(hash) && !/^#\/(app|admin)/.test(location.hash)) return redirect(hash);
+  location.hash = hash;
+};
+/** Sent elsewhere by the app itself: the address left is not kept, or "back" would bounce on it. */
+const redirect = (hash) => location.replace(`#${hash}`);
 export const refreshMeta = async () => { state.meta = await get('/api/meta'); return state.meta; };
 
 function parseHash() {
@@ -44,11 +52,26 @@ function runCleanups() {
  * opened straight on this screen, from a notification for example).
  */
 let depth = -1;
-function markDepth() {
-  if (history.state?.depth == null) history.replaceState({ ...history.state, depth: depth + 1 }, '');
+function markDepth(subScreen) {
+  if (history.state?.depth == null) {
+    history.replaceState({ ...history.state, depth: depth + 1 }, '');
+    // Android app opened straight on an inner screen: "back" leads to the first screen, not out.
+    if (history.state.depth === 0 && subScreen && isAndroid && (isInstalled() || window.SikaPOS)) {
+      const here = location.hash;
+      history.replaceState({ depth: 0 }, '', '#/app');
+      history.pushState({ depth: 1 }, '', here);
+    }
+  }
   depth = history.state.depth;
 }
-const goBack = () => (depth > 0 ? history.back() : go('/app'));
+const goBack = () => {
+  if (depth > 0) return history.back();
+  depth = -1;
+  redirect('/app');
+};
+
+/** Android paints its status bar in this colour: the white of the app's top bar, the purple elsewhere. */
+const barColor = (color) => { if (isAndroid) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color); };
 
 /** Lifecycle helper passed to views: polling intervals are cleared on navigation. */
 function lifecycle() {
@@ -135,16 +158,28 @@ function shell(activeMod, activePage) {
       h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
 
   const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
+  let menuClosed = null; // set while the menu is open
   const toggleSidebar = (open) => {
+    if (open) menuClosed ??= backLayer(() => toggleSidebar(false));
+    else { menuClosed?.(); menuClosed = null; }
     sidebar.classList.toggle('open', open);
     overlay.classList.toggle('hidden', !open);
     document.body.classList.toggle('menu-open', open); // the page behind does not scroll
   };
   document.body.classList.remove('menu-open');
+  cleanups.push(() => { menuClosed?.(); menuClosed = null; });
+  sidebar.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    toggleSidebar(false);
+    if (!onSpareEntry()) return;
+    e.preventDefault();
+    if (link.hash !== location.hash) redirect(link.hash.slice(1));
+  });
   const tabbar = bottomTabs(meta, activeMod, activePage, () => toggleSidebar(!sidebar.classList.contains('open')));
 
   const subScreen = !!tabbar && !tabbar.querySelector('a.active');
-  markDepth();
+  markDepth(subScreen);
   cleanups.push(swipeMenu({ sidebar, overlay, toggle: toggleSidebar }));
 
   const title = pageTitle(activeMod, activePage);
@@ -164,6 +199,7 @@ function shell(activeMod, activePage) {
     content);
 
   root.dataset.view = 'app';
+  barColor('#FFFFFF');
   clear(root).append(h('div', { class: `shell${tabbar ? ' has-tabbar' : ''}` }, sidebar, main), overlay, tabbar);
   // The menu is rebuilt on every page: keep where it was scrolled, and keep the active entry in view.
   sidebar.scrollTop = sideScroll;
@@ -404,6 +440,7 @@ async function route() {
     history.replaceState(null, '', location.hash.replace(/^#\/qr\//, '#/table/'));
   }
   const [first] = parts;
+  if (first !== 'app' && first !== 'admin') barColor('#6D28D9');
   const ctl = lifecycle();
 
   if (first === 'demo' && parts[1] === 'rejoindre' && parts[2]) {
@@ -417,7 +454,7 @@ async function route() {
       return route();
     } catch (err) {
       toast(err.message, 'err');
-      return go('/');
+      return redirect('/');
     }
   }
   if (first === 'table') {
@@ -436,7 +473,7 @@ async function route() {
 
   // '/#features' is the address the help pages use for the features of the home page.
   if (!first || first === 'features') {
-    if (state.token) return go('/app');
+    if (state.token) return redirect('/app');
     root.dataset.view = 'landing';
     renderLanding(root, { changeLang: (code) => { setLang(code); rerender(); }, go });
     if (first) document.getElementById(first)?.scrollIntoView({ block: 'start' });
@@ -444,13 +481,13 @@ async function route() {
   }
 
   if (first === 'login' || first === 'register') {
-    if (state.token) return go('/app');
+    if (state.token) return redirect('/app');
     root.dataset.view = 'auth';
     return renderAuth(root, first, { go, rerender });
   }
 
-  if (first !== 'app' && first !== 'admin') return go('/');
-  if (!state.token) return go('/login');
+  if (first !== 'app' && first !== 'admin') return redirect('/');
+  if (!state.token) return redirect('/login');
 
   if (!state.meta) {
     try { await refreshMeta(); } catch (err) {
@@ -466,8 +503,8 @@ async function route() {
     const [, modId, page] = parts;
     if (!modId) {
       const firstMod = state.meta.modules[0];
-      if (!firstMod) return go('/admin/settings');
-      return go(`/app/${firstMod.id}/${firstPage(firstMod, state.meta.user.perms) || 'dashboard'}`);
+      if (!firstMod) return redirect('/admin/settings');
+      return redirect(`/app/${firstMod.id}/${firstPage(firstMod, state.meta.user.perms) || 'dashboard'}`);
     }
     const mod = moduleById(modId);
     if (!mod) {
@@ -478,7 +515,7 @@ async function route() {
     const allowed = page && canOpen(mod, page, state.meta.user.perms);
     if (!allowed) {
       const home = firstPage(mod, state.meta.user.perms);
-      if (home && home !== page) return go(`/app/${modId}/${home}`);
+      if (home && home !== page) return redirect(`/app/${modId}/${home}`);
       if (!home) {
         clear(shell(modId, '')).append(h('div', { class: 'empty' }, icon('lock'), t('Aucun écran n’est ouvert à votre rôle. Demandez au responsable.', 'No screen is open to your role. Ask your manager.')));
         return;
@@ -494,7 +531,7 @@ async function route() {
   const has = (p) => perms.includes('*') || perms.includes(p);
   const ADMIN_NEED = { supervision: () => has('core.supervise'), members: () => has('core.users'), settings: () => has('core.settings'),
     appearance: () => has('core.settings'), subscription: () => has('core.settings'), sites: () => state.meta.user.role === 'owner', platform: () => !!state.meta.user.superAdmin };
-  if (!ADMIN_NEED[page]?.()) return go('/app');
+  if (!ADMIN_NEED[page]?.()) return redirect('/app');
   const content = shell('admin', page);
   const ctxBase = { content, ctl, query, rerender, go, user: state.meta.user, company: state.meta.company };
   if (page === 'supervision') return hasFeature('supervision') ? supervisionPage({ ...ctxBase }) : lockedPage(content, 'supervision');

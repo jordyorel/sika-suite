@@ -2961,3 +2961,46 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 @media (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea { font-size: max(16px, 1em) !important; }
 }
+
+/* =====================================================================================
+   ANDROID — <html class="android"> (js/platform.js). Same Sika look, with the system's own
+   habits: solid bars, pill around the current tab, centred dialogs with their buttons on the
+   right, snackbars, wide switches, ripple on press. The iPhone keeps the styles above.
+   ===================================================================================== */
+.android, .android body { -webkit-tap-highlight-color: transparent; }
+.android :is(.topbar, .qr-topbar, .tabbar, .ca-tabs) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.android .topbar, .android .tabbar, .android .ca-tabs { background: #fff; }
+.android :is(.modal-overlay, .qr-sheet-overlay) { backdrop-filter: none; }
+.android .ca :is(button, a):active { transform: none; }
+/* bottom bars */
+.android .tab.active svg { width: 58px; height: 30px; border-radius: 999px; padding: 2px 16px; }
+.android .tabbar-6 .tab.active svg { width: 50px; padding: 2px 12px; }
+.android .tab.active { color: var(--ink); }
+.android .tab.active svg { color: var(--p-700); }
+.android .ca-tab.on .ico { background: #E5F0EA; border-radius: 999px; padding: 3px 16px; margin: -3px 0; color: var(--ca-green); }
+/* side menu */
+@media (max-width: 900px) { .android .sidebar { border-radius: 0 20px 20px 0; border-right: 0; } }
+.android .side-link { border-radius: 999px; }
+/* sheets */
+.android .qr-sheet, .android .as-card { border-top-left-radius: 28px; border-top-right-radius: 28px; }
+.android .qr-sheet::before { width: 32px; height: 4px; margin-left: -16px; }
+@media (max-width: 700px) {
+  .android .modal, .android .modal.wide { border-radius: 28px 28px 0 0; }
+  .android .modal-head::before { width: 32px; height: 4px; margin-left: -16px; }
+  /* a question: centred dialog, buttons on the right */
+  .android .modal-overlay.dialog { place-items: center; padding: 28px; }
+  .android .dialog .modal { width: min(400px, 100%); border-radius: 28px; animation: modalIn .18s ease; }
+  .android .dialog .modal-head { padding: 1.5rem 1.5rem .5rem; cursor: auto; }
+  .android .dialog .modal-head::before, .android .dialog .modal-head .icon-btn { display: none; }
+  .android .dialog .modal-body { padding: 0 1.5rem .5rem; }
+  .android .dialog .modal-foot { padding: .6rem 1.2rem 1.2rem; background: none; border: 0; justify-content: flex-end; }
+  .android .dialog .modal-foot > .btn { flex: 0 1 auto; min-height: 44px; border-radius: 999px; }
+  .android .dialog .modal-foot > .btn:not(.btn-primary, .btn-danger) { background: none; border-color: transparent; box-shadow: none; color: var(--p-700); }
+}
+/* snackbars */
+.android .toast, .android body:has([data-view="public"]) .toast { border-radius: 6px; }
+/* switches */
+.android .check.switch input { width: 52px; height: 32px; background: #ebe7f4; box-shadow: inset 0 0 0 2px #8a86a0; }
+.android .check.switch input::after { top: 8px; left: 8px; width: 16px; height: 16px; background: #8a86a0; box-shadow: none; transition: transform .2s, width .2s, height .2s, top .2s, left .2s; }
+.android .check.switch input:checked { background: var(--p-600); box-shadow: none; }
+.android .check.switch input:checked::after { top: 4px; left: 4px; width: 24px; height: 24px; background: #fff; transform: translateX(20px); }

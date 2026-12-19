@@ -318,3 +318,12 @@ textarea.field { padding: 10px 12px; resize: vertical; line-height: 1.4; }
 @keyframes rise { from { transform: translateY(40%); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 @media (max-width: 350px) { .top .lang button { width: 28px; } .b3 { padding: 0 16px; } }
+
+/* Android (class set by /js/platform.js): its own sheets, messages and press effect (the ripple). */
+.android { -webkit-tap-highlight-color: transparent; }
+.android :is(.b3, .plus):active:not(:disabled) { transform: none; }
+.android .ps { border-radius: 28px 28px 0 0; }
+.android .msheet { border-radius: 28px 28px 0 0; }
+.android .grab { width: 32px; height: 4px; }
+.android .toasts { align-items: stretch; }
+.android .toast { border-radius: 6px; text-align: left; }

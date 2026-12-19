@@ -1,10 +1,11 @@
 // Phone: the side menu follows the finger. From the left edge to the right it opens; with the menu
 // open, a slide to the left closes it (a tap beside it too, see the overlay in app.js).
+// Android keeps both edges for its own "back" (see back.js): there, the menu opens with its buttons only.
 import { isInstalled } from './install.js';
+import { isAndroid, isIOS } from './platform.js';
 
 const ZONE = 48;        // px from the left edge where the opening slide may start
 const SYSTEM_EDGE = 20; // px the phone keeps for its own "previous page" slide
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** A row already scrolled sideways under the finger keeps its own movement. */
 function scrolledSideways(el) {
@@ -16,8 +17,8 @@ function scrolledSideways(el) {
 export function swipeMenu({ sidebar, overlay, toggle }) {
   const phone = matchMedia('(max-width: 900px)');
   // In the installed app the edge belongs to the menu. In a Safari tab it stays Safari's "previous page".
-  const ownsEdge = isIOS() && isInstalled();
-  const safariEdge = isIOS() && !ownsEdge;
+  const ownsEdge = isIOS && isInstalled();
+  const safariEdge = isIOS && !ownsEdge;
   let g = null;
 
   function start(e) {
@@ -26,6 +27,7 @@ export function swipeMenu({ sidebar, overlay, toggle }) {
     const { clientX: x, clientY: y } = e.touches[0];
     const wasOpen = sidebar.classList.contains('open');
     if (!wasOpen) {
+      if (isAndroid) return;
       if (x > ZONE || (safariEdge && x < SYSTEM_EDGE)) return;
       if (e.target.closest('input[type="range"]') || scrolledSideways(e.target)) return;
     }

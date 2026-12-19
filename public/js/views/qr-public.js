@@ -7,6 +7,7 @@
 // The journey is closed: no link ever leads to the SIKA SUITE home page, sign-in or the Sika app.
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
 import { h, icon, clear, keepImages, loading, langSwitch, toast } from '../ui.js';
+import { backLayer } from '../back.js';
 import { applyTheme } from '../theme.js';
 import { quoteDelivery, fmtKm, newMap, roadKm, PIN_SVG, SHOP_SVG, routeButton } from '../map.js';
 import { openAddressSheet } from '../address-sheet.js';
@@ -314,7 +315,8 @@ async function renderGuest(root, route, query, ctl) {
     const overlay = h('div', { class: 'qr-sheet-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
     applyTheme(overlay, currentTheme(menu));
     const onKey = (e) => { if (e.key === 'Escape') close(); };
-    function close() { overlay.remove(); document.removeEventListener('keydown', onKey); }
+    let closed = () => {}; // Android's back closes the sheet, not the page
+    function close() { closed(); overlay.remove(); document.removeEventListener('keydown', onKey); }
     const row = (ic, label, value) => (value ? h('div', { class: 'gx-info-row' }, icon(ic), h('div', {}, h('small', {}, label), h('span', {}, value))) : null);
     overlay.append(h('div', { class: 'qr-sheet gx-sheet gx-info-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': c.name },
       h('button', { class: 'qr-sheet-close', type: 'button', 'aria-label': t('Fermer', 'Close'), onclick: close }, icon('close')),
@@ -329,6 +331,7 @@ async function renderGuest(root, route, query, ctl) {
           c.phone ? h('a', { class: 'qr-btn', href: `tel:${c.phone.replace(/\s+/g, '')}` }, icon('phone'), t('Appeler', 'Call')) : null))));
     document.body.append(overlay);
     document.addEventListener('keydown', onKey);
+    closed = backLayer(close);
     ctl.onLeave(close);
   }
 
@@ -583,7 +586,8 @@ async function renderGuest(root, route, query, ctl) {
     const overlay = h('div', { class: 'qr-sheet-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
     applyTheme(overlay, currentTheme(menu)); // the sheet lives outside .qr-page
     const onKey = (e) => { if (e.key === 'Escape') close(); };
-    function close() { overlay.remove(); document.removeEventListener('keydown', onKey); }
+    let closed = () => {}; // Android's back closes the sheet, not the page
+    function close() { closed(); overlay.remove(); document.removeEventListener('keydown', onKey); }
     addBtn.onclick = () => { addToCart(p.id, qty, note.value.trim()); close(); toast(`${p.name} ${t('ajouté', 'added')}`); onDone?.(); };
     const cat = menu.categories.find((x) => x.id === p.categoryId);
     overlay.append(h('div', { class: 'qr-sheet gx-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': p.name },
@@ -606,6 +610,7 @@ async function renderGuest(root, route, query, ctl) {
     drawBtn();
     document.body.append(overlay);
     document.addEventListener('keydown', onKey);
+    closed = backLayer(close);
   }
 
   /* ============================== Cart + payment ============================== */

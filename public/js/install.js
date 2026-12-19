@@ -4,9 +4,9 @@
 import { t } from './core.js';
 import { h, icon, toast, openModal } from './ui.js';
 import { iosInstallHelp } from './push.js';
+import { isIOS } from './platform.js';
 
 let deferred = null;
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });
@@ -25,7 +25,7 @@ export async function installApp() {
       return;
     } catch { /* the browser refused to open its window: show the steps instead */ }
   }
-  if (isIOS()) return iosInstallHelp(t('Installer SIKA sur l’iPhone', 'Install SIKA on iPhone'));
+  if (isIOS) return iosInstallHelp(t('Installer SIKA sur l’iPhone', 'Install SIKA on iPhone'));
   openModal({
     title: t('Installer SIKA', 'Install SIKA'),
     body: h('div', { class: 'stack' },

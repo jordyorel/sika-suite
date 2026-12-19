@@ -583,7 +583,7 @@ async function pos(ctx) {
 
   async function select(id) {
     S.tableId = id;
-    history.replaceState(null, '', `#/app/${mod.id}/pos${id === 'takeaway' ? '' : `?table=${id}`}`);
+    history.replaceState(history.state, '', `#/app/${mod.id}/pos${id === 'takeaway' ? '' : `?table=${id}`}`);
     if (id === 'delivery') CARTS.set(`${mod.id}:delivery`, CARTS.get(`${mod.id}:delivery`) || []);
     await refreshAll();
   }
