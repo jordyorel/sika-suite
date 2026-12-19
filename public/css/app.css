@@ -1232,15 +1232,15 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   .tab {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     min-height: 52px; border: 0; background: none; border-radius: 14px; padding: 4px 2px;
-    color: var(--muted); font: 650 .72rem/1.1 var(--font); cursor: pointer; text-decoration: none !important;
+    color: var(--ink-2); font: 700 .72rem/1.1 var(--font); cursor: pointer; text-decoration: none !important;
     -webkit-tap-highlight-color: transparent;
   }
-  .tab svg { width: 23px; height: 23px; }
+  .tab svg { width: 26px; height: 26px; stroke-width: 2.3; }
   .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabbar-6 { padding-left: 2px; padding-right: 2px; }
   .tabbar-6 .tab { font-size: .68rem; padding: 4px 0; }
   .tab.active { color: var(--p-700); }
-  .tab.active svg { background: var(--p-100); border-radius: 10px; padding: 3px 12px; width: 47px; height: 29px; margin: -3px 0; }
+  .tab.active svg { background: var(--p-100); border-radius: 10px; padding: 2px 11px; width: 48px; height: 30px; margin: -2px 0; }
   .shell.has-tabbar .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .toasts { bottom: calc(84px + env(safe-area-inset-bottom)); }
   body.menu-open { overflow: hidden; }
@@ -1252,8 +1252,14 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   .topbar .title h1 { color: var(--ink); font-size: 1.05rem; }
   /* Menu button and back arrow: bold and easy to hit with the thumb. */
   .topbar .burger { width: 50px; height: 50px; flex: none; margin: -2px 0 -2px -8px; border-radius: 14px; color: var(--ink); touch-action: manipulation; }
-  .topbar .burger svg { width: 34px; height: 34px; stroke-width: 2.8; }
-  .topbar .burger.go-back svg { stroke-width: 3.2; }
+  .topbar .burger svg { width: 29px; height: 29px; stroke-width: 2.4; }
+  .topbar .burger.go-back svg { stroke-width: 2.8; }
+  /* Language and profile: same weight as the menu button, same height as each other. */
+  .topbar .lang-toggle { border: 1.5px solid var(--line-strong); border-radius: 12px; }
+  .topbar .lang-toggle button { min-height: 37px; padding: .4rem .65rem; font-size: .86rem; font-weight: 800; color: var(--ink-2); }
+  .topbar .lang-toggle button.on { color: var(--p-800); }
+  .topbar .user-chip { padding: 2px; border: 1.5px solid var(--line-strong); }
+  .topbar .avatar { width: 35px; height: 35px; font-size: .88rem; }
   .topbar .burger:active { background: var(--p-100); color: var(--p-800); }
   .side-lang { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .8rem; }
 
@@ -1280,7 +1286,13 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   .kanban .col { min-height: 0; }
 }
 @media (max-width: 374px) { .tabbar-6 .tab { font-size: .63rem; } }
-@media (max-width: 350px) { .tabbar-6 .tab { font-size: .57rem; letter-spacing: -.01em; } }
+@media (max-width: 350px) {
+  .tab { font-size: .62rem; padding: 4px 0; }
+  .tabbar-6 .tab { font-size: .55rem; letter-spacing: -.02em; }
+  .topbar .title h1 { font-size: .95rem; }
+  .topbar, .topbar .title { gap: .4rem; }
+  .topbar .lang-toggle button { padding: .4rem .5rem; }
+}
 @keyframes cartIn { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (max-width: 700px) {
