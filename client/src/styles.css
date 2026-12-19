@@ -52,8 +52,8 @@ small { font-size: 13px; color: var(--sub); }
 .ib.go-back .i { width: 28px !important; height: 28px !important; stroke-width: 2.3; }
 .cartbtn { position: relative; }
 .count { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--v); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-weight: 520; }
-.lang { display: flex; padding: 4px; height: 44px; border-radius: 22px; background: var(--card); font-size: 14px; font-weight: 700; flex: none; }
-.lang button { width: 36px; border-radius: 18px; text-align: center; color: var(--sub); font-weight: inherit; }
+.lang { display: flex; padding: 4px; height: 44px; border-radius: 12px; background: var(--card); font-size: 14px; font-weight: 700; flex: none; }
+.lang button { width: 36px; border-radius: 8px; text-align: center; color: var(--sub); font-weight: inherit; }
 .lang button[aria-pressed=true] { background: var(--vs); color: var(--vt); font-weight: 750; }
 
 .card { background: var(--card); border-radius: 16px; padding: 14px 16px; }
@@ -263,7 +263,7 @@ textarea.field { padding: 10px 12px; resize: vertical; line-height: 1.4; }
 .head { width: 22px; height: 22px; border-radius: 11px; background: #6D28D9; border: 4px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
 .stick { width: 3px; height: 14px; background: #6D28D9; }
 .dot { width: 10px; height: 4px; border-radius: 50%; background: rgba(0, 0, 0, .25); margin-bottom: -2px; }
-.map .ib.f, .tmap .ib.f, .tmap .lang, .tlive { box-shadow: 0 3px 10px rgba(30, 10, 60, .15); }
+.map .ib.f, .tmap .ib.f, .tlive { box-shadow: 0 3px 10px rgba(30, 10, 60, .15); }
 .map-back { position: absolute; left: 12px; top: calc(12px + env(safe-area-inset-top)); }
 .map .map-locate { position: absolute; right: 12px; bottom: 36px; color: var(--vt); }
 .map-locate.busy .i { animation: r 1s linear infinite; }
@@ -338,7 +338,7 @@ textarea.field { padding: 10px 12px; resize: vertical; line-height: 1.4; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(40%); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
-@media (max-width: 350px) { .top .lang button { width: 28px; } .b3 { padding: 0 16px; } }
+@media (max-width: 350px) { .b3 { padding: 0 16px; } }
 
 /* Android (class set by /js/platform.js): its own sheets, messages and press effect (the ripple). */
 .android { -webkit-tap-highlight-color: transparent; }

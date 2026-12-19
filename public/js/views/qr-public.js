@@ -1316,7 +1316,8 @@ async function renderGuest(root, route, query, ctl) {
     return h('header', { class: 'qr-topbar gx-topbar' },
       h('button', { class: 'qr-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: onBack }, icon('arrowLeft')),
       h('div', { class: 'qr-topbar-title' }, h('b', {}, title), h('small', {}, menu.company.name)),
-      h('div', { class: 'qr-top-actions' }, langSwitch(changeLang), withCart ? cartButton() : null));
+      // The language is chosen on the venue's home page only.
+      withCart ? h('div', { class: 'qr-top-actions' }, cartButton()) : null);
   }
 
   /** Cart icon with the number of items, on every screen of the journey. */

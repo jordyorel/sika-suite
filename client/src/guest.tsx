@@ -7,7 +7,7 @@ import { quoteDelivery } from './lib/maps';
 import { applyTheme } from './lib/theme';
 import type { Cart, Menu, Mode, OnlineInfo, PayId, Product, Reviews, SentOrder, Theme } from './lib/types';
 import { forgetVisit } from './lib/visit';
-import { Icon, LangSwitch, Loading } from './ui';
+import { Icon, Loading } from './ui';
 import { Home } from './screens/Home';
 import { CartScreen } from './screens/Cart';
 import { Track } from './screens/Track';
@@ -181,7 +181,6 @@ export function TopBar({ title, withCart = true }: { title: string; withCart?: b
     <header className="top">
       <button className="ib go-back" type="button" aria-label={t('Retour', 'Back')} onClick={back}><Icon name="back" /></button>
       <div className="top-title"><h1>{title}</h1><small>{menu.company.name}</small></div>
-      <LangSwitch />
       {withCart ? <CartButton /> : null}
     </header>
   );

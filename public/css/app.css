@@ -3089,10 +3089,7 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .qr-themed .gx-topbar .qr-back .ico svg { width: 28px; height: 28px; stroke-width: 2.3; }
 .qr-themed .gx-topbar .qr-back:active { background: var(--qr-surface-2); }
 .qr-themed .qr-top-actions { gap: .5rem; }
-.qr-themed .gx-topbar .lang-toggle { border-width: 1.5px; border-radius: 12px; }
-.qr-page.gx .gx-hero .lang-toggle { border-radius: 999px; }
 .qr-themed .lang-toggle button { min-height: 41px; min-width: 38px; padding: .4rem .55rem; font-size: .88rem; font-weight: 700; }
-.qr-themed .gx-topbar .lang-toggle button:not(.on) { color: var(--ink); opacity: .72; }
 .qr-themed .gx-topbar .gx-cart, .qr-page.gx .gx-hero .gx-icon-btn { width: 44px; height: 44px; flex: none; }
 .qr-themed .gx-topbar .gx-cart { border-width: 1.5px; }
 .qr-themed .gx-topbar .gx-cart .ico svg, .qr-page.gx .gx-hero .gx-glass .ico svg { width: 24px; height: 24px; stroke-width: 2.2; }
@@ -3197,3 +3194,9 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .ico svg.moto { width: 23px; height: 23px; }
 .side-link .ico svg.moto { margin: -2px; width: 22px; height: 22px; }
 .btn .ico svg.moto { margin: -2px -3px -2px -2px; }
+
+/* Language: a rectangle with rounded corners, the chosen one as a smaller one inside. Same shape for guests and staff. */
+.lang-toggle, .topbar .lang-toggle, .qr-page.gx .gx-hero .lang-toggle { border-radius: 12px; padding: 3px; gap: 2px; }
+.lang-toggle button, .topbar .lang-toggle button, .qr-page.gx .gx-hero .lang-toggle button { border-radius: 8px; }
+.topbar .lang-toggle button { min-height: 32px; }
+.qr-page.gx .gx-hero .lang-toggle button { min-height: 38px; }

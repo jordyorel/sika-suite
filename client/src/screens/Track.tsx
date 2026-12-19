@@ -6,7 +6,7 @@ import { ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stations
 import type { Order, OrderDelivery, PayId, Refund } from '../lib/types';
 import { TopBar, VenueLogo, useGuest } from '../guest';
 import { Ideas } from './Ideas';
-import { Empty, Icon, LangSwitch, Loading, Notice, PayLogo, RouteLink, Sheet, Stars, toast } from '../ui';
+import { Empty, Icon, Loading, Notice, PayLogo, RouteLink, Sheet, Stars, toast } from '../ui';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
 const OVER = ['served', 'delivered'];
@@ -312,7 +312,7 @@ export function Track({ orderKey }: { orderKey: string }) {
   return (
     <div className="page track">
       {onMap ? <div className="tmap"><RiderMap d={d!} onFail={() => setNoMap(true)} />
-        <div className="cover-bar"><button className="ib f go-back" type="button" aria-label={t('Retour', 'Back')} onClick={g.back}><Icon name="back" /></button><span className="sp" /><LangSwitch /></div>
+        <div className="cover-bar"><button className="ib f go-back" type="button" aria-label={t('Retour', 'Back')} onClick={g.back}><Icon name="back" /></button></div>
         <span className="chip tlive"><Live /></span></div>
         : <TopBar title={t('Ma commande', 'My order')} />}
       <main className={`body${onMap ? ' over' : ''}`}>
