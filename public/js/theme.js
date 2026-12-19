@@ -102,22 +102,26 @@ export function themeVars(th = {}) {
   const dark = isDark(t.background);
   const surface = dark ? mix(t.background, '#ffffff', 0.07) : '#ffffff';
   const ink = dark ? '#f4f2f8' : '#171717';
+  // A main colour that melts into the page (black on a dark page) cannot carry the buttons: "Voir mon
+  // panier" would not be seen. The venue's second colour takes over, or the main one made readable.
+  const main = contrast(t.primary, surface) >= (dark ? 1.6 : 1.25) ? t.primary
+    : contrast(t.secondary, surface) >= 3 ? t.secondary : readableOn(t.primary, surface);
   // Soft tinted boxes ("Vous êtes à la Table 4"): the main colour, or the second one when the main is near black or white.
-  const plain = luminance(t.primary) < 0.02 || luminance(t.primary) > 0.8;
-  const tintOf = plain ? t.secondary : t.primary;
+  const plain = luminance(main) < 0.02 || luminance(main) > 0.8;
+  const tintOf = plain ? t.secondary : main;
   const tint = dark ? mix(surface, tintOf, 0.22) : mix('#ffffff', tintOf, 0.08);
   const r = RADII[t.radius] || RADII.soft;
   const patternColor = dark ? 'rgba(255,255,255,.12)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
   return {
     dark,
     vars: {
-      '--accent': t.primary,
+      '--accent': main,
       // The main colour for writing, icons and outlines: a black chosen on a dark page would not be seen.
-      '--accent-text': readableOn(t.primary, surface),
+      '--accent-text': readableOn(main, surface),
       // Outline of the filled buttons, only when their colour melts into the page.
-      '--accent-edge': contrast(t.primary, surface) < 1.6 ? readableOn(t.primary, surface) : t.primary,
+      '--accent-edge': contrast(main, surface) < 1.6 ? readableOn(main, surface) : main,
       '--accent-2': t.secondary,
-      '--on-accent': onColor(t.primary),
+      '--on-accent': onColor(main),
       '--on-accent-2': onColor(t.secondary),
       '--qr-bg': t.background,
       '--qr-surface': surface,
@@ -128,11 +132,11 @@ export function themeVars(th = {}) {
       '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#171717', 0.08),
       '--tint': tint,
       '--tint-ink': readableOn(dark ? mix(tintOf, '#ffffff', 0.55) : mix(tintOf, '#000000', 0.1), tint),
-      '--p-50': dark ? mix(surface, t.primary, 0.18) : mix('#ffffff', t.primary, 0.08),
-      '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(t.primary, '#0b0718', 0.65),
+      '--p-50': dark ? mix(surface, main, 0.18) : mix('#ffffff', main, 0.08),
+      '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(main, '#0b0718', 0.65),
       '--qr-title-font': (FONTS[t.font] || FONTS.system).css,
       '--qr-text-font': FONTS[t.font]?.text ? FONTS[t.font].css : 'var(--font)',
-      '--card-top': underWhite(t.primary),
+      '--card-top': underWhite(main),
       '--qr-r-card': r.card,
       '--qr-r-btn': r.btn,
       '--qr-r-pill': r.pill,

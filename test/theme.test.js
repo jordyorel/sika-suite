@@ -27,3 +27,13 @@ test('a colour that already reads well is left as chosen', () => {
   assert.equal(vars['--accent-text'], '#d4a64a');
   assert.equal(vars['--accent-edge'], '#d4a64a');
 });
+
+test('a main colour that melts into the page gives way to the second one, so the buttons are seen', () => {
+  const lounge = themeVars(CUSTOM[0]).vars;
+  assert.equal(lounge['--accent'], '#facc15');
+  for (const th of [...PRESETS, CUSTOM[2]]) assert.equal(themeVars(th).vars['--accent'], th.primary, 'visible colours are kept');
+  for (const th of CUSTOM.filter((c) => c.primary !== '#808080')) {
+    const { vars } = themeVars(th);
+    assert.ok(contrast(vars['--accent'], vars['--qr-surface']) >= 1.5, JSON.stringify(th));
+  }
+});
