@@ -6,7 +6,7 @@
 // no key). It is loaded only when a map is shown, so the menu itself costs no extra data.
 import { state, t } from './core.js';
 import { h, icon } from './ui.js';
-import { directionsFor } from './directions.js';
+import { directionsUrl } from './directions.js';
 
 // To change the map look or provider, change STYLE and the Content-Security-Policy
 // (src/security.js and netlify.toml: img-src and connect-src).
@@ -79,20 +79,10 @@ export function locateMe() {
   });
 }
 
-/**
- * "Itinéraire" to an exact point (see directions.js), or null when there is no point.
- *   label    button text (default "Itinéraire")
- *   others   also offer the other apps ("Autre appli": Google Maps, Waze, Plans), for riders
- */
-export function routeButton(point, { cls = 'btn btn-sm btn-soft', label = t('Itinéraire', 'Directions'), others = false, showApp = false } = {}) {
-  const d = directionsFor(point);
-  if (!d) return null;
-  const main = h('a', { class: cls, href: d.url, target: '_blank', rel: 'noopener', 'data-app': d.app }, icon('route'), showApp ? `${label} · ${d.label}` : label);
-  if (!others) return main;
-  return h('span', { class: 'route-btns' }, main,
-    h('details', { class: 'route-more' },
-      h('summary', {}, t('Autre appli', 'Other app')),
-      h('div', { class: 'route-more-list' }, ...d.others.map((o) => h('a', { href: o.url, target: '_blank', rel: 'noopener', 'data-app': o.app }, icon('route'), o.label)))));
+/** "Itinéraire" to an exact point, in Google Maps (see directions.js), or null when there is no point. */
+export function routeButton(point, { cls = 'btn btn-sm btn-soft', label = t('Itinéraire', 'Directions') } = {}) {
+  const href = directionsUrl(point);
+  return href && h('a', { class: cls, href, target: '_blank', rel: 'noopener' }, icon('route'), label);
 }
 
 /** The pin and the shop drawn on maps (plain SVG, coloured by the page's accent). */

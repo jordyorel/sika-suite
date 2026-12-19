@@ -126,9 +126,13 @@ async function deliveries(ctx) {
   const duty = rider ? dutyPanel(base, ctx.ctl) : null;
   if (duty) list.before(duty.el);
 
+  // While a rider is being picked or a name typed, the list is not drawn again under the finger.
+  let picking = 0;
+  const busy = () => list.contains(document.activeElement) && document.activeElement.matches('select, input') && Date.now() - picking < 60e3;
   async function refresh() {
     try {
       const rows = await get(`${base}/deliveries`);
+      if (busy()) return;
       const open = rows.filter((o) => o.status !== 'cancelled' && !['delivered', 'cancelled'].includes(o.delivery?.status));
       const done = rows.filter((o) => !open.includes(o));
       clear(list).append(
@@ -150,7 +154,9 @@ async function deliveries(ctx) {
     const live = o.items.filter((i) => i.status !== 'cancelled');
     const ready = live.length && live.every((i) => i.status === 'ready' || i.status === 'served');
     const set = async (body) => {
-      try { await patch(`${base}/orders/${o.id}/delivery`, body); await refresh(); } catch (err) { toastError(err); }
+      picking = 0;
+      try { await patch(`${base}/orders/${o.id}/delivery`, body); } catch (err) { toastError(err); }
+      await refresh();
     };
     const due = Math.round((o.total - (o.paidAmount || 0)) * 100) / 100;
     // Directions on the customer's pin when they placed one, else on the address typed.
@@ -158,7 +164,7 @@ async function deliveries(ctx) {
     // Orders made before the landmark was kept apart: what was typed beside the pin.
     const landmark = d.landmark ?? (d.label && d.address !== d.label ? d.address : '');
     // Directions only on the customer's pin: a typed address is rarely known to map apps.
-    const route = routeButton(d.location, { others: true, showApp: true });
+    const route = routeButton(d.location);
     // Ordered on site: the guest pays at the till, then it is cooked.
     const tillFirst = o.awaitingPayment && (o.batches || []).some((b) => b.payment === 'counter');
     const state = o.awaitingPayment ? badge(tillFirst ? t('À payer à la caisse', 'To pay at the till') : t('Paiement à vérifier', 'Payment to check'), 'warn')
@@ -169,12 +175,12 @@ async function deliveries(ctx) {
     let assign = null;
     if (!rider) {
       if (riders.length) {
-        const sel = h('select', { 'aria-label': t('Livreur', 'Rider'), disabled: o.status !== 'open' || d.status === 'delivered', onchange: () => set({ driverId: sel.value }) },
+        const sel = h('select', { 'aria-label': t('Livreur', 'Rider'), onfocus: () => { picking = Date.now(); }, onchange: () => set({ driverId: sel.value }) },
           h('option', { value: '' }, t('— Choisir un livreur —', '— Pick a rider —')),
           ...riders.map((r) => h('option', { value: r.id, selected: r.id === d.driverId }, r.name)));
-        assign = h('div', { class: 'gap mt' }, icon('scooter'), sel);
+        assign = h('label', { class: `rider-pick${d.driverId ? ' on' : ''}` }, icon('scooter'), sel);
       } else {
-        const driver = h('input', { value: d.driver || '', placeholder: t('Nom du livreur', 'Rider name'), 'aria-label': t('Livreur', 'Rider') });
+        const driver = h('input', { value: d.driver || '', placeholder: t('Nom du livreur', 'Rider name'), 'aria-label': t('Livreur', 'Rider'), onfocus: () => { picking = Date.now(); } });
         assign = h('div', { class: 'gap mt' }, driver, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => set({ driver: driver.value }) }, t('Enregistrer', 'Save')));
       }
     }

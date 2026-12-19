@@ -115,6 +115,8 @@ window.addEventListener('message', (e) => {
   previewTheme = e.data.theme || null;
   document.querySelectorAll('.qr-page, .qr-sheet-overlay').forEach((el) => applyTheme(el, previewTheme));
 });
+// Tells the settings page it can send the theme (one sent before this would be lost on a slow network).
+if (window.parent !== window) window.parent.postMessage({ type: 'sika-preview-ready' }, location.origin);
 const currentTheme = (menu) => previewTheme || menu.company.theme || { primary: menu.company.accentColor };
 
 // ---- on site or from home ----------------------------------------------------------------
@@ -182,7 +184,8 @@ let step = -1;
 let lastScreen = '';
 function markStep(screen) {
   if (history.state?.step == null) history.replaceState({ ...history.state, step: step + 1, from: lastScreen }, '');
-  step = history.state.step;
+  // Safari keeps no state for a page shown in a frame (the preview of the "Apparence" page): it stays null.
+  step = history.state?.step ?? step + 1;
   lastScreen = screen;
 }
 

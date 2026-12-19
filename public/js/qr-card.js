@@ -16,6 +16,8 @@ export const QR_TEMPLATES = {
 export const QR_HD = 4;
 /** Printing every table at once: over 300 dots per inch, light enough for a phone to hold them all. */
 export const QR_PRINT = 2;
+/** On screen: phones have 3 dots per point, and a picture kept with a long press must stay sharp too. */
+export const QR_SCREEN = 2;
 
 export const DEFAULT_QR_STYLE = {
   color: '#1b0b3d', frame: '#6d28d9', text: 'Scannez pour voir la carte et commander', logo: true,
@@ -177,7 +179,12 @@ function drawQr(g, opts, style, ox, oy, size) {
   q.addData(opts.url);
   q.make();
   const n = q.getModuleCount();
-  const cell = size / n;
+  // Each square of the code covers a whole number of pixels, on the pixel grid: no grey, blurred edges.
+  const k = opts.scale || 1;
+  const cell = Math.max(1, Math.floor((size * k) / n)) / k;
+  ox = Math.round((ox + (size - cell * n) / 2) * k) / k;
+  oy = Math.round((oy + (size - cell * n) / 2) * k) / k;
+  size = cell * n;
   let ink = style.color;
   if (style.gradient) {
     ink = g.createLinearGradient(ox, oy, ox + size, oy + size);
@@ -189,7 +196,7 @@ function drawQr(g, opts, style, ox, oy, size) {
   for (let r = 0; r < n; r += 1) for (let c = 0; c < n; c += 1) {
     if (!q.isDark(r, c) || finder(r, c)) continue;
     const x = ox + c * cell, y = oy + r * cell;
-    if (style.dots === 'square') { g.fillRect(x, y, cell + 0.4, cell + 0.4); continue; }
+    if (style.dots === 'square') { g.fillRect(x, y, cell, cell); continue; }
     g.beginPath();
     if (style.dots === 'dots') g.arc(x + cell / 2, y + cell / 2, cell * 0.5, 0, Math.PI * 2);
     else roundRect(g, x + cell * 0.06, y + cell * 0.06, cell * 0.88, cell * 0.88, cell * 0.3);
@@ -204,17 +211,17 @@ function drawQr(g, opts, style, ox, oy, size) {
       g.fillStyle = ink; g.beginPath(); g.arc(cx, cy, 1.5 * cell, 0, Math.PI * 2); g.fill();
       continue;
     }
-    const k = style.corners === 'square' ? 0 : 1;
-    g.fillStyle = ink; roundRect(g, x, y, 7 * cell, 7 * cell, cell * 1.8 * k); g.fill();
-    g.fillStyle = '#ffffff'; roundRect(g, x + cell, y + cell, 5 * cell, 5 * cell, cell * 1.2 * k); g.fill();
-    g.fillStyle = ink; roundRect(g, x + 2 * cell, y + 2 * cell, 3 * cell, 3 * cell, cell * 0.9 * k); g.fill();
+    const round = style.corners === 'square' ? 0 : 1;
+    g.fillStyle = ink; roundRect(g, x, y, 7 * cell, 7 * cell, cell * 1.8 * round); g.fill();
+    g.fillStyle = '#ffffff'; roundRect(g, x + cell, y + cell, 5 * cell, 5 * cell, cell * 1.2 * round); g.fill();
+    g.fillStyle = ink; roundRect(g, x + 2 * cell, y + 2 * cell, 3 * cell, 3 * cell, cell * 0.9 * round); g.fill();
   }
   if (withLogo) {
     const s = size * 0.22, lx = ox + size / 2 - s / 2, ly = oy + size / 2 - s / 2;
     g.fillStyle = '#ffffff'; roundRect(g, lx - 8, ly - 8, s + 16, s + 16, 18); g.fill();
     g.save(); roundRect(g, lx, ly, s, s, 12); g.clip();
-    const k = Math.max(s / opts.logo.width, s / opts.logo.height);
-    g.drawImage(opts.logo, ox + size / 2 - (opts.logo.width * k) / 2, oy + size / 2 - (opts.logo.height * k) / 2, opts.logo.width * k, opts.logo.height * k);
+    const zoom = Math.max(s / opts.logo.width, s / opts.logo.height);
+    g.drawImage(opts.logo, ox + size / 2 - (opts.logo.width * zoom) / 2, oy + size / 2 - (opts.logo.height * zoom) / 2, opts.logo.width * zoom, opts.logo.height * zoom);
     g.restore();
   }
 }

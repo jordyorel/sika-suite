@@ -905,6 +905,18 @@ test('deliveries: phone and address required, fee on the bill, rider and status 
   assert.ok(list.body.some((x) => x.id === o.body.id));
   const kds = await call('GET', '/api/m/restaurant/kitchen', { token: owner });
   assert.match(kds.body.find((x) => x.orderId === o.body.id).tableName, /Livraison/);
+  // A ticket closed as paid before the food left: a rider can still be chosen, and the run moved along.
+  const early = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: {
+    type: 'delivery', items: [{ productId: ids.prod2, qty: 1 }], delivery: { name: 'Ana', phone: '+242 06 444 22 11', address: 'Moungali', fee: 1000 } } });
+  const closed = store.find('restaurant_orders', early.body.companyId, early.body.id);
+  store.save('restaurant_orders', { ...closed, status: 'paid', paidAmount: closed.total });
+  const run = (body) => call('PATCH', `/api/m/restaurant/orders/${early.body.id}/delivery`, { token: waiter, body });
+  const someone = store.listUsers(early.body.companyId)[0];
+  assert.equal((await run({ driverId: someone.id })).body.delivery.driver, someone.name);
+  assert.equal((await run({ status: 'on_the_way' })).body.delivery.status, 'on_the_way');
+  const handed = (await run({ status: 'delivered' })).body;
+  assert.deepEqual([handed.status, handed.delivery.status, handed.paidAmount], ['paid', 'delivered', closed.total]);
+  assert.equal((await run({ driverId: '' })).body.error.code, 'order_closed');
   let d = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/delivery`, { token: waiter, body: { driver: 'Junior', status: 'on_the_way' } });
   assert.equal(d.body.delivery.status, 'on_the_way');
   d = await call('PATCH', `/api/m/restaurant/orders/${o.body.id}/delivery`, { token: waiter, body: { status: 'delivered' } });

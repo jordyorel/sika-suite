@@ -1,6 +1,6 @@
 // Generic collection screen: list, search, create/edit/delete, CSV export and attachments.
 // Built entirely from the field definitions served by /api/meta.
-import { get, post, put, del, t, lbl, fmtMoney, fmtDate, fmtDateTime } from '../core.js';
+import { get, post, put, del, t, lbl, state, fmtMoney, fmtDate, fmtDateTime } from '../core.js';
 import { h, icon, pageHead, table, badge, openModal, confirmDialog, formFor, readFileField, readImageField, toast, toastError, download, empty, loading, clear, csvEscape } from '../ui.js';
 
 const MONEY = new Set(['price', 'amount', 'total', 'tax', 'subtotal', 'salary', 'ticketPrice', 'minSpend', 'unitCost', 'revenue']);
@@ -150,12 +150,11 @@ export async function crudPage({ content, mod, page }) {
 
   // ---- create / edit --------------------------------------------------------------------
   function openForm(existing) {
-    const form = formFor(def.fields, existing || {}, refOptions);
     const fileField = def.fields.find((f) => f.type === 'file');
+    // A picture already there is shown in the tile where it is changed.
+    const kept = fileField?.image && existing?.[fileField.name]?.hasData ? `/api/public/${mod.id}/${state.meta.company.id}/image/product/${existing.id}?v=${encodeURIComponent(existing.updatedAt || '')}` : '';
+    const form = formFor(def.fields.map((f) => (f === fileField ? { ...f, current: kept } : f)), existing || {}, refOptions);
     const fileInput = fileField ? form.controls[fileField.name] : null;
-    if (fileField && existing?.[fileField.name]?.hasData) {
-      fileInput.parentElement.insertBefore(h('small', { class: 'muted' }, t(`Fichier actuel : ${existing[fileField.name].name} (laisser vide pour conserver)`, `Current file: ${existing[fileField.name].name} (leave empty to keep)`)), fileInput);
-    }
     const saveBtn = h('button', { class: 'btn btn-primary', type: 'button' }, t('Enregistrer', 'Save'));
     const cancelBtn = h('button', { class: 'btn', type: 'button' }, t('Annuler', 'Cancel'));
     const modal = openModal({

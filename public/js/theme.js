@@ -77,6 +77,12 @@ function patternImage(pattern, color) {
   return svg ? `url("data:image/svg+xml,${svg}")` : 'none';
 }
 
+/** The pattern drawn with more contrast than on the page: on a small sample the real one can hardly be seen. */
+export function patternSample(th, pattern) {
+  const dark = isDark(th.background);
+  return patternImage(pattern, dark ? 'rgba(255,255,255,.62)' : isDark(th.primary) || luminance(th.primary) > 0.6 ? 'rgba(0,0,0,.5)' : th.primary);
+}
+
 /** CSS custom properties for a theme (works on light and dark backgrounds). */
 export function themeVars(th = {}) {
   const t = { ...PRESETS[0], ...Object.fromEntries(Object.entries(th).filter(([, v]) => v)) };
@@ -87,7 +93,7 @@ export function themeVars(th = {}) {
   const plain = luminance(t.primary) < 0.02 || luminance(t.primary) > 0.8;
   const tintOf = plain ? t.secondary : t.primary;
   const r = RADII[t.radius] || RADII.soft;
-  const patternColor = dark ? 'rgba(255,255,255,.07)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
+  const patternColor = dark ? 'rgba(255,255,255,.12)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
   return {
     dark,
     vars: {

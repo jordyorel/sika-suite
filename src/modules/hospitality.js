@@ -315,7 +315,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const from = onlineOf(company).origin || d.location || null;
     const now = Date.now();
     const users = new Map(store.listUsers(company.id).map((u) => [u.id, u]));
-    const busy = new Set(store.list(S('orders'), company.id, (o) => o.type === 'delivery' && o.status === 'open' && o.delivery?.driverId && o.delivery.status !== 'delivered')
+    const busy = new Set(store.list(S('orders'), company.id, (o) => o.delivery?.driverId && runOpen(o))
       .map((o) => o.delivery.driverId));
     const nearest = from ? store.list(S('riders'), company.id, (p) => p.onDuty && p.lat != null && now - Date.parse(p.at) < RIDER_FRESH_MS && !busy.has(p.id)
       && users.get(p.id)?.active !== false && users.get(p.id)?.role === 'driver')
@@ -587,6 +587,8 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   const orderView = (order) => order;
   /** A delivery not handed over yet. */
   function toDeliver(order) { return order.type === 'delivery' && !!order.delivery && !['delivered', 'cancelled'].includes(order.delivery.status); }
+  /** Still to hand over: a rider can be chosen and the run moved along, even when the ticket is already paid. */
+  const runOpen = (order) => order.status !== 'cancelled' && toDeliver(order);
   function loadOrder(ctx, oid) {
     const order = ctx.store.find(S('orders'), ctx.company.id, oid);
     if (!order) throw new HttpError(404, 'order_not_found', 'Commande introuvable / Order not found');
@@ -1211,7 +1213,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         }
         if (b.take) {
           // Only a live run, paid, not yet on its way, can be taken.
-          if (order.status !== 'open' || order.delivery.status !== 'pending') throw new HttpError(409, 'run_closed', 'Cette course n’est plus disponible / This run is no longer available');
+          if (!runOpen(order) || order.delivery.status !== 'pending') throw new HttpError(409, 'run_closed', 'Cette course n’est plus disponible / This run is no longer available');
           if (awaitingPayment(order)) throw new HttpError(409, 'awaiting_payment', 'Paiement Mobile Money pas encore confirmé / Mobile money not confirmed yet');
           if (order.delivery.driverId && order.delivery.driverId !== ctx.user.id) throw new HttpError(409, 'already_taken', 'Course déjà prise par un autre livreur / Already taken by another rider');
           if (offeredElsewhere(order, ctx.user.id)) throw new HttpError(409, 'offered_to_other', 'Course proposée à un livreur plus proche pendant une minute / Offered to a nearer rider for a minute');
@@ -1222,7 +1224,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       if (b.driverId !== undefined) {
         const u = b.driverId ? ctx.store.getUser(String(b.driverId)) : null;
         if (b.driverId && (!u || u.companyId !== ctx.company.id || u.active === false)) throw new HttpError(400, 'validation', 'Livreur introuvable / Rider not found');
-        if (order.status !== 'open' || order.delivery.status === 'delivered') throw new HttpError(409, 'order_closed', 'Course terminée / Run finished');
+        if (!runOpen(order)) throw new HttpError(409, 'order_closed', 'Course terminée / Run finished');
         // Another rider now: the previous one's position is no longer shown to the guest.
         if ((u ? u.id : '') !== order.delivery.driverId) delete order.delivery.riderAt;
         order.delivery.driverId = u ? u.id : '';
@@ -1245,7 +1247,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           if (!live.every((i) => i.status === 'ready' || i.status === 'served')) throw new HttpError(409, 'not_ready', 'La commande n’est pas encore prête / The order is not ready yet');
         }
         if (to >= 1 && !order.delivery.driverId && !order.delivery.driver) throw new HttpError(409, 'no_rider', 'Choisissez d’abord le livreur / Choose the rider first');
-        if (order.status !== 'open' && to !== from) throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
+        if (!runOpen(order) && to !== from) throw new HttpError(409, 'order_closed', 'Commande clôturée / Order closed');
         order.delivery.status = b.status;
         order.delivery[`${b.status}At`] = new Date().toISOString();
         // Delivered: every dish left the kitchen with the rider.

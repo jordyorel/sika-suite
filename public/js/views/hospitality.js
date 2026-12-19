@@ -7,9 +7,10 @@ import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toa
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
 import { lineChart, trend } from './growth.js';
-import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_HD, QR_PRINT, QR_TEMPLATES } from '../qr-card.js';
+import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_HD, QR_PRINT, QR_SCREEN, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
+import { isIOS } from '../platform.js';
 import { keepOrder, keepPayment, pendingOrders, pendingPaid } from '../offline.js';
 
 const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
@@ -1335,7 +1336,7 @@ async function qr(ctx) {
   }
 
   /** Draws one table QR in the chosen template and returns a PNG data URL. */
-  function render(tb, scale = 1) {
+  function render(tb, scale = QR_SCREEN) {
     return renderQrCard({ scale, url: urlFor(tb.key), venue: company.name, table: tb.name, style, logo: logoImg, fontCss });
   }
 
@@ -1344,9 +1345,14 @@ async function qr(ctx) {
     catch { toast(text, 'ok'); }
   }
 
-  function downloadPng(tb) {
-    const a = h('a', { href: render(tb, QR_HD), download: `QR-${company.name}-${tb.name}.png`.replace(/[^\w.-]+/g, '_') });
-    document.body.append(a); a.click(); a.remove();
+  async function downloadPng(tb) {
+    const bytes = Uint8Array.from(atob(render(tb, QR_HD).split(',')[1]), (c) => c.charCodeAt(0));
+    const file = new File([bytes], `QR-${company.name}-${tb.name}.png`.replace(/[^\w.-]+/g, '_'), { type: 'image/png' });
+    // iPhone: its own sheet ("Save Image", Files, AirDrop, print…), with the full-size picture.
+    if (isIOS && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; }
+    }
+    download(file.name, file);
   }
 
   function printAll() {

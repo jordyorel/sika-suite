@@ -862,13 +862,29 @@ select { appearance: none; -webkit-appearance: none; padding-right: 2.2rem; back
 .check.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
 .check.switch input:checked { background: var(--p-600); }
 .check.switch input:checked::after { transform: translateX(16px); }
-.file-drop { position: relative; display: flex; align-items: center; gap: .8rem; padding: .85rem 1rem; border: 1.5px dashed var(--line-strong); border-radius: 14px; background: #fcfbff; cursor: pointer; transition: border-color .15s, background .15s; }
-.file-drop:hover { border-color: var(--p-400); background: var(--p-50); }
-.file-drop > svg, .file-drop > .ico { width: 38px; height: 38px; padding: 9px; border-radius: 11px; background: var(--p-100); color: var(--p-700); flex: none; }
-.file-drop .file-text { display: grid; line-height: 1.3; min-width: 0; }
-.file-drop .file-text b { font-size: .9rem; color: var(--p-800); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-drop .file-text small { color: var(--muted); font-size: .8rem; }
-.file-drop input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; min-height: 0; }
+/* Choosing a file: a tile with its drawing, or the picture chosen, and a button beside it. */
+.file-pick { position: relative; display: inline-flex; align-items: center; align-self: flex-start; gap: 1rem; max-width: 100%; cursor: pointer; }
+.file-pick input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; cursor: pointer; }
+.fp-tile { position: relative; flex: none; display: grid; place-items: center; width: 96px; height: 96px; border: 2px dashed var(--p-300, #c4b5fd); border-radius: 20px; background: var(--p-50); color: var(--p-600); transition: border-color .15s, background .15s; }
+.file-pick.wide .fp-tile { width: 148px; }
+.fp-tile .ico svg { width: 40px; height: 40px; stroke-width: 1.7; }
+.fp-tile img { width: 100%; height: 100%; border-radius: 18px; object-fit: cover; }
+.file-pick.filled .fp-tile { border-style: solid; border-color: var(--line-strong); background: #fff; }
+.fp-badge { position: absolute; right: -8px; bottom: -8px; display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 7px; border: 3px solid #fff; border-radius: 99px; background: var(--p-600); color: #fff; font: 800 .66rem/1 var(--font); }
+.fp-badge .ico svg { width: 15px; height: 15px; stroke-width: 3.4; }
+.fp-text { display: grid; gap: .1rem; min-width: 0; justify-items: start; line-height: 1.35; }
+.fp-text b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; font-weight: 700; color: var(--ink); }
+.fp-text small { color: var(--muted); font-size: .8rem; font-weight: 500; }
+.fp-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+.fp-btn, .fp-remove { display: inline-flex; align-items: center; gap: .4rem; min-height: 38px; padding: .3rem .8rem; border-radius: 11px; font: 700 .86rem var(--font); }
+.fp-btn { background: var(--p-600); color: #fff; }
+.filled .fp-btn { background: var(--p-100); color: var(--p-800); }
+.fp-remove { position: relative; z-index: 1; border: 0; background: #fde8e8; color: #b42318; cursor: pointer; }
+.fp-remove[hidden] { display: none; }
+.fp-actions svg { width: 17px; height: 17px; stroke-width: 2.3; }
+.file-pick:hover .fp-tile, .file-pick.over .fp-tile { border-color: var(--p-600); background: var(--p-100); }
+.file-pick:focus-within .fp-tile { outline: 3px solid var(--p-200); outline-offset: 2px; }
+.file-pick.off { opacity: .6; cursor: default; }
 .search input { background: #fbfaff; }
 
 /* Tables */
@@ -1100,7 +1116,7 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .ap-two { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
 .ap-patterns { display: flex; flex-wrap: wrap; gap: .6rem; }
 .ap-pattern { border: 0; background: none; padding: 0; cursor: pointer; display: grid; gap: .3rem; justify-items: center; font: inherit; color: var(--ink-2); }
-.ap-pattern i { width: 64px; height: 48px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); display: block; }
+.ap-pattern i { width: 78px; height: 60px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); display: block; }
 .ap-pattern.on i { box-shadow: 0 0 0 2px var(--p-600); }
 .ap-pattern small { font-size: .76rem; font-weight: 600; }
 
@@ -1116,10 +1132,22 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .ap-tpl-sticker i { width: 36px; height: 36px; border-radius: 50%; }
 .ap-tpl-a6 i { width: 30px; height: 42px; border-radius: 3px; background: linear-gradient(var(--p-600) 30%, #ddd6fe 30%); }
 
-.ap-savebar { position: sticky; bottom: 0; z-index: 5; margin: 1.2rem -.2rem 0; display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap;
-  background: rgba(255,255,255,.94); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 16px; padding: .7rem .9rem; box-shadow: 0 -6px 24px -18px rgba(30,15,70,.4); }
-.ap-savebar.dirty { border-color: var(--p-200); }
-.ap-savebar.dirty span { color: var(--p-700); font-weight: 650; }
+/* Unsaved changes: a card of its own above everything, with the two choices. Quiet once saved. */
+.ap-savebar { position: sticky; bottom: 14px; z-index: 5; margin-top: 1.2rem; display: flex; align-items: center; justify-content: space-between; gap: .9rem 1.2rem; flex-wrap: wrap;
+  background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: .8rem 1rem; }
+.ap-save-text { display: flex; align-items: center; gap: .75rem; flex: 1 1 230px; min-width: 0; }
+.ap-save-text > .ico { flex: none; width: 42px; height: 42px; place-items: center; border-radius: 13px; background: #dcfce7; color: #15803d; }
+.ap-save-text > .ico svg { width: 22px; height: 22px; stroke-width: 2.6; }
+.ap-save-text b { display: block; font-size: .98rem; font-weight: 750; color: var(--ink); line-height: 1.3; }
+.ap-save-text small { display: block; font-size: .82rem; color: var(--muted); line-height: 1.35; }
+.ap-save-actions { display: none; gap: .6rem; }
+.ap-savebar.dirty { border: 1.5px solid var(--p-600); box-shadow: 0 18px 40px -16px rgba(46,16,101,.5); }
+.ap-savebar.dirty .ap-save-text > .ico { background: #fef3c7; color: #b45309; }
+.ap-savebar.dirty .ap-save-actions { display: flex; flex: 0 1 auto; }
+.ap-save-actions .btn { min-height: 50px; border-radius: 14px; font-size: 1rem; font-weight: 750; justify-content: center; }
+.ap-save-actions .ap-undo { border: 1.5px solid var(--line-strong); color: var(--ink-2); background: #fff; }
+.ap-save-actions .ap-save { padding-inline: 1.5rem; gap: .6rem; }
+.ap-save .ico svg { width: 23px; height: 23px; stroke-width: 3.2; }
 
 @media (max-width: 1100px) {
   .ap-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1698,7 +1726,6 @@ ol.steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: colum
 .carousel.single .carousel-bar { display: none; }
 .pf-ads td.right { white-space: nowrap; }
 .ad-thumb { width: 84px; height: 48px; object-fit: cover; border-radius: 8px; display: block; }
-.ad-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; }
 
 /* ==========================================================================
    Page client v3 (.gx) : couverture plein écran, mode Livraison / À emporter,
@@ -2099,13 +2126,6 @@ body.as-open { overflow: hidden; }
 .gx-route { display: inline-flex; align-items: center; gap: .35rem; margin-top: .45rem; padding: .4rem .8rem; border-radius: var(--qr-r-pill, 999px); border: 1px solid var(--line); background: var(--qr-surface, #fff); color: var(--ink); font-weight: 700; font-size: .88rem; text-decoration: none; }
 .gx-route .ico { color: var(--accent); width: 16px; height: 16px; }
 .gx-delivery .qr-btn .ico { color: var(--accent); }
-.route-btns { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.route-more { position: relative; font-size: .85rem; }
-.route-more > summary { list-style: none; cursor: pointer; color: var(--muted); text-decoration: underline; padding: .3rem .2rem; }
-.route-more > summary::-webkit-details-marker { display: none; }
-.route-more-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem; }
-.route-more-list a { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--line); border-radius: 10px; padding: .35rem .6rem; text-decoration: none; color: var(--ink); background: var(--surface, #fff); }
-.route-more-list a .ico { width: 14px; height: 14px; }
 /* Venue position picker (Mon établissement, Commande en ligne). */
 .venue-picker { display: grid; gap: .5rem; margin-top: .6rem; }
 .venue-search { display: flex; gap: .4rem; }
@@ -3192,7 +3212,11 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 
 /* The delivery rider, a little larger than the plain line icons beside it. */
 .ico svg.moto { width: 23px; height: 23px; }
-.side-link .ico svg.moto { margin: -2px; width: 22px; height: 22px; }
+/* Menu: drawings a little larger and bolder than the text beside them. */
+.side-link .ico svg { width: 21px; height: 21px; stroke-width: 2.1; color: #79739a; }
+.side-link.active .ico svg { color: var(--p-600); }
+.side-link .ico svg.moto { margin: -2px; width: 25px; height: 25px; }
+.side-foot .ico svg { width: 20px; height: 20px; stroke-width: 2.1; }
 .btn .ico svg.moto { margin: -2px -3px -2px -2px; }
 
 /* Language: a rectangle with rounded corners, the chosen one as a smaller one inside. Same shape for guests and staff. */
@@ -3200,3 +3224,20 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .lang-toggle button, .topbar .lang-toggle button, .qr-page.gx .gx-hero .lang-toggle button { border-radius: 8px; }
 .topbar .lang-toggle button { min-height: 32px; }
 .qr-page.gx .gx-hero .lang-toggle button { min-height: 38px; }
+
+/* Choosing who delivers: one large field, the whole of it opens the list. */
+.rider-pick { position: relative; display: block; margin-top: .9rem; }
+.rider-pick select { width: 100%; min-height: 52px; padding-left: 3.2rem; border: 1.5px solid var(--p-600); border-radius: 14px; background-color: var(--p-50); color: var(--p-800); font-size: 1rem; font-weight: 700; cursor: pointer; }
+.rider-pick > .ico { position: absolute; left: .85rem; top: 50%; transform: translateY(-50%); z-index: 1; color: var(--p-700); pointer-events: none; }
+.rider-pick > .ico svg.moto { width: 27px; height: 27px; stroke-width: 2; }
+.rider-pick.on select { border-color: var(--line-strong); background-color: #fff; color: var(--ink); }
+
+.ap-phone[hidden], .ap-qr-preview[hidden] { display: none; }
+@media (max-width: 900px) {
+  /* Above the tab bar, which would otherwise cover it. */
+  .has-tabbar .ap-savebar { bottom: calc(78px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 560px) {
+  .ap-savebar.dirty .ap-save-actions { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1.5fr; }
+  .file-pick.wide .fp-tile { width: 118px; }
+}

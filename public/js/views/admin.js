@@ -1,6 +1,6 @@
 // Administration: remote supervision, team & roles, company settings and modules.
 import { get, post, put, state, t, lbl, fmtMoney, fmtDateTime, fmtTime, ROLE_LABEL } from '../core.js';
-import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, readImageField } from '../ui.js';
+import { h, icon, pageHead, kpi, badge, table, loading, empty, clear, openModal, toast, toastError, formFor, filePick, readImageField } from '../ui.js';
 import { printReceipt, printKitchen, cashDrawer, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { hasDevice, deviceInfo, changeServer, printerDeclared, declarePrinter } from '../printer.js';
 import { venuePicker } from '../map.js';
@@ -249,7 +249,7 @@ function venuePlaceCard(company, canEdit) {
   let point = start;
   const badgeHolder = h('span');
   const prompt = h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.')));
-  const okText = h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact (Plans sur iPhone, Google Maps sur Android).', 'The “Directions” button of your customers and riders leads to this exact point (Apple Maps on iPhone, Google Maps on Android).'));
+  const okText = h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact dans Google Maps.', 'The “Directions” button of your customers and riders leads to this exact point in Google Maps.'));
   const show = () => {
     clear(badgeHolder).append(point ? badge(t('Placé sur la carte', 'On the map'), 'ok') : badge(t('À placer', 'To place'), 'warn'));
     prompt.hidden = !!point;
@@ -420,19 +420,12 @@ function guestPageSettings(company, canEdit) {
   const images = {};
   const imageField = (key, label, opts, current) => {
     const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': label, disabled: !canEdit });
-    const preview = h('img', { alt: '', style: { maxHeight: '64px', maxWidth: '160px', borderRadius: '10px', objectFit: 'cover', display: current ? 'block' : 'none' } });
-    if (current) preview.src = `/api/public/${(company.modules || [])[0]}/${company.id}/image/brand/${key}?v=${Date.now()}`;
     const st = { removed: false };
-    const remove = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: !canEdit, onclick: () => { st.removed = true; input.value = ''; preview.style.display = 'none'; } }, t('Retirer', 'Remove'));
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      st.removed = false;
-      preview.src = URL.createObjectURL(file);
-      preview.style.display = 'block';
-    });
+    const pick = filePick(input, { image: true, wide: key === 'cover', onRemove: () => { st.removed = true; },
+      current: current ? `/api/public/${(company.modules || [])[0]}/${company.id}/image/brand/${key}?v=${Date.now()}` : '' });
+    input.addEventListener('change', () => { if (input.files?.[0]) st.removed = false; });
     images[key] = { input, opts, state: st };
-    return h('label', { class: 'field' }, h('span', { class: 'lbl' }, lbl(label)), h('div', { class: 'gap' }, preview, remove), input, h('span', { class: 'err', 'data-err': key }));
+    return h('label', { class: 'field' }, h('span', { class: 'lbl' }, lbl(label)), pick, h('span', { class: 'err', 'data-err': key }));
   };
 
   const node = h('div', { class: 'card' },

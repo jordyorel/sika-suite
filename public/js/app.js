@@ -59,13 +59,13 @@ function markDepth(subScreen) {
   if (history.state?.depth == null) {
     history.replaceState({ ...history.state, depth: depth + 1 }, '');
     // Android app opened straight on an inner screen: "back" leads to the first screen, not out.
-    if (history.state.depth === 0 && subScreen && isAndroid && (isInstalled() || window.SikaPOS)) {
+    if (history.state?.depth === 0 && subScreen && isAndroid && (isInstalled() || window.SikaPOS)) {
       const here = location.hash;
       history.replaceState({ depth: 0 }, '', '#/app');
       history.pushState({ depth: 1 }, '', here);
     }
   }
-  depth = history.state.depth;
+  depth = history.state?.depth ?? depth + 1; // Safari keeps no state for a page shown in a frame
 }
 const goBack = () => {
   if (depth > 0) return history.back();
@@ -283,7 +283,7 @@ function shareDemo(roles) {
       const q = qrcode(0, 'M');
       q.addData(url);
       q.make();
-      img.src = q.createDataURL(6, 12);
+      img.src = q.createDataURL(16, 32);
       link.textContent = url;
     } catch (err) { toast(err.message, 'err'); }
   }

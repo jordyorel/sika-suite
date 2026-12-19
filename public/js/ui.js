@@ -105,6 +105,7 @@ const ICONS = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
   receipt: '<path d="M5 3h14v18l-2.5-1.7L14 21l-2-1.7L10 21l-2.5-1.7L5 21z"/><path d="M9 8h6M9 12h6"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21a2 2 0 0 0 4 0"/>',
@@ -430,6 +431,51 @@ export function fieldControl(field, value, refOptions) {
   return el;
 }
 
+const sizeOf = (n) => (n > 1048576 ? `${(n / 1048576).toLocaleString(state.lang, { maximumFractionDigits: 1 })} ${t('Mo', 'MB')}` : `${Math.max(1, Math.round(n / 1024))} ${t('Ko', 'KB')}`);
+/**
+ * A file input dressed as a tile to tap: an empty frame with its drawing, then the picture chosen
+ * (or the document's type and name). A file can also be dropped on it. Put it inside a <label>.
+ *   image     pictures only, shown in the tile     current   address of the picture already there
+ *   name      name of the file already there       onRemove  adds a "Remove" button
+ */
+export function filePick(input, { image = false, wide = false, current = '', name = '', onRemove = null } = {}) {
+  const tile = h('span', { class: 'fp-tile' });
+  const title = h('b');
+  const hint = h('small');
+  const cta = h('span', { class: 'fp-btn' });
+  const remove = onRemove ? h('button', { class: 'fp-remove', type: 'button', disabled: input.disabled, onclick: (e) => { e.preventDefault(); input.value = ''; current = ''; name = ''; onRemove(); draw(); } }, icon('trash'), t('Retirer', 'Remove')) : null;
+  const el = h('span', { class: `file-pick${wide ? ' wide' : ''}` }, tile, h('span', { class: 'fp-text' }, title, hint, h('span', { class: 'fp-actions' }, cta, remove)), input);
+  let shown = '';
+  function draw() {
+    const f = input.files?.[0];
+    if (shown) URL.revokeObjectURL(shown);
+    shown = f && image ? URL.createObjectURL(f) : '';
+    const src = shown || (image ? current : '');
+    const label = f?.name || name;
+    const filled = !!(f || src || name);
+    el.classList.toggle('filled', filled);
+    el.classList.toggle('off', input.disabled);
+    const ext = (/\.([a-z0-9]{2,5})$/i.exec(label)?.[1] || '').toUpperCase();
+    clear(tile).append(src ? h('img', { src, alt: '' }) : icon(image ? 'image' : 'doc'), src ? '' : h('i', { class: 'fp-badge' }, ext || icon('plus')));
+    title.textContent = label || (filled ? t('Photo actuelle', 'Current picture') : image ? t('Ajouter une photo', 'Add a picture') : t('Ajouter un fichier', 'Add a file'));
+    hint.textContent = f ? sizeOf(f.size) : image ? t('JPG, PNG ou WebP', 'JPG, PNG or WebP') : t('PDF, Word, Excel, photo', 'PDF, Word, Excel, picture');
+    clear(cta).append(icon('upload'), filled ? t('Changer', 'Change') : image ? t('Choisir une photo', 'Choose a picture') : t('Choisir un fichier', 'Choose a file'));
+    if (remove) remove.hidden = !filled;
+  }
+  input.addEventListener('change', draw);
+  el.addEventListener('dragover', (e) => { e.preventDefault(); if (!input.disabled) el.classList.add('over'); });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.classList.remove('over');
+    if (input.disabled || !e.dataTransfer.files.length) return;
+    input.files = e.dataTransfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  draw();
+  return el;
+}
+
 /** Form with labelled fields. Returns { node, collect(), setError(fields) }. */
 export function formFor(fields, values = {}, refs = {}) {
   const controls = {};
@@ -442,15 +488,7 @@ export function formFor(fields, values = {}, refs = {}) {
     const wide = ['textarea', 'file'].includes(field.type) ? ' wide' : '';
     let shown = control;
     if (field.type === 'bool') shown = h('span', { class: 'check switch' }, control, h('span', {}, lbl(field.label)));
-    else if (field.type === 'file') {
-      // Styled drop zone instead of the browser's raw "Choose file" button.
-      const text = h('span', { class: 'file-text' }, h('b', {}, t('Choisir un fichier', 'Choose a file')), h('small', {}, field.image ? t('PNG, JPG ou WebP', 'PNG, JPG or WebP') : t('Ou glissez-le ici', 'Or drop it here')));
-      control.addEventListener('change', () => {
-        const f = control.files?.[0];
-        text.firstChild.textContent = f ? f.name : t('Choisir un fichier', 'Choose a file');
-      });
-      shown = h('span', { class: 'file-drop' }, icon(field.image ? 'image' : 'doc'), text, control);
-    }
+    else if (field.type === 'file') shown = filePick(control, { image: field.image, current: field.current, name: values[field.name]?.name });
     const label = h('label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
       h('span', { class: 'lbl' }, `${lbl(field.label)}${field.required ? ' *' : ''}`),
       shown,

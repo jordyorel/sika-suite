@@ -3,7 +3,7 @@
 // renewals to follow up with prepared reminders (WhatsApp / SMS / e-mail / call), reported
 // payments and the platform's payment details and prices.
 import { get, put, post, del, t, fmtDate, fmtDateTime, isoDay, state } from '../core.js';
-import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, readImageField } from '../ui.js';
+import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, filePick, readImageField } from '../ui.js';
 import { barChart } from './hospitality.js';
 
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
@@ -540,13 +540,11 @@ export async function platformPage({ content, query }) {
       const places = Object.entries(PLACE).filter(([k]) => OPEN_PLACES.includes(k) || a?.placements?.includes(k)).map(([k, label]) => [k, h('input', { type: 'checkbox', value: k, checked: (a?.placements || ['landing']).includes(k) }), label]);
       const priority = h('input', { type: 'number', min: 0, max: 100, value: a?.priority || 0 });
       const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });
-      const preview = h('img', { class: 'ad-preview', alt: '', src: a?.image || '', style: { display: a?.image ? '' : 'none' } });
-      file.onchange = () => { const f = file.files[0]; if (f) { preview.src = URL.createObjectURL(f); preview.style.display = ''; } };
       const m = openModal({
         title: a ? t('Modifier la bannière', 'Edit banner') : t('Nouvelle bannière', 'New banner'),
         wide: true,
         body: h('div', { class: 'stack' },
-          h('label', {}, t('Photo (format paysage, belle et lumineuse)', 'Picture (landscape, bright)'), file), preview,
+          h('label', {}, t('Photo (format paysage, belle et lumineuse)', 'Picture (landscape, bright)'), filePick(file, { image: true, wide: true, current: a?.image || '' })),
           h('label', {}, t('Titre affiché', 'Title shown'), title),
           h('label', {}, t('Petit texte au-dessus (quartier, spécialité…)', 'Small text above (area, speciality…)'), eyebrow),
           h('label', {}, t('Lien du bouton « Découvrir » : site, WhatsApp, Google Maps, Facebook, ou un numéro à appeler', 'Link of the “Discover” button: website, WhatsApp, Google Maps, Facebook, or a phone number'), link),

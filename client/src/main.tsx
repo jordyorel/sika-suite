@@ -73,7 +73,7 @@ let step = -1;
 let lastScreen = '';
 function markStep({ parts }: { parts: string[] }) {
   if (history.state?.step == null) history.replaceState({ ...history.state, step: step + 1, from: lastScreen }, '');
-  step = history.state.step;
+  step = history.state?.step ?? step + 1; // Safari keeps no state for a page shown in a frame
   lastScreen = parts[parts[0] === 'qr' ? 4 : 2] || '';
 }
 
