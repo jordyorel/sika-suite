@@ -3343,3 +3343,5 @@ body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #17171
 .qr-page.gx .out .gx-feature-sold { display: none; }
 .qr-page.gx .gx-short { color: color-mix(in srgb, var(--danger) 55%, var(--ink)); font-size: .86rem; font-weight: 600; }
 .qr-page.gx .gx-drop { min-height: 40px; padding: 0 .9rem; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }
+.qr-page.gx :is(.gx-show, .gx-feature).out { box-shadow: none; background: color-mix(in srgb, var(--ink) 5%, var(--qr-surface)); }
+.qr-page.gx :is(.gx-show, .gx-feature).out :is(b, p, .gx-show-sold, .gx-bigprice) { color: var(--ink); opacity: .62; }

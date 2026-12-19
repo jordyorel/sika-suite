@@ -383,3 +383,4 @@ input:-webkit-autofill, textarea:-webkit-autofill { -webkit-text-fill-color: var
 .out .ph img, .out .ph > .i { filter: grayscale(1); opacity: .55; }
 .out .price { opacity: .6; }
 .short { display: block; color: var(--err); font-size: 13px; font-weight: 600; }
+.dish.out :is(b, p, small), .sug.out :is(b, small) { opacity: .62; }
