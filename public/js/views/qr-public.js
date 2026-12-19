@@ -1101,7 +1101,7 @@ async function renderGuest(root, route, query, ctl) {
         p.merchantName ? row(t('Nom du compte', 'Account name'), p.merchantName) : null,
         row(t('Montant', 'Amount'), fmtMoney(p.amount), String(p.amount)),
         row(t('Référence (motif)', 'Reference'), p.reference, p.reference),
-        h('a', { class: 'qr-btn qr-btn-primary qr-btn-lg', href: `tel:${p.ussd.replace(/#/g, '%23')}` }, icon('phone'), t(`Ouvrir ${p.label} (${p.ussd})`, `Open ${p.label} (${p.ussd})`)),
+        h('a', { class: `qr-btn qr-btn-lg pay-open ${p.provider}`, href: `tel:${p.ussd.replace(/#/g, '%23')}` }, icon('phone'), t(`Ouvrir ${p.label} (${p.ussd})`, `Open ${p.label} (${p.ussd})`)),
         h('ol', { class: 'qr-momo-steps small' },
           h('li', {}, t('Dans le menu, choisissez le paiement à un marchand.', 'In the menu, choose merchant payment.')),
           h('li', {}, t('Entrez le numéro marchand et le montant ci-dessus, puis la référence si on vous la demande.', 'Enter the merchant number and amount above, then the reference if asked.')),

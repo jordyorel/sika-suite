@@ -351,3 +351,9 @@ textarea.field { padding: 10px 12px; resize: vertical; line-height: 1.4; }
 @media (max-width: 350px) { .bar { gap: 8px; } .bar .b1, .bar button { font-size: 14px; padding-left: 14px; padding-right: 14px; } }
 @media (max-width: 380px) { .bar .tot { font-size: 17px; } }
 @media (max-width: 350px) { .bar .tot { font-size: 15px; } }
+
+/* Opening the operator's payment: its own colour, whatever the venue's theme (MTN yellow, Airtel red). */
+.b3.pay-open.mtn { background: #ffcb05; border-color: #ffcb05; color: #111; }
+.b3.pay-open.airtel { background: #e40000; border-color: #e40000; color: #fff; }
+.b3.pay-open.mtn:active { background: #eebb00; }
+.b3.pay-open.airtel:active { background: #c40000; }

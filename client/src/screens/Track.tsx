@@ -187,7 +187,7 @@ function Momo({ o, done, onChange }: { o: Order; done: boolean; onChange: () => 
       {row(t('Numéro marchand', 'Merchant number'), p.merchant || '', (p.merchant || '').replace(/\s+/g, ''))}
       {p.merchantName ? row(t('Nom du compte', 'Account name'), p.merchantName) : null}
       {row(t('Référence (motif)', 'Reference'), p.reference || '', p.reference)}
-      <a className="b3 w" href={`tel:${(p.ussd || '').replace(/#/g, '%23')}`}><Icon name="phone" size={18} />{t(`Ouvrir ${label} (${p.ussd})`, `Open ${label} (${p.ussd})`)}</a>
+      <a className={`b3 w pay-open ${p.provider}`} href={`tel:${(p.ussd || '').replace(/#/g, '%23')}`}><Icon name="phone" size={18} />{t(`Ouvrir ${label} (${p.ussd})`, `Open ${label} (${p.ussd})`)}</a>
       <ol className="how">{steps.map((s, i) => <li key={i}><span className="n">{i + 1}</span><span>{s}</span></li>)}</ol>
       <div className="wait" role="status"><span className="spin" />{t('En attente de vérification par la caisse…', 'Waiting for the till to check…')}</div>
       {done ? null : <button className="btn change" type="button" onClick={onChange}><Icon name="refresh" size={18} />{t('Changer de mode de paiement', 'Change payment method')}</button>}

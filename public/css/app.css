@@ -3241,3 +3241,10 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
   .ap-savebar.dirty .ap-save-actions { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1.5fr; }
   .file-pick.wide .fp-tile { width: 118px; }
 }
+
+/* Opening the operator's payment: its own colour, whatever the venue's theme (MTN yellow, Airtel red). */
+.qr-themed .qr-btn.pay-open { min-height: 54px; border: 0; font-weight: 750; }
+.qr-themed .qr-btn.pay-open.mtn { background: #ffcb05; color: #111; }
+.qr-themed .qr-btn.pay-open.airtel { background: #e40000; color: #fff; }
+.qr-themed .qr-btn.pay-open.mtn:active { background: #eebb00; }
+.qr-themed .qr-btn.pay-open.airtel:active { background: #c40000; }
