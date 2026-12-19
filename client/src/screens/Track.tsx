@@ -319,8 +319,6 @@ export function Track({ orderKey }: { orderKey: string }) {
         <StatusCard o={o} withLive={!onMap} />
         {onMap ? <p className="hint">{t('Position de votre livreur, mise à jour toutes les 10 secondes', 'Your rider’s position, updated every 10 seconds')}</p> : null}
         {p.provider && !cancelled && !p.paid ? <Momo o={o} done={done} onChange={() => setSheet('pay')} /> : null}
-        {/* About to pay: changing one's mind is offered right under the payment. */}
-        {o.awaitingPayment ? cancelArea : null}
         {/* "Commander encore" starts a new order: a delivery (one more trip, one more fee) offers nothing here. */}
         {!cancelled && (m === 'table' || (m === 'takeaway' && !done)) ? <Ideas title={t('Pour compléter votre commande', 'Goes well with your order')} items={[...o.items, ...g.cart.lines].map((i) => i.productId)} withCart /> : null}
         {!cancelled && !done && !o.awaitingPayment && o.status !== 'on_the_way' ? <Stations o={o} /> : null}
@@ -351,7 +349,7 @@ export function Track({ orderKey }: { orderKey: string }) {
           {!p.provider && !p.paid && !done && Object.keys(menu.payments || {}).length ? changeBtn : null}</section>}
 
         <ReviewArea o={o} url={url} onDone={show} />
-        {o.awaitingPayment ? null : cancelArea}
+        {cancelArea}
         <div className="btns next"><button className="btn primary" type="button" onClick={() => go()}><Icon name="plus" size={20} />{t('Commander encore', 'Order more')}</button><button className="btn" type="button" onClick={() => go('commandes')}><Icon name="receipt" size={20} />{t('Mes commandes', 'My orders')}</button></div>
       </main>
       {sheet === 'pay' ? <PaymentSheet o={o} url={url} onClose={() => setSheet(null)} onDone={update} /> : null}

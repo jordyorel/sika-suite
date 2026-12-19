@@ -1154,8 +1154,6 @@ async function renderGuest(root, route, query, ctl) {
           })),
         ),
         o.payment.provider && o.status !== 'cancelled' && !o.payment.paid ? momoCard(o.payment, done) : null,
-        // About to pay: changing one's mind is offered right under the payment.
-        o.awaitingPayment ? cancelArea(o) : null,
         offers(o) ? ideas.box : null,
         m === 'delivery' && o.delivery ? sec(t('Livraison', 'Delivery')) : null,
         m === 'delivery' && o.delivery ? h('div', { class: 'qr-card gx-delivery' },
@@ -1193,7 +1191,7 @@ async function renderGuest(root, route, query, ctl) {
           h('div', { class: 'gx-row gx-row-total' }, h('span', {}, o.payment.paid ? t('Montant payé', 'Amount paid') : t('À payer', 'To pay')), h('b', {}, fmtMoney(o.total))),
           !o.payment.provider && !o.payment.paid && !['served', 'cancelled', 'delivered'].includes(o.status) && Object.keys(menu.payments || {}).length ? changeBtn('counter') : null),
         reviewArea(o, key, (data) => draw(data)),
-        o.awaitingPayment ? null : cancelArea(o),
+        cancelArea(o),
         h('div', { class: 'qr-actions gx-next' },
           h('button', { class: 'qr-btn qr-btn-primary', type: 'button', onclick: () => go() }, icon('plus'), h('span', {}, t('Commander encore', 'Order more'))),
           h('button', { class: 'qr-btn', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders'))))));
