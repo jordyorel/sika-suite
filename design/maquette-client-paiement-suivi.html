@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sika · Adresse, paiement, suivi</title>
+<meta name="claude:search" content="Maquette cliquable d'une appli de commande de repas sur téléphone : choix du mode (livraison, à emporter, sur place), adresse sur une carte pour la livraison, suggestions avant paiement, paiement Mobile Money ou au comptoir, puis suivi en temps réel séparé entre cuisine et bar. Fond clair, police Inter fine, accents violets Sika, logos MTN MoMo et Airtel Money.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--page:light-dark(#ECEAF3,#141320);--pink:light-dark(#1E1B2E,#ECEAF3);--mut:light-dark(#5B5670,#ABA6BD);
+--bg:#F6F5F9;--card:#FFFFFF;--ink:#1E1B2E;--sub:#64607A;--line:#ECEAF2;
+--v:#6D28D9;--v2:#6D28D9;--vd:#6D28D9;--vs:#EDE9FE;
+--red:#1E1B2E;--red2:#6D28D9;--rs:#EDE9FE;--amb:#F5A524;--as:#FFF5DE;--ok:#059669;--oks:#DDF6EC;--brand:#C2410C}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--pink);font:15px/1.5 Inter,system-ui,sans-serif;font-weight:430;letter-spacing:-.006em;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--v);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 16px 48px;display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:48px;align-items:start}
+.side h1{font-size:40px;line-height:1.05;font-weight:520;letter-spacing:-.02em;margin:0 0 14px}
+.side p{color:var(--mut);margin:0 0 22px;max-width:52ch}
+.lbl{font-size:13px;color:var(--mut);margin:0 0 8px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}
+.pills button{padding:8px 14px;border-radius:999px;border:1px solid light-dark(#D3CFC6,#3A3935);background:transparent;font-size:14px;min-height:40px}
+.pills button[aria-pressed=true]{background:var(--pink);color:var(--page);border-color:var(--pink)}
+.sw{display:flex;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+.sw button{width:44px;height:44px;border-radius:22px;border:3px solid transparent;background:var(--c)}
+.sw button[aria-pressed=true]{border-color:var(--pink)}
+.note{font-size:13px;color:var(--mut);border-top:1px solid light-dark(#D3CFC6,#3A3935);padding-top:14px;padding-left:18px}
+.note li{margin-bottom:6px}
+.phone{width:390px;height:844px;border-radius:44px;background:var(--bg);color:var(--ink);overflow:hidden;position:relative;box-shadow:0 0 0 10px #111,0 30px 60px rgba(0,0,0,.25);color-scheme:light}
+.scr{position:absolute;inset:0;display:none;flex-direction:column}
+.scr.on{display:flex}
+.hero{background:var(--bg);color:var(--ink);padding:50px 12px 8px;flex:none}
+.top{display:flex;align-items:center;gap:6px}
+.top h2{margin:0;font-size:17px;font-weight:520;flex:1;letter-spacing:-.01em}
+.ib{width:44px;height:44px;border-radius:22px;border:0;background:transparent;display:grid;place-items:center;flex:none}
+.ib.f{background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.15);color:var(--ink)}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.body{flex:1;overflow-y:auto;padding:0 12px 130px;display:flex;flex-direction:column;gap:10px;scrollbar-width:none}
+.body>*,.hs>*,.ps>*{flex:none}
+.card{background:var(--card);border-radius:16px;padding:14px 16px;box-shadow:none}
+.card h3{margin:0 0 10px;font-size:14px;font-weight:520;color:var(--sub)}
+.row{display:flex;align-items:center;gap:12px}
+.muted{color:var(--sub);font-size:13px}
+.hs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px;white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--v);background:var(--vs);color:var(--v)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:520;white-space:nowrap}
+.price{color:var(--ink);font-weight:460}
+.b3{height:52px;border-radius:26px;border:0;padding:0 22px;font-size:15px;font-weight:520;color:#fff;background:var(--v);letter-spacing:0;flex:none;transition:transform .08s}
+.b3:active{transform:scale(.98)}
+.b3.w{width:100%}
+.plus{width:32px;height:32px;border-radius:16px;border:0;color:#fff;font-size:20px;line-height:1;display:grid;place-items:center;flex:none;background:var(--v)}
+.plus:active{transform:scale(.94)}
+.bar{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 12px 28px;display:flex;align-items:center;gap:12px;z-index:3}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mode{border:1px solid var(--line);border-radius:14px;background:#fff;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px}
+.mode .mi{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#F2F0F7;color:var(--ink)}
+.mode .mi svg{width:24px;height:24px}
+.mode small{font-size:11px;color:var(--sub)}
+.mode[aria-pressed=true]{border:1px solid var(--v);background:#FBFAFF;color:var(--v)}
+.mode[aria-pressed=true] .mi{background:var(--v);color:#fff}
+.mode .mi svg{width:24px;height:24px;stroke-width:1.4}
+.pays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pay{position:relative;border:1px solid var(--line);border-radius:16px;background:#fff;padding:12px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;text-align:center;line-height:1.25}
+.pay img{width:40px;height:40px;border-radius:13px;object-fit:contain;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.pay[aria-checked=true]{border:1px solid var(--v);background:#FBFAFF}
+.pay .ck{position:absolute;top:6px;right:6px;width:20px;height:20px;border-radius:10px;background:var(--v);color:#fff;display:none;place-items:center}
+.pay[aria-checked=true] .ck{display:grid}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:10px 0;font-size:14px;color:var(--sub);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--v)}
+.ul{display:flex;flex-direction:column}
+.ui{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.ui:first-child{border-top:0}
+.ui .ph{width:44px;height:44px;border-radius:12px;background:#F4F2F9;color:var(--sub);display:grid;place-items:center;flex:none}
+.add{height:32px;min-width:32px;padding:0 10px;border-radius:16px;border:1px solid var(--line);background:#fff;color:var(--v);font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.add.on{border-color:var(--v);background:var(--vs)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid2>.sug{width:auto}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--sub)}
+.chk input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--v);flex:none}
+.map{position:relative;overflow:hidden;background:#EEEDF2;touch-action:none;cursor:grab;flex:none}
+.map svg.m{position:absolute;width:630px;height:630px}
+.pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center;transition:transform .15s}
+.pin .bub{background:var(--ink);color:#fff;font-size:12px;padding:6px 10px;border-radius:10px;white-space:nowrap;margin-bottom:6px}
+.pin .head{width:22px;height:22px;border-radius:11px;background:var(--v);border:4px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pin .stick{width:3px;height:14px;background:var(--v)}
+.pin .dot{width:10px;height:4px;border-radius:50%;background:rgba(0,0,0,.25)}
+.lift .pin{transform:translate(-50%,calc(-100% - 10px))}
+.sheet{position:relative;margin-top:-22px;background:var(--bg);border-radius:22px 22px 0 0;flex:1;display:flex;flex-direction:column;min-height:0}
+.grab{width:36px;height:4px;border-radius:2px;background:#D6D3CB;margin:8px auto 6px;flex:none}
+.search{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px;border-radius:14px;background:#fff}
+.search input{border:0;outline:0;font:inherit;font-size:16px;flex:1;background:transparent;color:var(--ink)}
+.field{width:100%;border:1px solid var(--line);border-radius:12px;height:46px;padding:0 12px;font:inherit;font-size:16px;background:#FBFAFE;color:var(--ink)}
+.addr{display:flex;align-items:center;gap:12px;padding:10px 0;border:0;background:transparent;text-align:left;width:100%;border-top:1px solid var(--line);min-height:56px}
+.addr:first-child{border-top:0}
+.ico{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none}
+.pm{display:flex;align-items:center;gap:12px;width:100%;padding:12px 0;border:0;border-top:1px solid var(--line);background:transparent;text-align:left;min-height:60px}
+.pm:first-child{border-top:0}
+.logo{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;font-size:11px;font-weight:520;flex:none}
+.radio{width:22px;height:22px;border-radius:11px;border:1.5px solid #BDBAB3;flex:none}
+.pm[aria-checked=true] .radio{border:7px solid var(--v)}
+.line{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:3px 0}
+.blogo{width:34px;height:34px;border-radius:10px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:520;font-size:14px;flex:none}
+.st-tag{font-size:11px;padding:1px 6px;border-radius:5px;font-weight:400}
+.k{background:#F3ECE2;color:#6E4520}.bq{background:#E8EEF1;color:#2D5466}
+.thr{height:8px;border-radius:4px;background:#ECEAE5;overflow:hidden;margin-top:8px}
+.thr span{display:block;height:100%;border-radius:4px;background:var(--v)}
+.coupon{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,#FFE7E3,#FFF3E8);color:#A3172A;font-size:13px}
+.coupon b{font-size:18px}
+.sug{width:128px;border-radius:16px;background:#fff;border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:6px}
+.sug .ph{height:70px;border-radius:11px;display:grid;place-items:center}
+.ov{position:absolute;inset:0;background:rgba(20,10,40,.45);display:none;align-items:flex-end;z-index:6}
+.ov.on{display:flex}
+.ps{background:var(--bg);width:100%;border-radius:24px 24px 0 0;padding:4px 16px 28px;display:flex;flex-direction:column;gap:12px;max-height:92%;overflow-y:auto}
+.us{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.us:first-child{border-top:0}
+.n{width:24px;height:24px;border-radius:12px;background:var(--ink);color:#fff;font-size:12px;display:grid;place-items:center;flex:none}
+.copy{border:1px solid var(--line);background:#fff;border-radius:999px;height:34px;padding:0 13px;font-size:13px;display:grid;place-items:center;text-decoration:none;color:inherit}
+.big{font-size:18px;font-weight:520;letter-spacing:.02em}
+.wait{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--as);color:#8A5A00;font-size:14px}
+.spin{width:20px;height:20px;border-radius:10px;border:2.5px solid currentColor;border-right-color:transparent;animation:r 1s linear infinite;flex:none}
+@keyframes r{to{transform:rotate(360deg)}}
+.eta .t{font-size:36px;font-weight:340;letter-spacing:-.03em;line-height:1}
+.prog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:14px}
+.st{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--sub);text-align:center;position:relative}
+.st .c{width:34px;height:34px;border-radius:17px;background:#F0EFEA;display:grid;place-items:center;position:relative;z-index:1}
+.st::before{content:"";position:absolute;top:16px;right:50%;width:100%;height:3px;background:#E4E2DC}
+.st:first-child::before{display:none}
+.st.d::before,.st.a::before{background:var(--v)}
+.st.d .c,.st.a .c{background:var(--v);color:#fff}
+.st.a .c{box-shadow:0 0 0 5px var(--vs)}
+.st.d,.st.a{color:var(--ink)}
+.stn{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.stn:first-child{border-top:0}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:grid;grid-template-columns:46px 14px 1fr;gap:8px;font-size:13px;padding-bottom:12px;position:relative}
+.tl li::after{content:"";position:absolute;left:59px;top:12px;bottom:-2px;width:1px;background:var(--line)}
+.tl li:last-child::after{display:none}
+.tl .dt{width:9px;height:9px;border-radius:5px;background:#CFCCC4;margin-top:5px}
+.tl li:first-child .dt{background:var(--v);box-shadow:0 0 0 4px var(--vs)}
+.tl li:first-child{color:var(--ink)}
+.code{display:flex;gap:6px}
+.code span{width:36px;height:44px;border-radius:10px;background:var(--vs);color:var(--v);display:grid;place-items:center;font-size:18px;font-weight:400}
+.num{font-size:48px;font-weight:300;letter-spacing:-.03em;line-height:1.1;color:var(--ink)}
+.stars{display:flex;gap:4px;justify-content:center}
+.stars button{width:44px;height:44px;border:0;background:transparent;color:#D6D3CB}
+.stars button.on{color:var(--amb)}
+.hint{font-size:12px;color:var(--sub);text-align:center;margin:0}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr);justify-items:center}.side{order:2;width:100%;max-width:520px}.side h1{font-size:30px}}
+@media(max-width:430px){.wrap{padding:0 0 32px}.phone{border-radius:0;box-shadow:none;width:100vw;height:100svh;max-height:844px}.side{padding:0 16px}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}.pin,.b3,.mode{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<aside class="side">
+  <h1>Commande, paiement et suivi : le cadre Sika</h1>
+  <p>On commence par le mode : livraison, à emporter ou sur place. La carte n'apparaît qu'en livraison. Seule la marque du resto (logo, couleur) change d'un établissement à l'autre.</p>
+  <p class="lbl">Écran</p>
+  <div class="pills" id="nav"></div>
+  <p class="lbl">Mode de commande</p>
+  <div class="pills" id="modenav"></div>
+  <p class="lbl">Simuler l'étape du suivi</p>
+  <div class="pills" id="steps"></div>
+  <p class="lbl">Couleur du resto (le reste ne bouge pas)</p>
+  <div class="sw" id="sw"></div>
+  <ul class="note">
+    <li>Plats envoyés en cuisine, boissons envoyées au bar : chaque poste a son propre avancement.</li>
+    <li>Carte : OpenStreetMap dans la version codée, dessin simplifié ici.</li>
+    <li>MoMo : l'argent va sur le numéro marchand du resto ; le caissier confirme. Codes USSD à confirmer.</li>
+    <li>Exemple : Le Mbongui, Poto-Poto. Données fictives.</li>
+  </ul>
+</aside>
+
+<div class="phone" id="phone">
+
+<section class="scr on" id="pay" aria-label="Valider la commande">
+  <div class="body" style="padding-top:0">
+    <div class="hero" style="margin:0 -12px;padding-left:0;padding-right:0"><div class="top"><button class="ib" aria-label="Retour au menu"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button><h2>Valider la commande</h2></div></div>
+    <div class="modes" role="group" aria-label="Mode de commande" id="modes"></div>
+    <div id="where"></div>
+    <div class="card" id="when">
+      <div class="row" style="justify-content:space-between"><span style="font-weight:520" id="whenl">Arrivée</span><span class="muted" id="whent"></span></div>
+      <div class="hs" style="margin-top:8px" id="slots"></div>
+    </div>
+    <div class="card">
+      <div class="row"><div class="blogo">M</div><div style="flex:1"><div style="font-weight:520">Le Mbongui</div><div class="muted">Grillades · Poto-Poto</div></div><span class="tag" style="background:var(--oks);color:var(--ok)">Ouvert</span></div>
+      <div style="margin-top:12px" id="items"></div>
+      <div id="thrbox"></div>
+      <div style="border-top:1px dashed var(--line);margin:10px 0 6px"></div>
+      <div class="line muted"><span>Sous-total</span><span id="sub"></span></div>
+      <div class="line muted" id="dl"></div>
+      <div class="line" style="color:var(--ok)"><span>Bon fidélité · 120 points</span><span>− 500 FCFA</span></div>
+    </div>
+        <div class="card" style="padding-bottom:4px">
+      <h3>Paiement</h3>
+      <div role="radiogroup" aria-label="Moyen de paiement" id="pms" class="pays"></div><p class="muted" id="pmhint" style="margin:10px 2px 8px"></p>
+    </div>
+    <div class="row muted" style="padding:2px 6px;font-size:12px"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;color:var(--ok)"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span>L'argent va directement sur le compte du restaurant.</span></div>
+  </div>
+  <div class="bar"><div style="flex:1"><div style="font-size:20px" class="price" id="tot"></div><div style="font-size:12px;color:var(--ok)">500 FCFA économisés</div></div><button class="b3 r" id="paybtn">Payer</button></div>
+
+  <div class="ov" id="upsell" role="dialog" aria-modal="true" aria-labelledby="ut">
+    <div class="ps">
+      <div class="grab"></div>
+      <div class="row"><div style="flex:1"><div id="ut" style="font-weight:520;font-size:17px">Avant de payer</div><div class="muted">Un petit extra avec votre commande ?</div></div><button class="ib" data-close="upsell" aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="tabs" id="utabs"></div>
+      <div class="ul" id="ups"></div>
+      <div style="padding:4px 2px">
+        <h3 style="margin:0 0 2px;font-size:14px;font-weight:520">Vos coordonnées <span class="muted" style="font-weight:400">· facultatif</span></h3>
+        <p class="muted" style="margin:0 0 10px">Pour vous prévenir quand c'est prêt et garder vos points.</p>
+        <label class="muted" for="uname" style="display:block;margin-bottom:6px">Prénom</label>
+        <input class="field" id="uname" autocomplete="given-name" placeholder="Votre prénom">
+        <label class="muted" for="utel" style="display:block;margin:10px 0 6px">Téléphone</label>
+        <input class="field" id="utel" inputmode="tel" autocomplete="tel" placeholder="06 000 00 00">
+        <label class="chk" style="margin-top:12px"><input type="checkbox" id="usms">J'accepte de recevoir les offres de Le Mbongui par SMS. Je peux arrêter à tout moment en répondant STOP.</label>
+      </div>
+      <div class="row" style="padding:10px 12px;border-radius:14px;background:var(--vs);color:var(--v);font-size:13px" id="upthr"></div>
+      <button class="b3 r w" id="gopay">Payer</button>
+          </div>
+  </div>
+
+  <div class="ov" id="momo" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <div class="ps">
+      <div class="grab"></div>
+      <div class="row"><div class="logo" id="mlogo">MoMo</div><div style="flex:1"><div id="mt" style="font-weight:520;font-size:17px">Payer avec MTN MoMo</div><div class="muted">Le Mbongui · numéro marchand</div></div><button class="ib" data-close="momo" aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="card" style="text-align:center"><div class="muted">Montant à envoyer</div><div style="font-size:32px;font-weight:300;letter-spacing:-.02em" id="mamt"></div></div>
+      <div class="card" style="padding:4px 14px">
+        <div class="us"><span class="n">1</span><div style="flex:1">Composez <b id="mcode">*105#</b></div><a class="copy" id="mdial" href="tel:*105%23">Composer</a></div>
+        <div class="us"><span class="n">2</span><div style="flex:1">Payer un marchand, numéro<div class="big" id="mnum">054 812</div></div><button class="copy" data-copy="054812" id="cnum">Copier</button></div>
+        <div class="us"><span class="n">3</span><div style="flex:1">Référence<div class="big">SK-4821</div></div><button class="copy" data-copy="SK-4821">Copier</button></div>
+        <div class="us"><span class="n">4</span><div style="flex:1">Validez avec votre code secret</div></div>
+      </div>
+      <div class="wait" role="status"><span class="spin"></span><div style="flex:1">Le restaurant vérifie votre paiement<div style="font-size:12px">Cette page se met à jour toute seule · <span id="tmr">10:00</span></div></div></div>
+      <button class="b3 w" id="paid">J'ai payé</button>
+      <p class="hint">Maquette : « J'ai payé » simule la confirmation du caissier.</p>
+    </div>
+  </div>
+</section>
+
+<section class="scr" id="addr" aria-label="Adresse de livraison">
+  <div class="map" id="map" style="height:380px">
+    <svg class="m" id="mapsvg" viewBox="0 0 630 630" aria-hidden="true" style="left:-120px;top:-120px"><use href="#city"/>
+      <text x="160" y="192" font-family="Inter,sans-serif" font-size="11" fill="#8C8A83">Avenue de la Paix</text><text x="340" y="332" font-family="Inter,sans-serif" font-size="11" fill="#8C8A83">Rue Mbaka</text><text x="430" y="345" font-family="Inter,sans-serif" font-size="11" fill="#8C8A83">Stade</text>
+      <circle cx="350" cy="250" r="7" fill="#2F6FDE" stroke="#fff" stroke-width="3"/>
+    </svg>
+    <div class="pin"><div class="bub" id="bub"></div><div class="head"></div><div class="stick"></div><div class="dot"></div></div>
+    <button class="ib f" style="position:absolute;left:12px;top:50px" data-go="pay" aria-label="Retour"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="ib f" id="locate" style="position:absolute;right:12px;bottom:36px" aria-label="Me localiser"><svg class="i" viewBox="0 0 24 24" style="color:var(--v)"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  </div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="body">
+      <label class="search"><svg class="i" viewBox="0 0 24 24" style="color:var(--sub)"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" placeholder="Quartier, rue ou lieu connu" aria-label="Rechercher une adresse"></label>
+      <div class="card">
+        <div class="row">
+          <div class="ico" style="background:var(--vs);color:var(--v)"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg></div>
+          <div style="flex:1"><div id="aname" style="font-weight:520"></div><div class="muted" id="adet"></div></div>
+        </div>
+        <label class="muted" for="rep" style="display:block;margin:12px 0 6px">Repère pour le livreur</label>
+        <input class="field" id="rep" placeholder="Ex. portail bleu, 2e maison après la boutique">
+        <div class="hs" style="margin-top:8px" id="tags"></div>
+        <label class="muted" for="tel" style="display:block;margin:8px 0 6px">Numéro pour vous joindre</label>
+        <input class="field" id="tel" inputmode="tel" value="06 512 34 87">
+      </div>
+      <div class="card" style="padding:4px 14px"><div id="saved"></div></div>
+    </div>
+    <div class="bar"><div style="flex:1"><div class="muted">Livraison</div><div style="font-weight:520;white-space:nowrap" id="fee"></div></div><button class="b3" data-go="pay">Confirmer l'adresse</button></div>
+  </div>
+</section>
+
+<section class="scr" id="track" aria-label="Suivi de la commande">
+  <div id="tmap" class="map" style="height:320px;cursor:default">
+    <svg class="m" viewBox="0 0 630 630" aria-hidden="true" style="left:-130px;top:-95px"><use href="#city"/>
+      <path id="route" d="M200 300 V 340 H 330 V 200 H 410" fill="none" stroke="var(--v)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(410 200)"><circle r="14" fill="#fff"/><circle r="9" fill="var(--v)"/></g>
+      <text x="382" y="180" font-family="Inter,sans-serif" font-size="12" fill="#171717" font-weight="600">Vous</text>
+      <g id="rider"><circle r="19" fill="#1E1B2E"/><path transform="translate(-12 -12)" d="M2.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M16.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M5 18h3l3-4h5l3 4M16 14l1.5-4H20M12.5 4.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13.5 7l-1 4 3 1M13.5 7.5l3 2M6 6.5h4.5v5H6zM10.5 8h1.5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g>
+    </svg>
+    <button class="ib f" style="position:absolute;left:12px;top:50px" data-go="pay" aria-label="Retour"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <span class="chip" style="position:absolute;right:12px;bottom:36px;border:0;box-shadow:0 3px 10px rgba(30,10,60,.15)" id="live"><span style="width:8px;height:8px;border-radius:4px;background:var(--ok)"></span>En direct</span>
+  </div>
+  <div id="thero" class="hero" style="padding-bottom:34px">
+    <div class="top"><button class="ib" data-go="pay" aria-label="Retour"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button><h2>Ma commande</h2><span class="chip" style="border:0;background:#fff"><span style="width:8px;height:8px;border-radius:4px;background:#1F9D55"></span>En direct</span></div>
+  </div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="body">
+      <div class="card" id="etacard"></div>
+      <div class="card" id="stations"><h3>Préparation</h3><div id="stlist"></div></div>
+      <div class="card" id="ridercard">
+        <div class="row">
+          <div style="width:46px;height:46px;border-radius:23px;background:var(--vs);color:var(--v);display:grid;place-items:center;font-weight:520">G</div>
+          <div style="flex:1"><div style="font-weight:520">Grâce M.</div><div class="muted">Moto · <span style="color:var(--amb)">★</span> 4,9</div></div>
+          <button class="ib" style="border:1px solid var(--line)" aria-label="Écrire à Grâce"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></button>
+          <button class="plus" style="width:44px;height:44px;border-radius:22px;background:var(--v)" aria-label="Appeler Grâce"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></button>
+        </div>
+        <div style="border-top:1px solid var(--line);margin:12px 0"></div>
+        <div class="row" style="justify-content:space-between"><div><div style="font-weight:520">Code de remise</div><div class="muted">À donner à Grâce</div></div><div class="code"><span>4</span><span>8</span><span>2</span><span>1</span></div></div>
+      </div>
+      <div class="card"><h3>Historique</h3><ol class="tl" id="tl"></ol></div>
+      <div class="card">
+        <div class="row"><div class="blogo">M</div><div style="flex:1"><div style="font-weight:520">Le Mbongui</div><div class="muted" id="tnum">Commande SK-4821</div></div><span class="price" id="ttot"></span></div>
+        <div class="line" style="margin-top:8px"><span class="muted">Paiement</span><span style="color:var(--ok);font-weight:520" id="paidby"></span></div>
+      </div>
+      <div class="row" style="gap:8px"><button class="chip" style="flex:1;justify-content:center;height:44px">Aide</button><button class="chip" style="flex:1;justify-content:center;height:44px">Partager le suivi</button></div>
+    </div>
+  </div>
+</section>
+</div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="city">
+  <rect width="630" height="630" fill="#EEEDF2"/>
+  <path d="M-10 520 C 120 480, 220 560, 360 520 S 560 470, 640 500 L 640 640 L -10 640 Z" fill="#CDE3EC"/>
+  <rect x="60" y="70" width="130" height="90" rx="6" fill="#DDEBD8"/><rect x="420" y="300" width="110" height="80" rx="6" fill="#DDEBD8"/>
+  <g stroke="#FFFFFF" stroke-width="14" fill="none" stroke-linecap="round"><path d="M-10 200 H 640"/><path d="M-10 340 H 640"/><path d="M150 -10 V 500"/><path d="M330 -10 V 520"/><path d="M490 -10 V 480"/><path d="M-10 60 L 330 450"/></g>
+  <g stroke="#FFFFFF" stroke-width="6" fill="none"><path d="M-10 270 H 640"/><path d="M240 -10 V 500"/><path d="M410 120 V 470"/><path d="M-10 420 H 640"/></g>
+  <text x="420" y="560" font-family="Inter,sans-serif" font-size="11" fill="#7E93A0">Fleuve Congo</text>
+  <g transform="translate(200 300)"><circle r="14" fill="var(--brand)" stroke="#fff" stroke-width="3"/><path d="M-4 -4v8M0 -4v8M4 -4v4" stroke="#fff" stroke-width="1.6"/></g>
+  <text x="220" y="304" font-family="Inter,sans-serif" font-size="11" fill="#171717" font-weight="600">Le Mbongui</text>
+</g></defs></svg>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const LOGO={mtn:'data:image/jpeg;base64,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',airtel:'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAuOTcgMTA1LjUiIHdpZHRoPSIzMDkiIGhlaWdodD0iMzIzIj48ZGVmcz48Y2xpcFBhdGggaWQ9IkEiPjxwYXRoIGQ9Ik0wIDBoNTk1LjI3NnY4NDEuOUgweiIvPjwvY2xpcFBhdGg+PGNsaXBQYXRoIGlkPSJCIj48cGF0aCBkPSJNMCAwaDU5NS4yNzZ2ODQxLjlIMHoiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iQyI+PHBhdGggZD0iTTAgMGg1OTUuMjc2djg0MS45SDB6Ii8+PC9jbGlwUGF0aD48L2RlZnM+PGcgdHJhbnNmb3JtPSJtYXRyaXgoLjk4MjM5NSAwIDAgLjk4MjM5NSAtMzcuMDc5MTk3IC02OC44MTY0MzEpIj48ZyBjbGlwLXBhdGg9InVybCgjQSkiIHRyYW5zZm9ybT0ibWF0cml4KC4zNDgxMzQgMCAwIC0uMzQ4MTM0IDE4LjE0MDc5NSAyMTEuMzM1OTcpIj48cGF0aCBkPSJNMTM3LjE5IDIwNi40NTdjLTYuNDU1IDAtMTEuNzE2LTUuNDktMTEuNzE2LTEyLjI0NiAwLTYuODgzIDUuMDg0LTEyLjI2NCAxMS41NTctMTIuMjY0czExLjU2NSA1LjM2NyAxMS41NjUgMTIuMThjLjA3MyAzLjI0LTEuMDQzIDYuMy0zLjE2NiA4LjY1My0yLjE1NiAyLjM3LTUuMDc4IDMuNjc4LTguMjQgMy42NzgiIGZpbGw9IiNlZDFkMjQiLz48L2c+PHBhdGggZD0iTTYyLjY3MiAxNzYuODEzSDY5VjE1MC4xM2wtNi4zMyAxLjA5M3oiIGZpbGw9IiNlZDFkMjQiLz48ZyBjbGlwLXBhdGg9InVybCgjQikiIHRyYW5zZm9ybT0ibWF0cml4KC4zNDgxMzQgMCAwIC0uMzQ4MTM0IDE5LjU5MTQ5NSAyMTEuMzM1OTcpIiBmaWxsPSIjZWQxZDI0Ij48cGF0aCBkPSJNOTEuNjYgMTEzLjYyNGMtMS44LTEuMzMyLTUuNDQ4LTIuNDgtOS40MzctMi40OC03LjMwNyAwLTEwLjYgNS45NDMtMTAuNDczIDEyLjg1OC4xMjQgNS43MiAzLjUgMTIuMjI1IDEyLjYyNSAxMi4yMjVoNy4yODV6bS03LjUgNjMuNTU2Yy04LjY4MiAwLTE2LjQ4Ny0yLjU5My0yNC41MDctNi44M2wtMi4wNS0xLjEgNC44ODMtMTEuNTM2IDIuNzYzIDEuMzc4YzUuNjcgMi43IDExLjczIDQuNDk4IDE3LjE3MiA0LjI1NyA2LjU3NS0uMjgyIDkuMjg1LTMuNDgzIDkuMjg1LTEwLjE2di0zLjkxNUg4MC45MTJjLTE3LjMxMyAwLTI4LjA5My05LjcyLTI4LjM4Ny0yNC43OTcgMC0xNC4zNDggMTEuMjgtMjYuNyAyNi45ODQtMjYuNyAxMi42NjcgMCAyMy4zODcgNC4zNDYgMzAuNjI3IDEyLjAyVjE1MC43YzAgMTkuOTI4LTEzLjQzNCAyNi40Ny0yNS45ODcgMjYuNDdtMTkzLjQ3Ny0xNC45MTdjOC4wNzMgMCA5LjI2NC05LjI4NSA5LjI2NC0xNS4wNWgtMTkuNjc3Yy4zMTUgNy40MTYgMy4yMzcgMTUuMDUgMTAuNDEzIDE1LjA1bTMuOTMyLTUwLjk3NWMtNC45ODIgMC04LjM1IDEuNzQtMTAuNTU3IDQuMjQ4LTMuMjYgMy43NTYtNC43MjQgMTEuNDM3LTQuMzI1IDE5LjZoMzkuMTk4djEuOTJjLS4zNDYgMjcuMTY0LTkuMDg3IDM5LjUzLTI4LjI0OCAzOS41My0yMS4zNjYgMC0yOS43LTIwLjgxOC0yOS44NTYtNDAuMzctLjEzLTEyLjM2IDQuMjcyLTI0LjgzMiAxMi4zNDItMzEuOTE2IDQuOTE1LTQuMzI4IDExLjctNi43MTMgMTkuNTk1LTYuNzEzIDQuMyAwIDguNzg0LjY1NyAxMi45IDIuMDE3IDcuODYgMi41NzIgMTMuNjcgNy4wMyAxMy42NyA3LjAzbC01LjEzNCAxMS4xN2MtLjkyNi0uNzM1LTguNzctNi41MjMtMTkuNTc1LTYuNTIzbS0xMjUuMSA1MC43OTVsLS4wMi02Mi45NzRoMTguNTR2NTkuMjgyYzIuNDE3IDIuNDk0IDcuNTQ3IDQuNjkyIDEyLjQyNiA0Ljg5MyA0LjUxNi4xOTQgNy40NC0uOCA3LjQ0LS44bDUuMTMgMTIuMTg2Yy0xLjk4NiAxLjA0Ni02LjczNSAyLjMyLTEyLjI1NCAyLjMyLTcuOTY0IDAtMjAuMjMtMi40NjYtMzEuMjYyLTE0LjlNMzQ0LjQgMTExLjIzYy03LjU1Ny42MTUtOS4xNCA0LjEyNy05LjE0IDkuOTh2NzUuODQybC0xOC4yMy0zLjI5M3YtNzEuMjk0YzAtMTYuODkzIDguNjc0LTI0LjE0MyAyMy4xNy0yNC4xNDMgMy4xIDAgNi45NjUuNzcgNi45NjUuNzd2MTIuMDk3cy0xLjcyLS4wNS0yLjc2Ny4wNG0tMTE1LjAxMiA4NS43MmwtMTguNjM1LTMuMTczdi03MS42NDRjMC0xNi4wNCA4Ljg1NC0yMy42NDUgMjMuNjk4LTIzLjY0NSAzLjU3MiAwIDYuOTIyLjcxNyA2LjkyMi43MTd2MTEuOTE4Yy0uMjAyLjAyLTEuNTcuMDItMi42MjIuMDY0LTcuODMuMjg2LTkuMzYzIDQuODYyLTkuMzYzIDEwLjEzdjQwLjMxNGgxMS45ODV2MTQuMTVoLTExLjk4NXoiLz48L2c+PC9nPjxnIGNsaXAtcGF0aD0idXJsKCNDKSIgdHJhbnNmb3JtPSJtYXRyaXgoMi4xODg2NjMgMCAwIC0yLjE4ODY2MyAtMjUzLjA1OTE1IDEzMTMuMjczNCkiPjxwYXRoIGQ9Ik0xMzcuMDA3IDU3NC40MDRjMS41NjcuNTk4IDIuODEgMS40MyA0IDIuMjM0bC4zMjYuMjE0YzEuMjcuODQ3IDIuNTEgMS44MzcgMy43ODUgMy4wMTcgMi44MjIgMi42MTMgNC41MTYgNS4xNzcgNS40ODYgOC4zMDYuMzk2IDEuMjczLjk1IDMuNzQ1LjI3IDYuMDY3LS41IDEuNjktMS40NyAzLjA4Ni0yLjg3NiA0LjEzNi0uMTYyLjE0NC0xLjkxNyAxLjYzLTUuMjMgMS42My0zLjAzIDAtNi4zNS0xLjIzNi05Ljg3LTMuNjhsLS4xMS0uMDc1LS4wMTctLjAxMmE4LjMzIDguMzMgMCAwIDEtLjMxNC0uMjEyYy0uMDgtLjA2Ni0uMTY4LS4xMjctLjI3Mi0uMi0uNzItLjUxNy0xLjQxLTEuMDgtMi4wNDUtMS42NzYtMS40ODctMS41MjMtMy4xODMtNC4wNjgtMy4wOC02LjIzMy4wNDUtLjkxNS40MDctMS42NjUgMS4wNzUtMi4yMi42LS40OTcgMS4zNTMtLjc1IDIuMjM1LS43NSAxLjgwMiAwIDMuNzc4IDEuMDM4IDUuMTMgMS45MTYuMDg1LjA2NS4xNy4xMjguMjU3LjE4M2wuNzA3LjUuMjMuMTY2YzEuOTIgMS4zNjIgMy45IDIuNzc0IDYuMTQ3IDMuNTk2LjU4My4yMTIgMS4wOS4zMSAxLjU1Ny4zMS4yMyAwIC40NTgtLjAyLjY3NC0uMDc2LjY4Mi0uMTY1IDEuMTgtLjU3NSAxLjQ3Ny0xLjIxNy41MTctMS4xMjQuMzk0LTIuOS0uMzEyLTQuNTEtLjk2NC0yLjIwMi0yLjYyLTQuMzc3LTQuOTE4LTYuNDU3LTEuMTc0LTEuMDYtMi4yNTUtMS44OC0zLjIxOC0yLjQzMmwtLjA4Ny0uMDVjLS40NS0uMjYzLS45NTYtLjU2LTEuNDkyLS43N2wtLjA3My0uMDNjLS4xNTgtLjA2My0uMjk0LS4xMi0uNDItLjE2My0yLjI0OC0uNjM3LS44OCAxLjQ2LS44OCAxLjQ2LjQ5NS42MjIgMSAxLjEyNCAxLjUzNiAxLjY0N2wuOTM0Ljk1LjA3LjA3N2MuMzkyLjQxNi45My45ODQuOSAxLjgtLjA0NyAxLjA4Ny0xLjA4MyAxLjc2NS0yLjA2MyAxLjc5NGgtLjA3Yy0uOTM4IDAtMS44MjgtLjU4Ni0yLjQxLTEuMDczYTguMzMgOC4zMyAwIDAgMS0xLjYxNS0xLjkzMWMtLjU5Ny0xLjAwNS0xLjg1Ny0zLjU3LS42My01LjYxOC40OS0uODE4IDEuMzEtMS4yMzQgMi40MzUtMS4yMzQuNzg1IDAgMS43MTMuMjAyIDIuNzYyLjYwNCIgZmlsbD0iI2VkMWQyNCIvPjwvZz48L3N2Zz4=',cash:'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA5NiA5NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJFc3DDqGNlcyI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzJmYmY3MSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMxNDgwNGEiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im5vdGUiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZTlmYmVmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2M4ZjBkNiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY29pbiIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmQ3NmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZjJhOTFjIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8cmVjdCB3aWR0aD0iOTYiIGhlaWdodD0iOTYiIHJ4PSIyMiIgZmlsbD0idXJsKCNiZykiLz4KICA8IS0tIGJhbmtub3RlIGJlaGluZCAtLT4KICA8ZyB0cmFuc2Zvcm09InJvdGF0ZSgtMTIgNDQgNDIpIj4KICAgIDxyZWN0IHg9IjE0IiB5PSIyNiIgd2lkdGg9IjU4IiBoZWlnaHQ9IjMyIiByeD0iNSIgZmlsbD0iI2E3ZTdiZiIgb3BhY2l0eT0iLjg1Ii8+CiAgPC9nPgogIDwhLS0gYmFua25vdGUgaW4gZnJvbnQgLS0+CiAgPGcgdHJhbnNmb3JtPSJyb3RhdGUoLTQgNDYgNDYpIj4KICAgIDxyZWN0IHg9IjE2IiB5PSIzMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjM0IiByeD0iNSIgZmlsbD0idXJsKCNub3RlKSIgc3Ryb2tlPSIjMGY2YjNkIiBzdHJva2Utd2lkdGg9IjIiLz4KICAgIDxyZWN0IHg9IjIxIiB5PSIzNyIgd2lkdGg9IjUwIiBoZWlnaHQ9IjI0IiByeD0iMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmZiZjcxIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWRhc2hhcnJheT0iMyAyIi8+CiAgICA8Y2lyY2xlIGN4PSI0NiIgY3k9IjQ5IiByPSI3LjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzBmNmIzZCIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgICA8dGV4dCB4PSI0NiIgeT0iNTIuNiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IkFyaWFsLCBIZWx2ZXRpY2EsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTAiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiMwZjZiM2QiPkY8L3RleHQ+CiAgICA8Y2lyY2xlIGN4PSIyNyIgY3k9IjQ5IiByPSIyIiBmaWxsPSIjMmZiZjcxIi8+CiAgICA8Y2lyY2xlIGN4PSI2NSIgY3k9IjQ5IiByPSIyIiBmaWxsPSIjMmZiZjcxIi8+CiAgPC9nPgogIDwhLS0gc3RhY2sgb2YgY29pbnMgLS0+CiAgPGc+CiAgICA8ZWxsaXBzZSBjeD0iNzAiIGN5PSI3NiIgcng9IjEzIiByeT0iNC41IiBmaWxsPSIjYjk3NzBlIi8+CiAgICA8cmVjdCB4PSI1NyIgeT0iNzAiIHdpZHRoPSIyNiIgaGVpZ2h0PSI2IiBmaWxsPSIjZDg4ZjEyIi8+CiAgICA8ZWxsaXBzZSBjeD0iNzAiIGN5PSI3MCIgcng9IjEzIiByeT0iNC41IiBmaWxsPSJ1cmwoI2NvaW4pIiBzdHJva2U9IiNiOTc3MGUiIHN0cm9rZS13aWR0aD0iMSIvPgogICAgPHJlY3QgeD0iNTciIHk9IjY0IiB3aWR0aD0iMjYiIGhlaWdodD0iNiIgZmlsbD0iI2UzOWIxNiIvPgogICAgPGVsbGlwc2UgY3g9IjcwIiBjeT0iNjQiIHJ4PSIxMyIgcnk9IjQuNSIgZmlsbD0idXJsKCNjb2luKSIgc3Ryb2tlPSIjYjk3NzBlIiBzdHJva2Utd2lkdGg9IjEiLz4KICAgIDxlbGxpcHNlIGN4PSI3MCIgY3k9IjY0IiByeD0iNi41IiByeT0iMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmM2M0IiBzdHJva2Utd2lkdGg9IjEuMiIvPgogIDwvZz4KPC9zdmc+Cg=='};
+const fmt=n=>n.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g,' ');
+const I={scoot:'M2.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M16.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M5 18h3l3-4h5l3 4M16 14l1.5-4H20M12.5 4.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13.5 7l-1 4 3 1M13.5 7.5l3 2M6 6.5h4.5v5H6zM10.5 8h1.5',bag:'M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2',table:'M4 9h16M6 9v10M18 9v10M8 5h8',pin:'M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4',pot:'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3 10h18M9 6c0-1 1-2 0-3M13 6c0-1 1-2 0-3',glass:'M7 3h10l-1 9a4 4 0 0 1-8 0zM12 16v5M9 21h6',check:'M5 12l5 5 9-10',home:'M3 11 12 4l9 7M5 10v10h14V10',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',dish:'M3 15h18M5 15a7 7 0 0 1 14 0M12 6v2'};
+const ic=(p,s='')=>`<svg class="i" viewBox="0 0 24 24" ${s}><path d="${p}"/></svg>`;
+const S={mode:'liv',pm:'mtn',slot:0,step:2,addr:0,extras:{},upsold:false,scr:'pay'};
+
+const items=[['Poulet braisé, plantain',2,4500,'k'],['Poisson salé, manioc',1,4000,'k'],['Jus de gingembre',2,500,'bq']];
+const sugg=[['bissap','Bissap glacé',500,'bq',I.glass,'b'],['biere','Bière locale',1000,'bq',I.glass,'b'],['eau','Eau 1,5 L',500,'bq',I.glass,'b'],['coca','Coca 33 cl',700,'bq',I.glass,'b'],
+ ['alloco','Alloco',1000,'k',I.dish,'p'],['brochette','Brochettes de bœuf',2500,'k',I.dish,'p'],['saka','Saka-saka',1500,'k',I.dish,'p'],['frites','Frites de manioc',1000,'k',I.dish,'p'],
+ ['beignet','Beignets sucrés',500,'k',I.dish,'a'],['glace','Glace coco',1000,'bq',I.glass,'a'],['pili','Piment maison',200,'k',I.dish,'a'],['the','Thé à la menthe',500,'bq',I.glass,'a']];
+const tabs=[['b','Boissons'],['p','Plats'],['a','Desserts et autres']];
+const places=[['Avenue de la Paix','Poto-Poto · près de la pharmacie Mavoula','1,4 km',18,1000],['Rue Mbaka','Poto-Poto · face au stade','0,9 km',14,500],['Rue Bayardelle','Moungali · près du marché Total','2,6 km',26,1500],['Boulevard Lyautey','Centre-ville · près de la Corniche','3,1 km',29,1500]];
+const modes={liv:['Livraison','',I.scoot],emp:['À emporter','Prête en 15 min',I.bag],place:['Sur place','Table 7',I.table]};
+const FREE=20000;
+
+function go(id){S.scr=id;$$('.scr').forEach(s=>s.classList.toggle('on',s.id===id));renderSide();if(id==='track')renderTrack();else cancelAnimationFrame(raf)}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go);const c=e.target.closest('[data-close]');if(c)close(c.dataset.close)});
+function stepsFor(){return {liv:[['Payée',I.check],['Préparation',I.pot],['En route',I.scoot],['Livrée',I.home]],emp:[['Reçue',I.check],['Préparation',I.pot],['Prête',I.bell],['Récupérée',I.bag]],place:[['Reçue',I.check],['Préparation',I.pot],['Servie',I.dish],['Terminé',I.home]]}[S.mode]}
+function renderSide(){
+  const scr=[['pay','Paiement'],['addr','Adresse'],['track','Suivi']].filter(x=>x[0]!=='addr'||S.mode==='liv');
+  $('#nav').innerHTML=scr.map(([k,n])=>`<button data-go="${k}" aria-pressed="${S.scr===k}">${n}</button>`).join('');
+  $('#modenav').innerHTML=Object.entries(modes).map(([k,m])=>`<button data-m="${k}" aria-pressed="${S.mode===k}">${m[0]}</button>`).join('');
+  $('#steps').innerHTML=stepsFor().map(([n],i)=>`<button data-st="${i}" aria-pressed="${i===S.step}">${n}</button>`).join('');
+}
+$('#modenav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+$('#steps').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.step=+b.dataset.st;go('track')}});
+
+const brands=[['#C2410C','Terre cuite'],['#7C3AED','Violet'],['#0F766E','Sarcelle'],['#B91C1C','Rouge'],['#171717','Noir'],['#CA8A04','Or']];
+$('#sw').innerHTML=brands.map(([c,n],i)=>`<button style="--c:${c}" aria-label="${n}" aria-pressed="${i===0}" data-c="${c}"></button>`).join('');
+$('#sw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('#phone').style.setProperty('--brand',b.dataset.c);$$('#sw button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+
+function lines(){return [...items,...sugg.filter(x=>S.extras[x[0]]).map(x=>[x[1],S.extras[x[0]],x[2],x[3]])]}
+function subtotal(){return lines().reduce((a,[,q,p])=>a+q*p,0)}
+function delFee(){if(S.mode!=='liv')return 0;return subtotal()>=FREE?0:places[S.addr][4]}
+function total(){return subtotal()+delFee()-500}
+function setMode(m){S.mode=m;if(m!=='liv'&&S.scr==='addr')S.scr='pay';sync();go(S.scr)}
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+$('#pms').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.pm=b.dataset.p;sync()}});
+$('#slots').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.slot=+b.dataset.s;sync()}});
+function sync(){
+  const liv=S.mode==='liv',p=places[S.addr];
+  $('#modes').innerHTML=Object.entries(modes).map(([k,[n,s,ico,g]])=>`<button class="mode" data-m="${k}" aria-pressed="${S.mode===k}"><span class="mi">${ic(ico)}</span>${n}<small>${k==='liv'?p[3]+' min · '+p[2]:s}</small></button>`).join('');
+  const rep=$('#rep').value.trim();
+  $('#where').innerHTML=liv
+   ?`<button class="card row" data-go="addr" style="border:0;text-align:left;width:100%"><span class="ico" style="background:var(--vs);color:var(--v)">${ic(I.pin)}</span><span style="flex:1"><span style="display:block;font-weight:520">${p[0]}, ${p[1].split(' · ')[0]}</span><span class="muted">${rep?rep+' · ':''}${$('#tel').value}</span></span>${ic('m9 6 6 6-6 6','style="color:#9A978F"')}</button>`
+   :S.mode==='emp'
+   ?`<div class="card row"><span class="ico" style="background:#F2F0F7;color:var(--ink)">${ic(I.bag)}</span><span style="flex:1"><span style="display:block;font-weight:520">Retrait au comptoir</span><span class="muted">Le Mbongui · Rue Mbaka, Poto-Poto · ouvert jusqu'à 23 h</span></span></div>`
+   :`<div class="card row"><span class="ico" style="background:var(--vs);color:var(--v)">${ic(I.table)}</span><span style="flex:1"><span style="display:block;font-weight:520">Table 7 · Terrasse</span><span class="muted">Reconnue grâce au QR code. Tout arrive à votre table.</span></span><span class="tag" style="background:var(--oks);color:var(--ok)">QR</span></div>`;
+  const slots=liv?['Dès que possible','20 h 45','21 h 00','21 h 15']:S.mode==='emp'?['Dès que possible','20 h 30','20 h 45','21 h 00']:null;
+  $('#when').style.display=slots?'':'none';
+  if(slots){$('#whenl').textContent=liv?'Arrivée':'Retrait';$('#slots').innerHTML=slots.map((s,i)=>`<button class="chip" data-s="${i}" aria-pressed="${S.slot===i}">${s}</button>`).join('');
+    $('#whent').textContent=S.slot?`Programmée · ${slots[S.slot]}`:(liv?`vers 20 h 35 · ${p[3]} min`:'prête vers 20 h 27');}
+  $('#items').innerHTML=lines().map(([n,q,pr,st])=>`<div class="line"><span>${q} × ${n} <span class="st-tag ${st}">${st==='k'?'Cuisine':'Bar'}</span></span><span>${fmt(q*pr)}</span></div>`).join('');
+  const sub=subtotal(),miss=FREE-sub;
+  $('#thrbox').innerHTML=liv?(miss>0?`<div style="margin-top:10px;color:var(--sub);font-size:13px">Plus que <b>${fmt(miss)} FCFA</b> pour la livraison offerte</div><div class="thr"><span style="width:${Math.min(100,sub/FREE*100)}%"></span></div>`:`<div style="margin-top:10px;color:var(--ok);font-size:13px;font-weight:520">Livraison offerte débloquée</div>`):'';
+  $('#sub').textContent=fmt(sub)+' FCFA';
+  $('#dl').style.display=liv?'':'none';
+  $('#dl').innerHTML=`<span>Livraison · ${p[2]}</span><span>${delFee()?fmt(delFee())+' FCFA':'<s>'+fmt(p[4])+'</s> Offerte'}</span>`;
+  const pmL=[['mtn','MTN Mobile Money','Validez sur votre téléphone','MoMo','#FFCB05','#171717'],['airtel','Airtel Money','Validez sur votre téléphone','AM','#E40000','#fff'],['cash',liv?'Espèces à la livraison':S.mode==='emp'?'Payer au comptoir':'Payer à la caisse',liv?'Prévoyez l\'appoint si possible':'Espèces ou Mobile Money sur place','FCFA','#EFEDE8','#171717']];
+  const pName={mtn:'MTN MoMo',airtel:'Airtel Money',cash:liv?'Espèces à la livraison':'Payer sur place'};
+  $('#pms').innerHTML=['cash','mtn','airtel'].map(k=>`<button class="pay" role="radio" data-p="${k}" aria-checked="${S.pm===k}"><span class="ck">${ic(I.check,'style="width:13px;height:13px;stroke-width:2.5"')}</span><img src="${LOGO[k]}" alt="">${pName[k]}</button>`).join('');
+  $('#pmhint').textContent=S.pm==='cash'?(liv?'Vous réglez le livreur à l\'arrivée.':'Vous réglez à la caisse ou au serveur.'):'Vous validez sur votre téléphone.';
+  const t=fmt(total())+' FCFA';$('#tot').textContent=t;$('#mamt').textContent=t;$('#ttot').textContent=t;
+  const cta=S.pm==='cash'?(S.mode==='place'?'Envoyer la commande':'Commander'):'Payer';$('#paybtn').textContent=cta;$('#gopay').textContent=cta+' · '+t;
+  const a=S.pm==='airtel';$('#mlogo').innerHTML=`<img src="${LOGO[a?'airtel':'mtn']}" alt="" style="width:40px;height:40px;border-radius:11px;object-fit:contain;background:#fff">`;$('#mlogo').style.background='transparent';
+  $('#mt').textContent=a?'Payer avec Airtel Money':'Payer avec MTN MoMo';$('#mcode').textContent=a?'*128#':'*105#';$('#mdial').href=a?'tel:*128%23':'tel:*105%23';$('#mnum').textContent=a?'077 310':'054 812';$('#cnum').dataset.copy=a?'077310':'054812';
+  $('#paidby').textContent=S.pm==='cash'?(liv?'Espèces à la livraison':'À régler sur place'):`Payé · ${a?'Airtel Money':'MTN MoMo'}`;
+  renderUps();renderSide();
+}
+function renderUps(){
+  S.tab=S.tab||'b';$('#utabs').innerHTML=tabs.map(([k,n])=>`<button data-t="${k}" aria-pressed="${S.tab===k}">${n}</button>`).join('');
+  $('#ups').innerHTML=sugg.filter(x=>x[5]===S.tab).map(([k,n,p,st,ico])=>{const q=S.extras[k]||0;return `<div class="ui"><span class="ph">${ic(ico,'style="width:20px;height:20px"')}</span><span style="flex:1"><span style="display:block">${n}</span><span class="muted">${fmt(p)} FCFA</span></span><button class="add ${q?'on':''}" data-add="${k}" aria-label="Ajouter ${n}">${q?'× '+q+' ':''}${ic('M12 6v12M6 12h12','style="width:14px;height:14px"')}</button></div>`}).join('');
+  const miss=FREE-subtotal();
+  const show=S.mode==='liv'&&miss>0;$('#upthr').style.display=show?'':'none';$('#upthr').innerHTML=show?`${ic(I.scoot)}<span>Encore ${fmt(miss)} FCFA et la livraison est offerte</span>`:'';
+}
+$('#utabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){S.tab=b.dataset.t;renderUps()}});
+$('#ups').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(!b)return;S.extras[b.dataset.add]=(S.extras[b.dataset.add]||0)+1;sync()});
+let timer=null,raf=null;
+function open(id){$('#'+id).classList.add('on');$('#'+id+' [data-close]').focus()}
+function close(id){$('#'+id).classList.remove('on');if(id==='momo')clearInterval(timer)}
+$$('.ov').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)close(o.id)}));
+function startPay(){close('upsell');if(S.pm==='cash'){S.step=0;go('track');return}open('momo');let s=600;clearInterval(timer);timer=setInterval(()=>{s--;$('#tmr').textContent=`${String(s/60|0).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;if(s<=0)clearInterval(timer)},1000)}
+$('#paybtn').addEventListener('click',()=>{if(!$('#utel').value&&S.mode==='liv')$('#utel').value=$('#tel').value;open('upsell')});
+$('#gopay').addEventListener('click',startPay);
+$('#paid').addEventListener('click',()=>{close('momo');S.step=1;go('track')});
+$$('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);b.textContent='Copié'}catch{b.textContent='Copie impossible'}setTimeout(()=>b.textContent='Copier',1500)}));
+
+const saved=[['Maison',1,I.home],['Bureau',3,'M4 8h16v12H4zM9 8V5h6v3'],['Chez Maman',2,I.pin]];
+$('#saved').innerHTML=saved.map(([n,i,p])=>`<button class="addr" data-p="${i}"><span class="ico" style="background:#F2F0F7;color:var(--ink)">${ic(p)}</span><span style="flex:1"><span style="display:block;font-weight:520">${n}</span><span class="muted">${places[i][0]}, ${places[i][1].split(' · ')[0]}</span></span><span class="muted">${places[i][2]}</span></button>`).join('');
+$('#tags').innerHTML=['Portail bleu','Immeuble à étage','Derrière l\'église','Appeler en arrivant'].map(t=>`<button class="chip" aria-pressed="false">${t}</button>`).join('');
+$('#tags').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const on=b.getAttribute('aria-pressed')!=='true';$$('#tags button').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed',on);$('#rep').value=on?b.textContent:'';sync()});
+function setAddr(i,pan){S.addr=i;const p=places[i];$('#aname').textContent=p[0];$('#adet').textContent=p[1];$('#bub').textContent=`Livrer ici · ${p[2]} · ${p[3]} min`;$('#fee').textContent=`${delFee()?fmt(delFee())+' FCFA':'Offerte'} · ${p[3]} min`;if(pan){off=[[0,0],[-60,20],[50,-70],[-90,-80]][i];place()}sync()}
+$('#saved').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setAddr(+b.dataset.p,1)});
+$('#q').addEventListener('input',e=>{const v=e.target.value.toLowerCase();const i=places.findIndex(p=>(p[0]+p[1]).toLowerCase().includes(v));if(v&&i>=0)setAddr(i,1)});
+$('#locate').addEventListener('click',()=>setAddr(1,1));
+['rep','tel'].forEach(id=>$('#'+id).addEventListener('input',sync));
+const map=$('#map'),svg=$('#mapsvg');let off=[0,0],drag=null;
+function place(){svg.style.transform=`translate(${off[0]}px,${off[1]}px)`}
+map.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag=[e.clientX-off[0],e.clientY-off[1]];map.classList.add('lift');map.setPointerCapture(e.pointerId)});
+map.addEventListener('pointermove',e=>{if(!drag)return;off=[Math.max(-110,Math.min(110,e.clientX-drag[0])),Math.max(-110,Math.min(110,e.clientY-drag[1]))];place()});
+map.addEventListener('pointerup',()=>{if(!drag)return;drag=null;map.classList.remove('lift');setAddr(Math.min(3,Math.floor((Math.abs(off[0])+Math.abs(off[1]))/45)))});
+
+const hist={liv:['Paiement confirmé par Le Mbongui','Plats en cuisine, boissons au bar','Commande prête, Grâce l\'a récupérée','Livrée, code 4821 vérifié'],emp:['Commande reçue par Le Mbongui','Plats en cuisine, boissons au bar','Tout est prêt au comptoir','Récupérée au comptoir'],place:['Commande reçue, table 7','Plats en cuisine, boissons au bar','Tout est servi à la table 7','Addition réglée, merci !']};
+const hrs=['20 h 12','20 h 14','20 h 21','20 h 33'];
+let pos=.35;
+function renderTrack(){
+  const i=S.step,m=S.mode,liv=m==='liv',st=stepsFor(),last=i===3;
+  $('#tmap').style.display=liv?'':'none';$('#thero').style.display=liv?'none':'';
+  const bar=lines().filter(l=>l[3]==='bq'),kit=lines().filter(l=>l[3]==='k');
+  const msg=m==='emp'?['Montrez ce numéro au comptoir','On prépare votre commande','Prête ! Venez la chercher au comptoir','Récupérée, bon appétit !']:['Restez à votre table, on s\'occupe de tout','On prépare votre commande','Tout est servi, bon appétit !','Merci, à bientôt !'];
+  const head=liv
+   ?(last?`<div style="text-align:center"><div class="muted">Commande N° 52</div><div style="font-size:24px;font-weight:520">Bon appétit !</div><div class="muted">Livrée à 20 h 33 · vous gagnez <b style="color:var(--amb)">145 points</b></div></div>`
+     :`<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="tag" style="background:var(--vs);color:var(--v);height:28px;font-size:14px">Commande N° 52</span><span class="muted">SK-4821</span></div><div class="row eta" style="justify-content:space-between;align-items:flex-end"><div><div class="muted">${i<2?'Arrivée estimée':'Arrivée prévue'}</div><div class="t">20 h 35</div></div><div style="text-align:right"><div style="font-size:22px;font-weight:520;color:var(--v)" id="etam">dans ${i<2?22:14} min</div><div class="muted">${i<2?'En préparation chez Le Mbongui':'Grâce arrive par Rue Mbaka'}</div></div></div>`)
+   :`<div style="text-align:center"><div class="muted">${m==='emp'?'Numéro de retrait':'Commande · Table 7'}</div><div class="num">N° ${m==='emp'?47:48}</div><div style="font-weight:520;margin-top:4px">${msg[i]}</div>${last?`<div class="muted">Vous gagnez <b style="color:var(--amb)">145 points</b></div>`:''}</div>`;
+  $('#etacard').innerHTML=head+(last?'':`<div class="prog">${st.map(([n,p],k)=>`<div class="st ${k<i?'d':k===i?'a':''}"><span class="c">${ic(p,'style="width:17px;height:17px"')}</span>${n}</div>`).join('')}</div>`)+(last?`<div class="stars" id="stars" style="margin-top:8px">${[1,2,3,4,5].map(n=>`<button data-n="${n}" aria-label="${n} sur 5"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></button>`).join('')}</div>`:'');
+  const wait=['En attente','#62625D','#F2F0F7'],ready=['Prêt','var(--ok)','var(--oks)'];
+  const kS=i===0?wait:i===1?['En préparation · 8 min','#8A5A00','#FFF4D6']:ready,bS=i===0?wait:ready;
+  const stn=(name,cls,ico,ls,[t,c,b])=>`<div class="stn"><span class="ico ${cls}">${ic(ico)}</span><span style="flex:1"><span style="display:block;font-weight:520">${name}</span><span class="muted">${ls.map(l=>l[1]+' × '+l[0].split(',')[0]).join(' · ')}</span></span><span class="tag" style="background:${b};color:${c}">${t}</span></div>`;
+  $('#stations').style.display=i<2?'':'none';
+  $('#stlist').innerHTML=stn('Cuisine','k',I.pot,kit,kS)+stn('Bar','bq',I.glass,bar,bS);
+  $('#ridercard').style.display=liv&&i===2?'':'none';
+  $('#tl').innerHTML=hist[m].slice(0,i+1).map((t,k)=>[hrs[k],t]).reverse().map(([h,t])=>`<li><span class="muted">${h}</span><span class="dt"></span><span>${t}</span></li>`).join('');
+  $('#live').style.display=last?'none':'';$('#tnum').textContent=`Commande N° ${liv?52:m==='emp'?47:48} · SK-4821`;
+  const s=$('#stars');if(s)s.addEventListener('click',e=>{const b=e.target.closest('button');if(b)$$('#stars button').forEach(x=>x.classList.toggle('on',+x.dataset.n<=+b.dataset.n))});
+  renderSide();tick();
+}
+const route=$('#route'),rider=$('#rider'),L=route.getTotalLength();
+function drawRider(){const f=S.step<2?0:S.step>2?1:pos;const pt=route.getPointAtLength(f*L);rider.setAttribute('transform',`translate(${pt.x} ${pt.y})`)}
+function tick(){cancelAnimationFrame(raf);drawRider();if(S.mode!=='liv'||S.step!==2||reduce.matches||S.scr!=='track')return;
+  let t0=null;const f=t=>{if(t0===null)t0=t;pos=.35+((t-t0)/40000)%.6;drawRider();const e=$('#etam');if(e)e.textContent=`dans ${Math.max(1,Math.round(14*(1-(pos-.35)/.6)))} min`;raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)}
+reduce.addEventListener('change',tick);
+
+setAddr(0);sync();
+const h=location.hash.slice(1),[a,b]=h.split('-');
+if(b&&modes[b])S.mode=b;sync();
+if(a==='addr')go('addr');else if(a==='track'){S.step=b==='liv'||!b?2:1;go('track')}else if(a==='upsell')open('upsell');else if(a==='momo')open('momo');
+}
+</script>
+</body>
+</html>

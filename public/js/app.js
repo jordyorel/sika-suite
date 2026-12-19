@@ -117,6 +117,8 @@ function shell(activeMod, activePage) {
         icon('bell'), t('Sons des alertes', 'Alert sounds')),
       // Real notifications on this phone, even locked (see push.js).
       pushSwitch(),
+      // The help pages (docs-site/): a separate site, opened beside the app.
+      h('a', { class: 'side-help', href: '/docs/index.html', target: '_blank', rel: 'noopener' }, icon('doc'), t('Aide', 'Help')),
       h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
 
   const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
@@ -400,10 +402,13 @@ async function route() {
     return renderClientApp(root, parts.slice(1), query, ctl);
   }
 
-  if (!first) {
+  // '/#features' is the address the help pages use for the features of the home page.
+  if (!first || first === 'features') {
     if (state.token) return go('/app');
     root.dataset.view = 'landing';
-    return renderLanding(root, { changeLang: (code) => { setLang(code); rerender(); }, go });
+    renderLanding(root, { changeLang: (code) => { setLang(code); rerender(); }, go });
+    if (first) document.getElementById(first)?.scrollIntoView({ block: 'start' });
+    return;
   }
 
   if (first === 'login' || first === 'register') {

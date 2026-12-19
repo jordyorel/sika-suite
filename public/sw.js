@@ -4,7 +4,7 @@
 // on the phone each time it loads. The network always comes first; without network the app opens
 // from this copy and shows the latest data seen, marked "X-Sika-Offline" so the app can say so.
 // Orders taken offline are not handled here: the app keeps them and sends them back (offline.js).
-const SHELL = 'sika-shell-v1';
+const SHELL = 'sika-shell-v3';
 const DATA = 'sika-api-v1';
 const NETWORK_WAIT = 6000; // a very slow network counts as none for the page files
 
@@ -27,6 +27,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // The help pages are a site of their own: always straight from the server.
+  if (/^\/docs(\/|$)/.test(url.pathname)) return;
   if (url.pathname.startsWith('/api/')) {
     // Live streams, sign-in and guest (QR) pages always go to the server.
     if (url.pathname.endsWith('/events') || url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/public/') || url.pathname.startsWith('/api/push')) return;
@@ -60,8 +62,9 @@ function stamp(res, offline) {
 
 async function fileFirstFromNetwork(req) {
   const cache = await caches.open(SHELL);
-  // The app is one page: any address of it opens the saved home page.
-  const key = req.mode === 'navigate' ? '/' : req;
+  // The app is one page: any address of it opens the saved home page (the React guest journey has its own).
+  const guest = /^\/app(\/|$)/.test(new URL(req.url).pathname);
+  const key = req.mode === 'navigate' ? (guest ? '/app/' : '/') : req;
   try {
     const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('slow')), NETWORK_WAIT))]);
     if (res.ok && res.type === 'basic') cache.put(key, res.clone()).catch(() => {});

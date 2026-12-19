@@ -39,7 +39,7 @@ const SESSION_MS = 7 * 24 * 3600 * 1000;
 const ONLINE_MS = 10 * 60 * 1000;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -1090,6 +1090,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Joining a demo copy from another device (code shown as a QR in the demo banner).
         const join = /^\/d\/([A-Za-z0-9_-]{8,40})\/?$/.exec(pathname);
         if (join) { res.writeHead(302, { Location: `/#/demo/rejoindre/${join[1]}`, ...SECURITY_HEADERS }); return res.end(); }
+        // The guest journey in React (source in client/, built into public/app/).
+        if (pathname === '/app' || pathname === '/app/') return serveStatic(req, res, '/app/index.html');
+        // The help site (source in docs-site/, built into public/docs/): its addresses have no ".html".
+        if (pathname === '/docs') { res.writeHead(302, { Location: '/docs/', ...SECURITY_HEADERS }); return res.end(); }
+        if (pathname === '/docs/') return serveStatic(req, res, '/docs/index.html');
+        if (/^\/docs\/[a-z0-9/-]+$/.test(pathname)) return serveStatic(req, res, `${pathname.replace(/\/+$/, '')}.html`);
         return serveStatic(req, res, pathname);
       }
 

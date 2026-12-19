@@ -1,5 +1,8 @@
 # Dépendances
 node_modules/
+client/node_modules/
+docs-site/node_modules/
+docs-site/.docusaurus/
 
 # Variables d'environnement / secrets
 .env

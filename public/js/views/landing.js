@@ -233,10 +233,32 @@ export function renderLanding(root, { changeLang, go }) {
           h('a', { class: 'btn btn-ghost btn-lg', href: '#/login' }, t('J’ai déjà un compte', 'I already have an account')),
           toDemo('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
 
+  // ---- footer: the help pages are a separate static site (docs-site/, built into public/docs/) ----
+  // Links name the files (.html): any server finds them, without a rule of its own.
+  const footCol = (title, ...links) => h('nav', { class: 'footer-col', 'aria-label': title },
+    h('h3', {}, title),
+    h('ul', {}, ...links.map((l) => h('li', {}, l))));
+  const to = (href, text) => h('a', { href }, text);
   const footer = h('footer', { class: 'footer' },
     h('div', { class: 'wrap' },
-      h('span', {}, `© ${new Date().getFullYear()} SIKA SUITE · ${t('Gestion de restaurants, bars et clubs', 'Restaurant, bar and club management')}`),
-      h('span', {}, t('Données chiffrées au repos & sessions sécurisées', 'Protected sessions & hashed credentials'))));
+      h('div', { class: 'footer-grid' },
+        h('div', { class: 'footer-about' },
+          sikaBrand('#/'),
+          h('p', {}, t('L’outil de gestion des restaurants, bars, lounges et boîtes de nuit.', 'The management tool for restaurants, bars, lounges and nightclubs.'))),
+        footCol(t('Produit', 'Product'),
+          h('a', { href: '#/', onclick: jump('features') }, t('Fonctionnalités', 'Features')),
+          to('/docs/centre-aide/abonnement.html', t('Offres et tarifs', 'Plans and pricing')),
+          demoBtn('', t('Essayer la démo', 'Try the demo'))),
+        footCol(t('Aide', 'Help'),
+          to('/docs/guide-demarrage.html', t('Guide de démarrage', 'Getting started')),
+          to('/docs/index.html', t('Centre d’aide', 'Help centre')),
+          to('/docs/faq.html', t('Questions fréquentes', 'FAQ')),
+          to('/docs/contact.html', t('Nous contacter', 'Contact us'))),
+        footCol(t('Légal', 'Legal'),
+          to('/docs/legal/conditions.html', t('Conditions d’utilisation', 'Terms of use')),
+          to('/docs/legal/confidentialite.html', t('Confidentialité', 'Privacy')),
+          to('/docs/legal/mentions-legales.html', t('Mentions légales', 'Legal notice')))),
+      h('p', { class: 'footer-copy' }, `© ${new Date().getFullYear()} Sika Suite`)));
 
   clear(root).append(h('div', { class: 'landing' }, nav, hero, slides, modules, features, demo, cta, footer));
 }

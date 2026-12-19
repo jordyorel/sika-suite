@@ -80,11 +80,10 @@ for (const [name, unit, qty, minQty, unitCost, supplier] of [
 
 // Menu
 const cats = {};
-let order = 1;
-for (const [name, description] of [
+const CATS = [
   ['Entrées', 'Pour commencer'], ['Plats congolais', 'Les classiques de la maison'], ['Grillades', 'Braisés au feu de bois'],
   ['Accompagnements', 'À ajouter à votre plat'], ['Desserts', 'Une touche sucrée'], ['Boissons', 'Bières, softs et jus maison'],
-]) cats[name] = (await call('POST', `${M}/categories`, { name, description, sortOrder: order++ }, T)).id;
+];
 const P = [
   ['Entrées', 'Salade avocat-crevettes', 3500, 'food', 'salade-avocat', 'Avocat, crevettes, tomate, vinaigrette citron.'],
   ['Entrées', 'Beignets de poisson', 3000, 'food', 'beignets-poisson', 'Six beignets croustillants, sauce pimentée.'],
@@ -115,7 +114,12 @@ const P = [
   ['Boissons', 'Jus de gingembre maison', 1000, 'soft', 'gingembre', 'Gingembre frais, citron, un peu de sucre.'],
   ['Boissons', 'Jus de bissap maison', 1000, 'soft', 'bissap', 'Fleurs d’hibiscus, menthe.'],
   ['Boissons', 'Vin rouge (verre)', 3000, 'wine', 'vin', 'Verre de 15 cl.', 'Vin rouge 75 cl', 0.2],
-];
+].filter(([, , , , ph]) => fs.existsSync(path.join(IMG, `${ph}.jpg`))); // only what has a real photo in demo-img
+let order = 1;
+for (const [name, description] of CATS) {
+  if (!P.some(([cat]) => cat === name)) continue; // no empty category on the menu
+  cats[name] = (await call('POST', `${M}/categories`, { name, description, sortOrder: order++ }, T)).id;
+}
 const prod = {};
 for (const [cat, name, price, kind, ph, description, st, q] of P) {
   prod[name] = (await call('POST', `${M}/products`, {

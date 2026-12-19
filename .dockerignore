@@ -1,0 +1,8 @@
+*
+!package.json
+!server.js
+!src
+!scripts
+!public
+**/.DS_Store
+**/.claude

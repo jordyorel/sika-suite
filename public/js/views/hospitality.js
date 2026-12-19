@@ -988,7 +988,7 @@ async function cashier(ctx) {
       const toCollect = live.filter((o) => due(o) > 0 || pendingPaid(o.id) > 0);
       const paidAhead = live.filter((o) => due(o) <= 0 && !pendingPaid(o.id));
       clear(openList).append(toCollect.length ? table([
-        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { style: { marginLeft: '.4rem' } }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null,
+        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { class: 'momo-tag' }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null,
           tillFirst(o) ? h('div', { class: 'till-first' }, t('À payer avant préparation', 'Pay before cooking')) : null) },
         { label: t('Lieu', 'Place'), render: (o) => h('span', {}, place(o), tillFirst(o) && o.customerName ? h('div', { class: 'muted small' }, o.customerName) : null) },
         { label: t('Ouverte', 'Opened'), render: (o) => elapsed(o.openedAt) },

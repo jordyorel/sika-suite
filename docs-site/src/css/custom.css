@@ -1,0 +1,60 @@
+/* Sika violet (#6D28D9) and the fonts of the site (/fonts/fonts.css). */
+:root {
+  --ifm-color-primary: #6d28d9;
+  --ifm-color-primary-dark: #6223c5;
+  --ifm-color-primary-darker: #5c21ba;
+  --ifm-color-primary-darkest: #4c1d95;
+  --ifm-color-primary-light: #7c3aed;
+  --ifm-color-primary-lighter: #8b5cf6;
+  --ifm-color-primary-lightest: #a78bfa;
+  --ifm-font-family-base: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --ifm-heading-font-family: "Poppins", var(--ifm-font-family-base);
+  --ifm-footer-background-color: #f7f5ff;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #a78bfa;
+  --ifm-color-primary-dark: #8f6cf9;
+  --ifm-color-primary-darker: #835cf8;
+  --ifm-color-primary-darkest: #5f2df5;
+  --ifm-color-primary-light: #bfaafb;
+  --ifm-color-primary-lighter: #cbbafc;
+  --ifm-color-primary-lightest: #efe9fe;
+  --ifm-footer-background-color: #1b1b1d;
+}
+
+.footer { border-top: 1px solid var(--ifm-toc-border-color); }
+
+/* Compact footer: the usual three columns (title, links below), with small type and tight spacing. */
+.footer { --ifm-footer-padding-vertical: .9rem; }
+.footer .container { max-width: 900px; }
+.footer .footer__links { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 0 1rem; margin: 0 0 .6rem; }
+.footer__links .footer__col { max-width: none; margin: 0; padding: 0; }
+.footer .footer__title { margin: 0 0 .15rem; font: 700 .8125rem/1.25rem var(--ifm-font-family-base); }
+.footer .footer__item { margin: 0; font-size: .78rem; line-height: 1.25rem; }
+.footer .footer__link-item { display: inline-block; line-height: inherit; }
+.footer__copyright { font-size: .7rem; line-height: 1rem; color: var(--ifm-color-emphasis-700); text-align: center; }
+@media (max-width: 560px) {
+  .footer .footer__links { gap: 0 .6rem; }
+  .footer .footer__item { font-size: .75rem; line-height: 1.6rem; }
+}
+
+/* Screenshots of the guide: centred, rounded, light shadow, caption underneath; phones side by side in a thin frame. */
+.guide-shot, .guide-phone { text-align: center; font-size: .92rem; }
+.guide-shot { max-width: 680px; margin: 1.5rem auto 2rem; }
+.guide-shot p, .guide-phone p { margin: 0 0 .7rem; }
+.guide-shot a, .guide-phone a { display: block; }
+.guide-shot img, .guide-phone img { display: block; width: 100%; height: auto; box-shadow: 0 6px 22px rgba(27, 11, 61, .13); }
+.guide-shot img { border: 1px solid var(--ifm-color-emphasis-200); border-radius: 12px; }
+.guide-phones { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); justify-content: center; gap: 1.4rem; margin: 1.5rem 0 2rem; }
+.guide-phone img { border: 5px solid #1b0b3d; border-radius: 24px; }
+@media (max-width: 700px) {
+  .guide-phones { grid-template-columns: minmax(0, 260px); gap: 1.8rem; }
+}
+
+/* A screenshot shown large (static/js/zoom.js). On a phone, wide ones are moved with the finger. */
+.guide-shot a, .guide-phone a { cursor: zoom-in; }
+.guide-zoom { box-sizing: border-box; max-width: 100vw; max-height: 100dvh; margin: auto; padding: 12px; border: 0; background: none; overflow: auto; cursor: zoom-out; outline: none; }
+.guide-zoom::backdrop { background: rgba(27, 11, 61, .82); }
+.guide-zoom img { display: block; width: min(1280px, max(96vw - 24px, 860px)); max-width: none; height: auto; border-radius: 10px; }
+.guide-zoom--phone img { width: auto; height: calc(100dvh - 24px); max-width: calc(100vw - 24px); object-fit: contain; }

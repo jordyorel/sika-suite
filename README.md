@@ -261,6 +261,12 @@ test/api.test.js          tests d’API de bout en bout
 - Pour une forte charge multi-instances : passer le magasin de données sur PostgreSQL (même API) et
   stocker les fichiers joints dans un stockage objet.
 
+## Mise en ligne sur DigitalOcean
+
+Guide pas à pas : [`deploy/digitalocean/GUIDE.md`](deploy/digitalocean/GUIDE.md). Un serveur Ubuntu,
+Docker, HTTPS automatique (Caddy), base SQLite sur le disque, sauvegarde chaque jour.
+`deploy/digitalocean/deploy.sh root@IP [domaine]` installe et met à jour.
+
 ## Hébergement gratuit : Netlify + Turso
 
 Netlify sert les pages (`public/`) et fait tourner l’API dans une fonction

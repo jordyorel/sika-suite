@@ -14,6 +14,8 @@
     "superadmin": "node --disable-warning=ExperimentalWarning scripts/superadmin.js",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js",
     "turso:import": "node --disable-warning=ExperimentalWarning scripts/turso-import.js",
-    "demo:turso": "node --disable-warning=ExperimentalWarning scripts/demo-turso.js"
+    "demo:turso": "node --disable-warning=ExperimentalWarning scripts/demo-turso.js",
+    "docs:dev": "npm --prefix docs-site start",
+    "docs:build": "npm --prefix docs-site run build"
   }
 }

@@ -1,0 +1,9 @@
+# HTTPS certificate: asked for and renewed by Caddy itself, once the domain points to the server.
+{$DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=15552000"
+	reverse_proxy app:3000 {
+		# The app trusts this header from a proxy; here nobody but a forger would send it.
+		header_up -CF-Connecting-IP
+	}
+}

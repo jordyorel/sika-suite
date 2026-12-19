@@ -1,0 +1,45 @@
+# Sika Suite on one DigitalOcean Droplet: the app, HTTPS (Caddy) and a daily database backup.
+name: sika
+services:
+  app:
+    image: sika-suite:${SIKA_VERSION:-dev}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 10s
+    environment:
+      PUBLIC_URL: https://${DOMAIN}
+      SIKA_SUPERADMINS: ${SIKA_SUPERADMINS:-}
+      SIKA_DEMO: ${SIKA_DEMO:-on}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+    volumes: ["${SIKA_DIR:-/opt/sika}/data:/data"]
+    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logs
+
+  backup:
+    image: sika-suite:${SIKA_VERSION:-dev}
+    restart: unless-stopped
+    init: true
+    command: ["node", "--disable-warning=ExperimentalWarning", "scripts/backup.js", "--every", "24"]
+    healthcheck: { disable: true }
+    environment:
+      SIKA_BACKUPS: /backups
+    volumes:
+      - ${SIKA_DIR:-/opt/sika}/data:/data
+      - ${SIKA_DIR:-/opt/sika}/backups:/backups
+    logging: *logs
+
+volumes:
+  caddy_data:
+  caddy_config:
