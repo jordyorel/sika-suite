@@ -205,6 +205,32 @@ test('the guest menu says what is sold out or almost, and stays silent when ther
   await setQty(1);
 });
 
+test('following the stock from the product: created, linked, updated, and shown to the team', async () => {
+  const P = '/api/m/restaurant/products';
+  const list = async (path, token = owner) => (await call('GET', path, { token })).body;
+  const made = await call('POST', P, { token: owner, body: { name: 'Vin de palme', categoryId: ids.cat, price: 2000, kind: 'wine', cost: 700, available: true, stockQty: 8 } });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.stockQty, undefined); // kept on the stock item only
+  const stockOf = async () => (await list('/api/m/restaurant/stock')).find((s) => s.id === made.body.stockItemId);
+  const row = async (token) => (await list(P, token)).find((p) => p.id === made.body.id);
+  assert.deepEqual([(await stockOf()).name, (await stockOf()).qty, (await stockOf()).unit, (await stockOf()).unitCost, (await stockOf()).usedBy], ['Vin de palme', 8, 'bottle', 700, ['Vin de palme']]);
+  const sold = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { items: [{ productId: made.body.id, qty: 4 }] } });
+  assert.equal(sold.status, 201);
+  assert.equal((await row(waiter)).stockLeft, 4); // the waiter sees it too
+  // Renaming the product changes nothing to the stock; typing a quantity does, on the same item.
+  await call('PUT', `${P}/${made.body.id}`, { token: owner, body: { name: 'Vin de palme frais' } });
+  assert.equal((await stockOf()).qty, 4);
+  await call('PUT', `${P}/${made.body.id}`, { token: owner, body: { stockQty: 20 } });
+  assert.equal((await stockOf()).qty, 20);
+  // Cancelled: the bottles come back.
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${sold.body.id}/cancel`, { token: owner })).status, 200);
+  assert.equal((await stockOf()).qty, 24);
+  // The stock item is deleted: the product stays on sale, no longer followed.
+  assert.equal((await call('DELETE', `/api/m/restaurant/stock/${made.body.stockItemId}`, { token: owner })).status, 200);
+  assert.equal((await row()).stockLeft, null);
+  await call('DELETE', `${P}/${made.body.id}`, { token: owner });
+});
+
 test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps refused', async () => {
   const detail = (await call('GET', `/api/m/restaurant/orders/${ids.order}`, { token: owner })).body;
   const item = detail.items[0];

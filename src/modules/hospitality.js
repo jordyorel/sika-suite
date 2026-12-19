@@ -54,6 +54,9 @@ const newQrToken = () => newToken().slice(0, 24);
 const SSE_PING_MS = 15_000; // keeps proxies from closing an idle stream
 const SSE_MAX_MS = 5 * 60_000; // the browser reconnects on its own after this
 
+/** Under its threshold, or simply finished. */
+const isLow = (s) => s.qty <= (s.minQty || 0);
+
 export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraCollections = {} }) {
   const S = (c) => storageKey(id, c);
   const base = `/api/m/${id}`;
@@ -81,7 +84,24 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     },
     products: {
       label: { fr: 'Produits & prix', en: 'Products & prices' }, read: floor, write: cfgWrite,
-      list: ['name', 'categoryId', 'price', 'available'],
+      list: ['name', 'categoryId', 'price', 'stockLeft', 'available'],
+      // What is left, for the whole team (a waiter does not read the stock itself): null = not followed.
+      present(store, company) {
+        const stock = new Map(store.list(S('stock'), company.id).map((s) => [s.id, s.qty]));
+        return (p) => ({ ...p, stockLeft: servingsLeft(p, stock) });
+      },
+      // "Suivre le stock": the quantity typed on the product goes to its stock item, created if there is none.
+      beforeSave(store, company, data) {
+        const { stockQty, ...product } = data;
+        if (stockQty == null || !hasFeatureOf(company, 'stock')) return product;
+        const linked = product.stockItemId ? store.find(S('stock'), company.id, product.stockItemId) : null;
+        if (linked) store.save(S('stock'), { ...linked, qty: stockQty });
+        else {
+          const unit = ['beer', 'wine', 'spirit', 'soft', 'bottle'].includes(product.kind) ? 'bottle' : 'unit';
+          product.stockItemId = store.insert(S('stock'), { companyId: company.id, name: product.name, unit, qty: stockQty, minQty: null, unitCost: product.cost ?? null, supplier: null }).id;
+        }
+        return product;
+      },
       fields: [
         f('name', 'text', 'Nom', 'Name', { required: true }),
         f('categoryId', 'ref', 'Catégorie / menu', 'Category / menu', { ref: 'categories', required: true }),
@@ -92,6 +112,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           { v: 'kitchen', fr: 'Cuisine', en: 'Kitchen' }, { v: 'bar', fr: 'Bar', en: 'Bar' },
         ] }),
         f('stockItemId', 'ref', 'Article de stock lié', 'Linked stock item', { ref: 'stock' }),
+        f('stockQty', 'number', 'Quantité restante', 'Quantity left', { min: 0 }), // kept on the stock item
         f('qtyPerUnit', 'number', 'Quantité de stock par unité vendue', 'Stock quantity per unit sold', { min: 0 }),
         f('cost', 'number', 'Coût de revient par portion (si aucun stock lié)', 'Cost per serving (if no linked stock)', { min: 0 }),
         f('available', 'bool', 'Disponible à la vente', 'Available for sale'),
@@ -141,7 +162,16 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     },
     stock: {
       label: { fr: 'Stocks', en: 'Stock' }, read: cfgRead, write: cfgWrite, feature: 'stock',
-      list: ['name', 'qty', 'unit', 'minQty'],
+      list: ['name', 'qty', 'unit', 'minQty', 'usedBy'],
+      // Items of the menu that use it: none = its quantity can never go down by itself.
+      present(store, company) {
+        const products = store.list(S('products'), company.id);
+        return (s) => ({ ...s, usedBy: products.filter((p) => p.stockItemId === s.id).map((p) => p.name) });
+      },
+      // Deleted: the items that used it are simply no longer followed (they stay on sale).
+      beforeDelete(store, company, rec) {
+        for (const p of store.list(S('products'), company.id, (x) => x.stockItemId === rec.id)) store.save(S('products'), { ...p, stockItemId: null });
+      },
       fields: [
         f('name', 'text', 'Article', 'Item', { required: true }),
         f('unit', 'select', 'Unité', 'Unit', {
@@ -367,7 +397,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     }
     for (const s of added.lowStock) {
       push(store, company, 'lowStock', 'stock', { fr: 'Stock bas', en: 'Low stock' },
-        { fr: `${s.name} : ${s.qty} restant(s), seuil ${s.minQty}`, en: `${s.name}: ${s.qty} left, threshold ${s.minQty}` }, { tag: `stock-${s.id}` });
+        { fr: `${s.name} : ${s.qty} restant(s), seuil ${s.minQty || 0}`, en: `${s.name}: ${s.qty} left, threshold ${s.minQty || 0}` }, { tag: `stock-${s.id}` });
     }
   }
 
@@ -390,10 +420,14 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
    * `left` when only a few remain (their phone stops there), `soldOut` when not even one can be made.
    */
   const FEW_LEFT = 10;
-  function stockState(product, stock) {
+  function servingsLeft(product, stock) {
     const per = product.qtyPerUnit ?? 1;
-    if (!product.stockItemId || !(per > 0)) return {};
-    const n = Math.floor(round2((stock.get(product.stockItemId) || 0) / per));
+    if (!product.stockItemId || !(per > 0)) return null;
+    return Math.floor(round2((stock.get(product.stockItemId) || 0) / per));
+  }
+  function stockState(product, stock) {
+    const n = servingsLeft(product, stock);
+    if (n == null) return {};
     return n < 1 ? { soldOut: true } : n < FEW_LEFT ? { left: n } : {};
   }
 
@@ -449,7 +483,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const before = s.qty;
       s.qty = round2(s.qty - need);
       store.save(S('stock'), s);
-      if (s.minQty > 0 && before > s.minQty && s.qty <= s.minQty) added.lowStock.push(s);
+      if (before > (s.minQty || 0) && isLow(s)) added.lowStock.push(s);
     }
     return added;
   }
@@ -648,7 +682,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     const occupiedIds = new Set(open.map((o) => o.tableId).filter(Boolean));
     const t = today();
     const paidToday = store.list(S('orders'), cid, (o) => o.status === 'paid' && (o.closedAt || '').slice(0, 10) === t);
-    const lowStockItems = store.list(S('stock'), cid, (s) => s.minQty > 0 && s.qty <= s.minQty)
+    const lowStockItems = store.list(S('stock'), cid, isLow)
       .map((s) => ({ id: s.id, name: s.name, qty: s.qty, minQty: s.minQty, unit: s.unit }));
     // Online orders waiting for their mobile money are not for the kitchen yet.
     const pending = open.filter((o) => !awaitingPayment(o)).reduce((n, o) => n + o.items.filter((i) => i.status === 'new' || i.status === 'preparing').length, 0);
@@ -718,7 +752,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
         })));
       }
       if (ctx.can(cfgRead)) {
-        out.lowStock = ctx.store.list(S('stock'), cid, (s) => s.minQty > 0 && s.qty <= s.minQty).map((s) => ({ id: s.id, name: s.name }));
+        out.lowStock = ctx.store.list(S('stock'), cid, isLow).map((s) => ({ id: s.id, name: s.name }));
         out.reviews = ctx.store.list(S('reviews'), cid).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 10)
           .map((v) => ({ id: v.id, rating: v.rating, name: v.name || '' }));
       }
@@ -1512,7 +1546,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       .filter(({ p, c }) => c != null && p.price > 0 && (p.price - c) / p.price < 0.3)
       .map(({ p, c }) => ({ name: p.name, marginPct: round2(((p.price - c) / p.price) * 100) }));
     const marginPct = cur.costedRevenue > 0 ? round2(((cur.costedRevenue - cur.cost) / cur.costedRevenue) * 100) : null;
-    const lowStock = store.list(S('stock'), cid, (s) => s.minQty > 0 && s.qty <= s.minQty).map((s) => s.name);
+    const lowStock = store.list(S('stock'), cid, isLow).map((s) => s.name);
     const cancelRate = cur.orders + cur.cancelled > 0 ? round2((cur.cancelled / (cur.orders + cur.cancelled)) * 100) : 0;
     const mobileShare = cur.revenue > 0 ? round2(((cur.byPayment.mobile || 0) / cur.revenue) * 100) : 0;
     const newCustomers = store.list(S('customers'), cid, (c) => (c.firstVisitAt || c.createdAt || '').slice(0, 7) === month).length;

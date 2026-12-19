@@ -425,17 +425,29 @@ async function pos(ctx) {
       ...S.categories.map((c) => h('button', { class: `chip${S.cat === c.id ? ' on' : ''}`, type: 'button', onclick: () => { S.cat = c.id; renderCats(); renderProducts(); } }, c.name)));
   }
 
+  /** Why a product cannot be ordered now, as written on its tile ('' when it can). */
+  const gone = (p) => (!p.available ? t('Indisponible', 'Unavailable') : p.stockLeft != null && p.stockLeft < 1 ? t('Épuisé', 'Sold out') : '');
+  /** One more of this product: refused when the stock does not allow it. */
+  function oneMore(productId) {
+    const p = S.products.find((x) => x.id === productId);
+    const have = cart().filter((l) => l.productId === productId).reduce((s, l) => s + l.qty, 0);
+    if (!p || p.stockLeft == null || have < p.stockLeft) return true;
+    toast(p.stockLeft < 1 ? t(`${p.name} est épuisé.`, `${p.name} is sold out.`) : t(`Il ne reste que ${p.stockLeft} « ${p.name} ».`, `Only ${p.stockLeft} “${p.name}” left.`), 'err');
+    return false;
+  }
+
   function renderProducts() {
     const list = S.products.filter((p) => S.cat === 'all' || p.categoryId === S.cat);
     const inCart = new Map(cart().map((l) => [l.productId, l.qty]));
     const photoUrl = (p) => (p.photo?.hasData || p.photo?.data
       ? `/api/public/${mod.id}/${company.id}/image/product/${p.id}?v=${encodeURIComponent(p.updatedAt || '')}` : null);
     const tile = (p) => h('button', {
-      class: `product${photoUrl(p) ? ' has-photo' : ''}${inCart.get(p.id) ? ' in-cart' : ''}`, type: 'button', disabled: !p.available, onclick: () => addToCart(p),
-      'aria-label': `${p.name} ${fmtMoney(p.price)}`,
+      class: `product${photoUrl(p) ? ' has-photo' : ''}${inCart.get(p.id) ? ' in-cart' : ''}${gone(p) ? ' out' : ''}`, type: 'button', disabled: !!gone(p), onclick: () => addToCart(p),
+      'aria-label': `${p.name} ${gone(p) || fmtMoney(p.price)}`,
     }, photoUrl(p) ? h('img', { src: photoUrl(p), alt: '', loading: 'lazy' }) : null,
     inCart.get(p.id) ? h('span', { class: 'product-qty' }, String(inCart.get(p.id))) : null,
-    h('b', {}, p.name), h('span', { class: 'price' }, fmtMoney(p.price)));
+    h('b', {}, p.name), gone(p) ? h('span', { class: 'product-out' }, gone(p)) : h('span', { class: 'price' }, fmtMoney(p.price)),
+    !gone(p) && p.stockLeft != null && p.stockLeft < 10 ? h('small', { class: 'product-left' }, t(`Reste ${p.stockLeft}`, `${p.stockLeft} left`)) : null);
     if (!list.length) { clear(productsEl).append(empty(t('Aucun produit dans cette catégorie.', 'No products in this category.'), 'tag')); return; }
     // "All": one block per category, in menu order, so the waiter finds a dish by where it sits on the menu.
     const groups = S.cat === 'all'
@@ -448,6 +460,7 @@ async function pos(ctx) {
   }
 
   function addToCart(p) {
+    if (!oneMore(p.id)) return;
     const lines = cart();
     const line = lines.find((l) => l.productId === p.id);
     if (line) line.qty += 1;
@@ -511,7 +524,7 @@ async function pos(ctx) {
         h('span', { class: 'q' },
           h('button', { type: 'button', 'aria-label': t('Diminuer', 'Decrease'), onclick: () => { l.qty -= 1; if (l.qty < 1) lines.splice(idx, 1); renderTicket(); } }, '−'),
           h('b', { style: { minWidth: '22px', textAlign: 'center' } }, l.qty),
-          h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty += 1; renderTicket(); } }, '+')),
+          h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { if (!oneMore(l.productId)) return; l.qty += 1; renderTicket(); } }, '+')),
         h('input', { class: 'small', style: { gridColumn: '1 / -1', padding: '.4rem .6rem' }, placeholder: cooks ? t('Note pour la cuisine', 'Kitchen note') : t('Note pour le bar', 'Note for the bar'), value: l.note, 'aria-label': t('Note', 'Note'), oninput: (e) => { l.note = e.target.value; } })))) :
         (order ? null : h('p', { class: 'muted small' }, t('Ajoutez des produits depuis le catalogue.', 'Add products from the catalogue.'))),
       h('div', { class: 'totals' },
@@ -549,7 +562,12 @@ async function pos(ctx) {
       toast(isDelivery() ? t(`Livraison ${order.number} envoyée en cuisine`, `Delivery ${order.number} sent to kitchen`) : cooks ? t(`Envoyé en cuisine · ${order.number}`, `Sent to kitchen · ${order.number}`) : t(`Envoyé au bar · ${order.number}`, `Sent to the bar · ${order.number}`));
       await refreshAll();
     } catch (err) {
-      if (err.code !== 'network') { toastError(err); return; }
+      if (err.code !== 'network') {
+        toastError(err);
+        // Someone else took the last ones: the tiles show it at once.
+        if (['insufficient_stock', 'product_unavailable'].includes(err.code)) { try { S.products = await get(`${base}/products`); renderProducts(); } catch { /* next round */ } }
+        return;
+      }
       // No network: the order stays on this phone and leaves for the kitchen when it comes back.
       const place = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? t('À emporter', 'Takeaway') : (selectedTable()?.name || '');
       const total = round2(cartTotals().total + (isDelivery() ? Number(S.delivery.fee) || 0 : 0));
@@ -618,7 +636,12 @@ async function pos(ctx) {
   ctl.onLeave(() => window.removeEventListener('sika:outbox-sent', onSent));
   ctl.every(async () => {
     // Refresh table statuses without wiping what the server has not seen yet.
-    try { S.plan = await get(`${base}/plan`); renderTabs(); } catch { /* ignore */ }
+    try {
+      const [plan, products] = await Promise.all([get(`${base}/plan`), get(`${base}/products`)]);
+      S.plan = plan;
+      renderTabs();
+      if (JSON.stringify(products) !== JSON.stringify(S.products)) { S.products = products; renderProducts(); }
+    } catch { /* ignore */ }
   }, 20000);
 }
 

@@ -3345,3 +3345,11 @@ body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #17171
 .qr-page.gx .gx-drop { min-height: 40px; padding: 0 .9rem; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }
 .qr-page.gx :is(.gx-show, .gx-feature).out { box-shadow: none; background: color-mix(in srgb, var(--ink) 5%, var(--qr-surface)); }
 .qr-page.gx :is(.gx-show, .gx-feature).out :is(b, p, .gx-show-sold, .gx-bigprice) { color: var(--ink); opacity: .62; }
+
+/* Order taking: what is finished reads at once, what is nearly finished says how many are left. */
+.product.out { opacity: 1; background: color-mix(in srgb, var(--ink) 5%, var(--white)); }
+.product.out img { filter: grayscale(1); opacity: .55; }
+.product.out b { color: var(--muted); }
+.product-out { margin-top: auto; color: var(--danger); font-size: .88rem; font-weight: 600; }
+.product-left { color: var(--muted); font-size: .78rem; }
+.field-bool > small { display: block; margin: -.2rem 0 .5rem; }

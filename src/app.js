@@ -952,7 +952,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return store.list(storageKey(ctx.params.mod, ctx.params.coll), ctx.company.id)
       .filter((r) => !q || Object.values(r).some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
       .sort(newestFirst)
-      .map((r) => summarise(def, r));
+      .map((r) => summarise(def, r))
+      .map(def.present ? def.present(store, ctx.company) : (r) => r);
   });
 
   router.add('POST', '/api/m/:mod/:coll', (ctx) => {

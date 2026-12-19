@@ -8,6 +8,8 @@ const EXTRA_LABELS = {
   customName: { fr: 'Client', en: 'Customer' },
   createdAt: { fr: 'Créée le', en: 'Created' },
   sortOrder: { fr: 'Ordre', en: 'Order' },
+  stockLeft: { fr: 'Stock', en: 'Stock' },
+  usedBy: { fr: 'Article de la carte', en: 'Menu item' },
 };
 const TONES = {
   active: 'ok', planned: '', ongoing: 'ok', finished: 'grey', cancelled: 'danger', left: 'grey', leave: 'warn',
@@ -16,22 +18,25 @@ const TONES = {
 
 export const recordName = (rec) => rec.name || rec.title || rec.label || rec.number || rec.id;
 
-export async function crudPage({ content, mod, page }) {
+export async function crudPage({ content, mod, page, ctl }) {
   const def = mod.collections[page];
   const base = `/api/m/${mod.id}/${page}`;
   const canWrite = !!def.canWrite;
   const fieldByName = Object.fromEntries(def.fields.map((f) => [f.name, f]));
-  const columns = (def.list && def.list.length ? def.list : def.fields.slice(0, 4).map((f) => f.name));
+  const columns = (def.list && def.list.length ? def.list : def.fields.slice(0, 4).map((f) => f.name))
+    .filter((name) => name !== 'stockLeft' || !mod.collections.stock?.locked);
 
   // Reference lookups (e.g. product → category name)
   const refMaps = {};
   const refOptions = {};
+  let stockQty = new Map(); // stock item → quantity left
   async function loadRefs() {
     const refFields = def.fields.filter((f) => f.type === 'ref' && f.ref);
     await Promise.all(refFields.map(async (f) => {
       const target = mod.collections[f.ref];
       if (!target?.canRead) return;
       const list = await get(`/api/m/${mod.id}/${f.ref}`);
+      if (f.ref === 'stock') stockQty = new Map(list.map((r) => [r.id, r.qty]));
       refMaps[f.name] = new Map(list.map((r) => [r.id, recordName(r)]));
       refOptions[f.name] = list.map((r) => ({ id: r.id, name: recordName(r) })).sort((a, b) => a.name.localeCompare(b.name));
     }));
@@ -44,6 +49,8 @@ export async function crudPage({ content, mod, page }) {
     const value = rec[name];
     if (name === 'createdAt') return fmtDateTime(value);
     if (name === 'customName') return value || '—';
+    if (name === 'stockLeft') return value == null ? badge(t('Non suivi', 'Not followed'), 'grey') : value < 1 ? badge(t('Épuisé', 'Sold out'), 'danger') : String(value);
+    if (name === 'usedBy') return value?.length ? value.join(', ') : badge(t('Relié à aucun article', 'Linked to no item'), 'warn');
     if (!f) return MONEY.has(name) && typeof value === 'number' ? fmtMoney(value) : (value ?? '—');
     if (value === null || value === undefined || value === '') return '—';
     switch (f.type) {
@@ -57,8 +64,8 @@ export async function crudPage({ content, mod, page }) {
       case 'date': return fmtDate(value);
       case 'number':
         if (MONEY.has(name)) return fmtMoney(value);
-        if (name === 'qty' && rec.minQty !== undefined && rec.qty <= rec.minQty && rec.minQty > 0) {
-          return h('span', {}, value, ' ', badge(t('Stock bas', 'Low stock'), 'danger'));
+        if (name === 'qty' && rec.qty <= (rec.minQty || 0)) {
+          return h('span', {}, value, ' ', badge(rec.qty > 0 ? t('Stock bas', 'Low stock') : t('Épuisé', 'Sold out'), 'danger'));
         }
         return value;
       case 'file':
@@ -118,15 +125,18 @@ export async function crudPage({ content, mod, page }) {
           h('button', { class: 'icon-btn', type: 'button', title: t('Supprimer', 'Delete'), 'aria-label': t('Supprimer', 'Delete'), onclick: () => removeRow(r) }, icon('trash'))),
       });
     }
-    const lowStock = (r) => (r.minQty > 0 && r.qty <= r.minQty ? 'row-alert' : '');
+    const lowStock = (r) => (page === 'stock' && r.qty <= (r.minQty || 0) ? 'row-alert' : '');
     clear(listHost).append(table(cols, rows, { rowClass: lowStock, rowKey: (r) => r.id }));
   }
 
-  async function load() {
+  async function load({ quiet = false } = {}) {
     try {
-      rows = await get(`${base}${search ? `?q=${encodeURIComponent(search)}` : ''}`);
+      const next = await get(`${base}${search ? `?q=${encodeURIComponent(search)}` : ''}`);
+      if (quiet && JSON.stringify(next) === JSON.stringify(rows)) return;
+      rows = next;
       renderList();
     } catch (err) {
+      if (quiet) return; // no network: what is on screen stays
       clear(listHost).append(empty(err.message));
     }
   }
@@ -142,6 +152,7 @@ export async function crudPage({ content, mod, page }) {
         if (f?.type === 'select') v = (f.options || []).find((o) => o.v === v) ? lbl(f.options.find((o) => o.v === v)) : v;
         if (f?.type === 'bool') v = v ? t('Oui', 'Yes') : t('Non', 'No');
         if (f?.type === 'file') v = r[name]?.name || '';
+        if (Array.isArray(v)) v = v.join(', ');
         return csvEscape(v);
       }).join(','));
     }
@@ -149,11 +160,42 @@ export async function crudPage({ content, mod, page }) {
   }
 
   // ---- create / edit --------------------------------------------------------------------
-  function openForm(existing) {
+  // Following the stock of a product: one switch, then how many are left. The stock item is created with it.
+  const STOCK_FIELDS = ['stockItemId', 'stockQty', 'qtyPerUnit'];
+  const hasStock = page === 'products' && !!fieldByName.stockQty;
+  const canStock = hasStock && !!mod.collections.stock?.canWrite && !mod.collections.stock.locked;
+  function stockBlock(form, existing) {
+    const { stockItemId: item, stockQty: left, qtyPerUnit: per } = form.controls;
+    const parts = STOCK_FIELDS.map((k) => form.controls[k].closest('label'));
+    const on = h('input', { type: 'checkbox', checked: !!existing?.stockItemId });
+    const row = h('label', { class: 'field field-bool wide' }, h('span', { class: 'check switch' }, on, h('span', {}, t('Suivre le stock', 'Follow the stock'))),
+      h('small', { class: 'muted' }, t('Le stock baisse à chaque vente, et l’article est marqué « Épuisé » à zéro.', 'The stock goes down with each sale, and the item is marked “Sold out” at zero.')));
+    if (item.options[0]) item.options[0].textContent = t('Nouveau, créé avec cet article', 'New, created with this item');
+    const known = () => (item.value ? stockQty.get(item.value) ?? '' : '');
+    const draw = () => { for (const el of parts) el.classList.toggle('hidden', !on.checked); };
+    on.onchange = draw;
+    left.addEventListener('input', () => form.clearErrors());
+    item.onchange = () => { left.value = known(); };
+    left.value = known();
+    if (!per.value) per.value = 1;
+    parts[0].before(row);
+    draw();
+    /** Puts what must be saved in `data`; false when the quantity is missing. */
+    return (data) => {
+      if (!on.checked) { data.stockItemId = null; delete data.stockQty; delete data.qtyPerUnit; return true; }
+      if (data.stockQty == null) return false;
+      if (item.value && data.stockQty === known()) delete data.stockQty; // not changed: sales made meanwhile are kept
+      return true;
+    };
+  }
+
+  async function openForm(existing) {
+    if (canStock) await loadRefs().catch(() => {}); // quantities as they are now
     const fileField = def.fields.find((f) => f.type === 'file');
     // A picture already there is shown in the tile where it is changed.
     const kept = fileField?.image && existing?.[fileField.name]?.hasData ? `/api/public/${mod.id}/${state.meta.company.id}/image/product/${existing.id}?v=${encodeURIComponent(existing.updatedAt || '')}` : '';
-    const form = formFor(def.fields.map((f) => (f === fileField ? { ...f, current: kept } : f)), existing || {}, refOptions);
+    const form = formFor(def.fields.filter((f) => !hasStock || canStock || !STOCK_FIELDS.includes(f.name)).map((f) => (f === fileField ? { ...f, current: kept } : f)), existing || {}, refOptions);
+    const readStock = canStock ? stockBlock(form, existing) : null;
     const fileInput = fileField ? form.controls[fileField.name] : null;
     const saveBtn = h('button', { class: 'btn btn-primary', type: 'button' }, t('Enregistrer', 'Save'));
     const cancelBtn = h('button', { class: 'btn', type: 'button' }, t('Annuler', 'Cancel'));
@@ -169,6 +211,9 @@ export async function crudPage({ content, mod, page }) {
       saveBtn.disabled = true;
       try {
         const data = form.collect();
+        if (readStock && !readStock(data)) { form.setError({ stockQty: 'required' }); form.controls.stockQty.focus(); return; }
+        // Only what was changed is sent: a sale made while the form was open is never undone.
+        if (existing) for (const [k, v] of Object.entries(data)) if ((v === '' ? null : v) === (existing[k] ?? null)) delete data[k];
         if (fileField) {
           const file = fileField.image ? await readImageField(fileInput) : await readFileField(fileInput);
           if (file) data[fileField.name] = file;
@@ -199,4 +244,6 @@ export async function crudPage({ content, mod, page }) {
 
   await loadRefs();
   await load();
+  // Sales made meanwhile show by themselves.
+  if (page === 'stock' || page === 'products') ctl?.every(() => { if (!document.hidden) load({ quiet: true }); }, 15000);
 }
