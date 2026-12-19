@@ -3061,9 +3061,7 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .cx-row-foot .cx-price { white-space: nowrap; }
 
 /* The guest's details, required before any order. */
-.qr-consent.must { padding-top: .6rem; border-top: 1px solid var(--line); }
 .qr-form .is-missing input { border-color: var(--danger); }
-.qr-consent.is-missing { color: color-mix(in srgb, var(--danger) 65%, var(--ink)); }
 .qr-consent input { width: 20px; height: 20px; flex: none; }
 
 /* After a payment on a device without a printer: print, send, or go without. */

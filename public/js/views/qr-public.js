@@ -718,12 +718,10 @@ async function renderGuest(root, route, query, ctl) {
           h('b', {}, p.name),
           h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))))))) : null;
 
-      // First name, phone and the agreement to leave them: required for every order, at the table too.
+      // First name and phone: required for every order, at the table too.
       const keep = (key) => (e) => { e.target.closest('label').classList.remove('is-missing'); cart[key] = e.target.value; writeJson(cartKey, cart); };
       const name = h('input', { maxlength: 60, placeholder: t('Votre prénom', 'Your first name'), autocomplete: 'given-name', required: true, value: cart.name || '', oninput: keep('name') });
       const phone = h('input', { type: 'tel', maxlength: 20, placeholder: t('Ex. 06 444 22 11', 'E.g. 06 444 22 11'), autocomplete: 'tel', inputmode: 'tel', required: true, value: cart.phone || '', oninput: keep('phone') });
-      const ok = h('input', { type: 'checkbox', required: true, checked: !!cart.agree, onchange: () => { cart.agree = ok.checked; agree.classList.remove('is-missing'); writeJson(cartKey, cart); } });
-      const agree = h('label', { class: 'qr-consent must' }, ok, h('span', {}, t(`J’accepte de laisser mon prénom et mon numéro à ${menu.company.name} pour ma commande.`, `I agree to leave my first name and number with ${menu.company.name} for my order.`)));
       const sms = h('input', { type: 'checkbox', checked: !!cart.sms, onchange: () => { cart.sms = sms.checked; writeJson(cartKey, cart); } });
       const consent = menu.collectCustomers ? h('label', { class: 'qr-consent' }, sms, h('span', {}, t(`J’accepte de recevoir les offres de ${menu.company.name} par SMS. Je peux arrêter à tout moment en répondant STOP.`,
         `I agree to receive offers from ${menu.company.name} by SMS. I can stop at any time by replying STOP.`))) : null;
@@ -801,7 +799,6 @@ async function renderGuest(root, route, query, ctl) {
         h('div', { class: 'qr-card qr-form gx-contact' },
           field(t('Prénom', 'First name'), name),
           field(t('Téléphone (pour vous joindre)', 'Phone (to reach you)'), phone),
-          agree,
           consent),
         h('div', { class: 'gx-step' }, h('h2', {}, t('Paiement', 'Payment'))),
         away() && !allowCounter ? h('p', { class: 'gx-hint' }, icon('lock'), t('Paiement d’avance : votre commande part en préparation dès que l’établissement a reçu votre paiement.', 'Paid in advance: your order is prepared as soon as the venue has received your payment.')) : null,
@@ -837,7 +834,6 @@ async function renderGuest(root, route, query, ctl) {
     const noPhone = (cart.phone || '').replace(/\D/g, '').length < 6;
     if (noName) miss.push(t('votre prénom', 'your first name'));
     if (noPhone) miss.push(t('votre téléphone', 'your phone'));
-    if (!cart.agree) miss.push(t('votre accord pour laisser vos coordonnées', 'your agreement to leave your details'));
     if (away()) {
       if (mode === 'delivery' && byDistance() && !cart.loc) { toast(t('Choisissez l’adresse de livraison sur la carte.', 'Choose the delivery address on the map.'), 'err'); return; }
       if (mode === 'delivery' && !byDistance() && !zoneOf()) miss.push(t('la zone de livraison', 'the delivery area'));
@@ -846,7 +842,7 @@ async function renderGuest(root, route, query, ctl) {
     if (miss.length) {
       // Show where: what is missing turns red, and the first one comes into view.
       const boxes = [...document.querySelectorAll('.gx-contact label')];
-      [noName, noPhone, !cart.agree].forEach((bad, i) => boxes[i]?.classList.toggle('is-missing', bad));
+      [noName, noPhone].forEach((bad, i) => boxes[i]?.classList.toggle('is-missing', bad));
       const firstBad = boxes.find((x) => x.classList.contains('is-missing'));
       if (firstBad) { firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' }); firstBad.querySelector('input').focus({ preventScroll: true }); }
       toast(t(`Il manque ${miss.join(', ')}.`, `Missing: ${miss.join(', ')}.`), 'err');
@@ -859,9 +855,9 @@ async function renderGuest(root, route, query, ctl) {
     const items = cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note }));
     const customer = { name: (cart.name || '').trim(), phone: (cart.phone || '').trim(), smsConsent: !!cart.sms };
     const payload = away()
-      ? { mode, clientKey, consent: true, ...(online ? {} : { tableId, visit: pass }), payment: cart.pay, items, customer,
+      ? { mode, clientKey, ...(online ? {} : { tableId, visit: pass }), payment: cart.pay, items, customer,
         ...(mode === 'delivery' ? { delivery: { ...(byDistance() ? {} : { zoneId: cart.zoneId }), address: ((cart.loc ? cart.landmark : cart.address) || '').trim(), ...(cart.loc ? { location: cart.loc, label: cart.locLabel || '' } : {}) } } : {}) }
-      : { tableId, visit: pass, clientKey, consent: true, customerName: customer.name, payment: cart.pay || 'counter', items, customer };
+      : { tableId, visit: pass, clientKey, customerName: customer.name, payment: cart.pay || 'counter', items, customer };
     try {
       const res = await fetch(`${api}/order`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const body = await res.json().catch(() => null);

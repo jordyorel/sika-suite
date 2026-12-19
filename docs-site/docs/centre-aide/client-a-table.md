@@ -32,7 +32,7 @@ En touchant la photo, il ouvre le plat. **1** Il écrit une demande particulièr
 
 </div>
 
-Avant d'envoyer, il indique son prénom et son numéro de téléphone, et accepte de vous les laisser. C'est obligatoire : sans cela, la commande ne part pas. Recevoir vos offres par SMS reste son choix.
+Avant d'envoyer, il indique son prénom et son numéro de téléphone. C'est obligatoire : sans cela, la commande ne part pas. Recevoir vos offres par SMS reste son choix.
 
 </div>
 

@@ -111,8 +111,6 @@ function Contact() {
     <label className="lab">{t('Prénom', 'First name')}<input id="name" className="field" required maxLength={60} autoComplete="given-name" placeholder={t('Votre prénom', 'Your first name')} value={cart.name || ''} onChange={(e) => g.update({ name: e.target.value })} /></label>
     <label className="lab"><span>{t('Téléphone (pour vous joindre)', 'Phone (to reach you)')}</span>
       <input id="phone" className="field" required type="tel" inputMode="tel" maxLength={20} autoComplete="tel" placeholder={t('Ex. 06 444 22 11', 'E.g. 06 444 22 11')} value={cart.phone || ''} onChange={(e) => g.update({ phone: e.target.value })} /></label>
-    <label className="chk"><input id="agree" type="checkbox" required checked={!!cart.agree} onChange={(e) => g.update({ agree: e.target.checked })} />
-      <span>{t(`J’accepte de laisser mon prénom et mon numéro à ${menu.company.name} pour ma commande.`, `I agree to leave my first name and number with ${menu.company.name} for my order.`)}</span></label>
     {menu.collectCustomers ? <label className="chk"><input type="checkbox" checked={!!cart.sms} onChange={(e) => g.update({ sms: e.target.checked })} />
       <span>{t(`J’accepte de recevoir les offres de ${menu.company.name} par SMS. Je peux arrêter à tout moment en répondant STOP.`, `I agree to receive offers from ${menu.company.name} by SMS. I can stop at any time by replying STOP.`)}</span></label> : null}
   </div>;
@@ -188,7 +186,6 @@ export function CartScreen() {
     const noPhone = phone.replace(/\D/g, '').length < 6;
     if (noName) miss.push(t('votre prénom', 'your first name'));
     if (noPhone) miss.push(t('votre téléphone', 'your phone'));
-    if (!cart.agree) miss.push(t('votre accord pour laisser vos coordonnées', 'your agreement to leave your details'));
     if (away) {
       if (mode === 'delivery') {
         if (g.byDistance && !cart.loc) { toast(t('Choisissez l’adresse de livraison sur la carte.', 'Choose the delivery address on the map.'), 'err'); return; }
@@ -197,7 +194,7 @@ export function CartScreen() {
       }
     }
     if (miss.length) {
-      const bad = noName ? 'name' : noPhone ? 'phone' : !cart.agree ? 'agree' : '';
+      const bad = noName ? 'name' : noPhone ? 'phone' : '';
       if (bad) { const el = document.getElementById(bad); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); }
       toast(t(`Il manque ${miss.join(', ')}.`, `Missing: ${miss.join(', ')}.`), 'err');
       return;
@@ -210,9 +207,9 @@ export function CartScreen() {
     const items = cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note }));
     const customer = { name, phone, smsConsent: !!cart.sms };
     const body = away
-      ? { mode, clientKey, consent: true, ...(online ? {} : { tableId, visit: pass }), payment: pay, items, customer,
+      ? { mode, clientKey, ...(online ? {} : { tableId, visit: pass }), payment: pay, items, customer,
         ...(mode === 'delivery' ? { delivery: { ...(g.byDistance ? {} : { zoneId: g.zoneId }), address: place, ...(cart.loc ? { location: cart.loc, label: cart.locLabel || '' } : {}) } } : {}) }
-      : { tableId, visit: pass, clientKey, consent: true, customerName: name, payment: pay, items, customer };
+      : { tableId, visit: pass, clientKey, customerName: name, payment: pay, items, customer };
     try {
       const r = await request<{ trackingKey: string; number: string; tableName: string | null; batch: Order }>(`${g.api}/order`, { body });
       const list = g.myOrders().filter((o) => o.key !== r.trackingKey);

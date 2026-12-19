@@ -146,7 +146,7 @@ Scannez le QR d'une table avec l'appareil photo : la carte s'ouvre.
 
 [![Panier sur téléphone : « Payer sur place » et bouton « Envoyer ma commande »](/img/guide/07-tel-panier.webp)](/img/guide/07-tel-panier.webp)
 
-Indiquez votre prénom et votre téléphone, puis cochez l'accord : c'est obligatoire. **1** Choisissez **Payer sur place**. **2** Appuyez sur **Envoyer ma commande**.
+Indiquez votre prénom et votre téléphone : c'est obligatoire. **1** Choisissez **Payer sur place**. **2** Appuyez sur **Envoyer ma commande**.
 
 </div>
 
