@@ -6,7 +6,7 @@ import { Icon } from '../ui';
 
 const MODE_ICON: Record<Mode, string> = { table: 'table', takeaway: 'bag', delivery: 'scooter' };
 const modeName = (m: Mode, online: boolean) => ({
-  table: t('Sur place', 'Eat in'),
+  table: t('Sur place', 'For here'),
   takeaway: online ? t('Je passe la chercher', 'I’ll pick it up') : t('À emporter', 'Takeaway'),
   delivery: t('Livraison', 'Delivery'),
 }[m]);

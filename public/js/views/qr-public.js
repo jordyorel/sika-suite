@@ -556,7 +556,7 @@ async function renderGuest(root, route, query, ctl) {
   }
   function modeLabel(m) {
     return {
-      table: [t('Sur place', 'Eat in'), 'dinein'],
+      table: [t('Sur place', 'For here'), 'dinein'],
       takeaway: online ? [t('Je passe la chercher', 'I’ll pick it up'), 'bag'] : [t('À emporter', 'Takeaway'), 'bag'],
       delivery: [t('Livraison', 'Delivery'), 'scooter'],
     }[m];
@@ -758,7 +758,7 @@ async function renderGuest(root, route, query, ctl) {
             h('button', { type: 'button', 'aria-label': l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease'), onclick: () => { if (l.qty <= 1) cart.lines.splice(idx, 1); else l.qty -= 1; saveCart(); draw(); } }, l.qty <= 1 ? icon('trash') : '−'),
             h('b', {}, String(l.qty)),
             h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
-      }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), drinksOnly ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')));
+      }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), t('Ajouter autre chose', 'Add something else')));
 
       // First name and phone: required for every order, at the table too.
       const keep = (key) => (e) => { e.target.closest('label').classList.remove('is-missing'); cart[key] = e.target.value; writeJson(cartKey, cart); };

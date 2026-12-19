@@ -37,7 +37,7 @@ const TABS = [
 const MODES = [
   ['delivery', 'scooter', ['Livraison', 'Delivery']],
   ['takeaway', 'bag', ['À emporter', 'Takeaway']],
-  ['dine_in', 'table', ['Sur place', 'Eat in']],
+  ['dine_in', 'table', ['Sur place', 'For here']],
 ];
 const KINDS = [
   ['restaurant', 'kitchen', ['Restaurants', 'Restaurants'], ['restaurant']],

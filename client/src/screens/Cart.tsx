@@ -216,7 +216,7 @@ export function CartScreen() {
               <Stepper qty={l.qty} minusLabel={l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => g.setQty(idx, l.qty - 1)} onPlus={() => g.setQty(idx, l.qty + 1)} />
             </div>;
           })}
-          <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{drinksOnly(menu) ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')}</button>
+          <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{t('Ajouter autre chose', 'Add something else')}</button>
         </div>
         <Ideas title={t('Avec ça ?', 'Anything else?')} items={cart.lines.map((l) => l.productId)} />
         <Contact />
