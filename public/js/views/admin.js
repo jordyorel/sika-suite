@@ -13,12 +13,13 @@ const PERM_AREAS = {
   hr: { fr: 'Ressources humaines', en: 'Human resources' }, supervise: { fr: 'Supervision', en: 'Supervision' },
   settings: { fr: 'Paramètres de l’établissement', en: 'Venue settings' }, users: { fr: 'Équipe & accès', en: 'Team & access' },
 };
-const MODULE_NAMES = { restaurant: { fr: 'Restaurant', en: 'Restaurant' }, bar: { fr: 'Bar', en: 'Bar' } };
+/** The kind of venue as its owner chose it ("Boîte de nuit"), never the name of the engine behind it. */
+const moduleOf = (id) => state.meta?.modules.find((m) => m.id === id);
 
 export function permLabel(p) {
   if (p === '*') return t('Accès total', 'Full access');
   const [mod, area] = p.split('.');
-  const modName = lbl(MODULE_NAMES[mod]) || mod;
+  const modName = lbl(moduleOf(mod)?.name) || mod;
   if (area === '*') return `${t('Tous les droits', 'All rights')} · ${modName}`;
   return `${lbl(PERM_AREAS[area]) || area} · ${modName}`;
 }
@@ -40,7 +41,7 @@ export async function supervisionPage({ content, ctl }) {
       live, stamp),
     onlineKpi,
     h('div', { class: 'grid-2' },
-      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Indicateurs par module', 'KPIs by module'))), modulesHost),
+      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Indicateurs de l’établissement', 'Venue figures'))), modulesHost),
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Activité récente', 'Recent activity'))), activityHost)),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Équipe', 'Team'))), membersHost));
 
@@ -53,16 +54,18 @@ export async function supervisionPage({ content, ctl }) {
         ...s.modules.map((m) => {
           const rev = m.kpis.find((k) => k.key === 'revenueToday' || k.key === 'revenueMonth');
           return rev ? kpi({
-            label: `${lbl(m.name)} · ${lbl(rev.label)}`, value: fmtMoney(rev.value),
-            iconName: m.id === 'bar' ? 'cocktail' : 'cake',
+            label: `${m.name} · ${lbl(rev.label)}`, value: fmtMoney(rev.value),
+            iconName: 'cash',
           }) : null;
         }));
       clear(modulesHost).append(...s.modules.map((m) => h('div', { style: { padding: '.8rem', borderRadius: '14px', background: 'var(--p-50)', border: '1px solid var(--p-100)' } },
-        h('b', {}, lbl(m.name)),
+        h('b', {}, m.name), h('div', { class: 'small muted' }, lbl(m.type)),
         h('div', { class: 'grid-auto', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '.6rem', marginTop: '.5rem' } },
           ...m.kpis.map((k) => h('div', {},
             h('div', { class: 'small muted' }, lbl(k.label)),
-            h('div', { style: { fontWeight: 800, fontSize: '1.15rem', color: k.alert ? 'var(--danger)' : 'var(--ink)' } }, k.money ? fmtMoney(k.value) : String(k.value))))))));
+            h('div', { style: { fontWeight: 800, fontSize: '1.15rem', color: k.alert ? 'var(--danger)' : 'var(--ink)' } }, k.money ? fmtMoney(k.value) : String(k.value))))),
+        m.occupiedTables.length ? h('div', { class: 'sup-tables' }, ...m.occupiedTables.map((x) => h('span', {}, h('b', {}, x.name), ' ',
+          x.total != null ? fmtMoney(x.total) : t('client présent', 'guest here')))) : null)));
       clear(membersHost).append(table([
         { label: t('Nom', 'Name'), render: (u) => h('span', { class: 'gap' }, h('span', { class: `dot${u.online && u.active ? ' on' : ''}` }), u.name) },
         { label: t('Rôle', 'Role'), render: (u) => lbl(ROLE_LABEL[u.role]) || u.role },
@@ -92,7 +95,8 @@ function actionLabel(a) {
     'company.updated': t('a modifié l’établissement', 'updated the venue'), 'company.created': t('a créé l’établissement', 'created the venue'),
   };
   if (map[a]) return map[a];
-  if (a.startsWith('order.item_')) return t(`a mis à jour un article (${a.slice(11)})`, `updated an item (${a.slice(11)})`);
+  const step = { new: ['nouveau', 'new'], preparing: ['en préparation', 'preparing'], ready: ['prêt', 'ready'], served: ['servi', 'served'], cancelled: ['annulé', 'cancelled'] }[a.slice(11)];
+  if (a.startsWith('order.item_')) return t(`a mis à jour un article (${step?.[0] || a.slice(11)})`, `updated an item (${step?.[1] || a.slice(11)})`);
   return a;
 }
 
@@ -116,7 +120,7 @@ export async function membersPage({ content, user }) {
       h('div', { class: 'grid-auto', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' } },
         ...meta.roles.map((r) => h('div', { style: { border: '1px solid var(--line)', borderRadius: '14px', padding: '.9rem' } },
           h('b', {}, lbl(r.label)),
-          h('div', { class: 'stack', style: { marginTop: '.45rem' } }, ...(ROLE_PERMS[r.id] || []).map((p) => h('div', { class: 'small' }, '✓ ', permLabel(p)))))))));
+          h('div', { class: 'stack', style: { marginTop: '.45rem' } }, ...(ROLE_PERMS[r.id] || []).filter((p) => !/^(restaurant|bar)\./.test(p) || moduleOf(p.split('.')[0])).map((p) => h('div', { class: 'small' }, '✓ ', permLabel(p)))))))));
 
   async function refresh() {
     try {

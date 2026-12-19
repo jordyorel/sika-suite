@@ -15,6 +15,8 @@ import { Orders } from './screens/Orders';
 import { ReviewsScreen } from './screens/Reviews';
 
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
+const HERE_EVERY = 60_000; // a guest at a table: the venue is told that the page is still open
+let hereAt = 0;
 const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache: { key: string; at: number; data: Menu } | null = null;
@@ -169,6 +171,18 @@ export function Guest({ route, query, onPassLost }: { route: Route; query: Recor
       setMenu(data);
     } catch { /* no network: tried again */ }
   };
+  useEffect(() => {
+    if (!route.tableId || !route.pass) return undefined;
+    const here = () => {
+      if (document.hidden || Date.now() - hereAt < HERE_EVERY - 5000) return;
+      hereAt = Date.now();
+      request(`/api/public/${enc(route.mod)}/${enc(route.cid)}/here`, { body: { tableId: route.tableId, visit: route.pass } }).catch(() => {});
+    };
+    here();
+    const beat = setInterval(here, HERE_EVERY);
+    document.addEventListener('visibilitychange', here);
+    return () => { clearInterval(beat); document.removeEventListener('visibilitychange', here); };
+  }, [cacheKey, route.pass]);
   const watching = !route.screen || route.screen === 'panier';
   useEffect(() => {
     if (!watching) return undefined;

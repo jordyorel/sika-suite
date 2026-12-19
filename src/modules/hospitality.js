@@ -675,11 +675,27 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return out;
   }
 
+  /**
+   * Guests at a table without an open order yet (or any more): their phone, let in by the table's QR,
+   * says it is still on the page about once a minute. Kept with the venue's data, so it survives a restart.
+   */
+  const PRESENT_MS = 5 * 60e3;
+  function guestHere(store, cid, tableId) {
+    const seen = store.find(S('presence'), cid, tableId);
+    if (seen && Date.now() - Date.parse(seen.at) < 30e3) return; // several phones at the table: one is enough
+    store.save(S('presence'), { id: tableId, companyId: cid, at: new Date().toISOString() });
+  }
+  const guestTables = (store, cid) => new Set(store.list(S('presence'), cid, (p) => Date.now() - Date.parse(p.at) < PRESENT_MS).map((p) => p.id));
+
   function summary(store, company) {
     const cid = company.id;
     const open = openOrdersOf(store, cid);
     const tables = store.list(S('tables'), cid);
-    const occupiedIds = new Set(open.map((o) => o.tableId).filter(Boolean));
+    const orderOf = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId, o]));
+    const guests = guestTables(store, cid);
+    const occupiedTables = tables.filter((x) => orderOf.has(x.id) || guests.has(x.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }))
+      .map((x) => ({ id: x.id, name: x.name, guest: guests.has(x.id), total: orderOf.get(x.id)?.total ?? null }));
     const t = today();
     const paidToday = store.list(S('orders'), cid, (o) => o.status === 'paid' && (o.closedAt || '').slice(0, 10) === t);
     const lowStockItems = store.list(S('stock'), cid, isLow)
@@ -691,13 +707,13 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       { key: 'openOrders', label: { fr: 'Commandes en cours', en: 'Orders in progress' }, value: open.length - toCollect.length },
       { key: 'toCollect', label: { fr: 'Servies, à encaisser', en: 'Served, to collect' }, value: toCollect.length, alert: toCollect.length > 0 },
       { key: 'openValue', label: { fr: 'Valeur en cours', en: 'Open value' }, value: round2(open.reduce((s, o) => s + o.total, 0)), money: true },
-      { key: 'occupied', label: { fr: 'Tables occupées', en: 'Occupied tables' }, value: `${occupiedIds.size}/${tables.length}` },
+      { key: 'occupied', label: { fr: 'Tables occupées', en: 'Occupied tables' }, value: `${occupiedTables.length}/${tables.length}` },
       { key: 'revenueToday', label: { fr: 'Encaissé aujourd’hui', en: 'Collected today' }, value: round2(paidToday.reduce((s, o) => s + o.total, 0)), money: true },
       { key: 'ordersToday', label: { fr: 'Factures du jour', en: 'Invoices today' }, value: paidToday.length },
       { key: 'kitchen', label: { fr: 'Articles en attente', en: 'Items pending' }, value: pending },
       { key: 'lowStock', label: { fr: 'Alertes de stock', en: 'Stock alerts' }, value: lowStockItems.length, alert: lowStockItems.length > 0 },
     ];
-    return { kpis, lowStockItems: lowStockItems.slice(0, 8) };
+    return { kpis, occupiedTables, lowStockItems: lowStockItems.slice(0, 8) };
   }
 
   // ---------- authenticated routes ------------------------------------------------------
@@ -764,6 +780,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const cid = ctx.company.id;
       const open = openOrdersOf(ctx.store, cid);
       const byTable = new Map(open.filter((o) => o.tableId).map((o) => [o.tableId, o]));
+      const guests = guestTables(ctx.store, cid);
       const products = new Map(ctx.store.list(S('products'), cid).map((p) => [p.id, p]));
       // Bottle service: bottles served at the table (and on their way).
       const bottlesOf = (o) => (o ? o.items.filter((i) => i.status !== 'cancelled' && (i.kind || products.get(i.productId)?.kind) === 'bottle').reduce((n, i) => n + i.qty, 0) : 0);
@@ -773,7 +790,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
           const o = byTable.get(t.id);
           return {
             id: t.id, name: t.name, zone: t.zone || '', seats: t.seats || 0, vip: !!t.vip,
-            status: o ? 'occupied' : 'free',
+            status: o || guests.has(t.id) ? 'occupied' : 'free', guest: guests.has(t.id),
             orderId: o?.id || null, orderNumber: o?.number || null,
             total: o ? o.total : 0, openedAt: o?.openedAt || null,
             bottles: bottlesOf(o),
@@ -1813,8 +1830,16 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     // Called by the page when it is opened from the printed QR (/t/…).
     r.add('GET', `${pub}/:cid/visit`, (ctx) => {
       const c = company(ctx.store, ctx.params.cid);
-      resolveTable(ctx.store, c, ctx.query.table);
+      guestHere(ctx.store, c.id, resolveTable(ctx.store, c, ctx.query.table).id);
       return issueVisit(ctx.store, c.id, String(ctx.query.table));
+    }, { public: true });
+    // The page is still open on the phone of a guest at the table: the table shows as occupied.
+    r.add('POST', `${pub}/:cid/here`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      const { tableId, visit } = ctx.body || {};
+      needOnSite(ctx, c, { tableId, visit });
+      guestHere(ctx.store, c.id, resolveTable(ctx.store, c, tableId).id);
+      return { ok: true };
     }, { public: true });
 
     // What to offer next to the items of a cart or of an order already sent: ids, best first.

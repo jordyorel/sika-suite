@@ -14,6 +14,8 @@ import { openAddressSheet } from '../address-sheet.js';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
+const HERE_EVERY = 60_000; // a guest at a table: the venue is told that the page is still open
+let hereAt = 0;
 const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache = null; // { key, at, data }
@@ -321,6 +323,17 @@ async function renderGuest(root, route, query, ctl) {
     } catch { /* no network: tried again */ }
   }
   if (age > MENU_TTL && age <= MENU_MAX) refreshMenu({ entering: true });
+  if (tableId && pass) {
+    const here = () => {
+      if (document.hidden || !page.isConnected || Date.now() - hereAt < HERE_EVERY - 5000) return;
+      hereAt = Date.now();
+      fetch(`${api}/here`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tableId, visit: pass }) }).catch(() => {});
+    };
+    here();
+    const beat = setInterval(here, HERE_EVERY);
+    document.addEventListener('visibilitychange', here);
+    ctl.onLeave(() => { clearInterval(beat); document.removeEventListener('visibilitychange', here); });
+  }
   if (!screen || screen === 'panier') {
     const look = () => { if (!document.hidden && page.isConnected) refreshMenu(); };
     const timer = setInterval(() => { if (page.isConnected) look(); else clearInterval(timer); }, MENU_POLL);

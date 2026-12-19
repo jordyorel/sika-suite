@@ -597,6 +597,27 @@ test('supervision: KPIs, presence and activity feed are visible to managers only
   assert.equal(denied.status, 403);
 });
 
+test('a table is occupied while a guest at the table is on the page, even without an order', async () => {
+  const cid = (await call('GET', '/api/auth/me', { token: owner })).body.company.id;
+  const made = (await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'Présence 1', seats: 2 } })).body;
+  const key = made.qrToken;
+  const seen = async () => (await call('GET', '/api/m/restaurant/plan', { token: waiter })).body.find((x) => x.id === made.id);
+  assert.equal((await seen()).status, 'free');
+  // The table's link opened from elsewhere says nothing about the table.
+  assert.equal((await fetch(`${base}/api/public/restaurant/${cid}/menu?table=${key}`)).status, 200);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/here`, { body: { tableId: key, visit: 'faux' } })).status, 403);
+  assert.equal((await seen()).status, 'free');
+  const visit = await visitOf(`/api/public/restaurant/${cid}`, key);
+  assert.equal((await call('POST', `/api/public/restaurant/${cid}/here`, { body: { tableId: key, visit } })).status, 200);
+  assert.deepEqual([(await seen()).status, (await seen()).guest, (await seen()).orderId], ['occupied', true, null]);
+  const sup = (await call('GET', '/api/supervision', { token: owner })).body;
+  const company = (await call('GET', '/api/auth/me', { token: owner })).body.company;
+  assert.equal(sup.modules[0].name, company.name); // the venue's own name
+  assert.equal(sup.modules[0].type.fr, 'Restaurant');
+  assert.ok(sup.modules[0].occupiedTables.some((x) => x.name === 'Présence 1' && x.total === null));
+  await call('DELETE', `/api/m/restaurant/tables/${made.id}`, { token: owner });
+});
+
 test('each role only gets the screens and actions of its job', async () => {
   const meta = async (tok) => (await call('GET', '/api/meta', { token: tok })).body;
   const st = async (tok, m, p, b) => (await call(m, p, { token: tok, body: b })).status;
@@ -850,7 +871,7 @@ test('the guest can cancel only while the kitchen has not started, and never onc
   await call('POST', `/api/public/restaurant/${cid}/track/${kd}/cancel`);
   assert.equal((await call('GET', `/api/m/restaurant/orders/${d.body.id}`, { token: owner })).body.status, 'cancelled');
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
-  assert.equal(plan.body.find((x) => x.id === tb2.body.id).status, 'free');
+  assert.equal(plan.body.find((x) => x.id === tb2.body.id).orderId, null); // no order left (the guest may still be there)
 });
 
 test('guests review a served order once; the venue answers and hides abuse', async () => {
@@ -913,7 +934,7 @@ test('a ticket fully paid by mobile money closes once everything is served', asy
   assert.equal(done.body.status, 'paid');
   assert.ok(done.body.invoiceId);
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
-  assert.equal(plan.body.find((x) => x.id === tb.body.id).status, 'free');
+  assert.equal(plan.body.find((x) => x.id === tb.body.id).orderId, null); // no order left (the guest may still be there)
 });
 
 test('margins per dish: cost from linked stock or typed on the product, kept on each sale', async () => {
@@ -2271,7 +2292,7 @@ test('a demo join link redirects to the page that opens the copy', async () => {
 
 test('an open table order moves to a free table, never onto a busy one', async () => {
   const tables = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body;
-  const free = tables.filter((x) => x.status === 'free');
+  const free = tables.filter((x) => !x.orderId);
   assert.ok(free.length >= 2, 'two free tables');
   const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { tableId: free[0].id, items: [{ productId: ids.prod2, qty: 1 }] } });
   assert.equal(o.status, 201);
@@ -2285,7 +2306,7 @@ test('an open table order moves to a free table, never onto a busy one', async (
   assert.equal(moved.status, 200);
   assert.equal(moved.body.tableId, free[1].id);
   const after = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body;
-  assert.equal(after.find((x) => x.id === free[0].id).status, 'free');
+  assert.equal(after.find((x) => x.id === free[0].id).orderId, null);
   assert.equal(after.find((x) => x.id === free[1].id).orderId, o.body.id);
   await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
 });
@@ -2317,7 +2338,7 @@ test('team: a manager adds and edits floor staff, never an account of their rank
 });
 
 test('restaurant barman: takes orders, but does not take payment', async () => {
-  const free = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body.find((x) => x.status === 'free');
+  const free = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body.find((x) => !x.orderId);
   const o = await call('POST', '/api/m/restaurant/orders', { token: barman, body: { tableId: free.id, items: [{ productId: ids.prod2, qty: 1 }] } });
   assert.equal(o.status, 201);
   assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: barman, body: { payments: [{ method: 'cash', amount: o.body.total }] } })).status, 403);

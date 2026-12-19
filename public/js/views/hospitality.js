@@ -202,7 +202,9 @@ async function plan(ctx) {
     tb.vip ? h('span', { class: 'vip-tag' }, 'VIP') : null,
     h('span', { class: 'tname' }, tb.name),
     h('span', { class: 'tmeta' }, `${tb.seats || 0} ${t('pers.', 'seats')}`),
-    tb.status === 'occupied'
+    tb.status === 'occupied' && !tb.orderId
+      ? [h('span', { class: 'tmeta' }, t('Client présent', 'Guest here')), h('span', { class: 'tmeta' }, t('Pas de commande en cours', 'No open order'))]
+      : tb.status === 'occupied'
       ? [h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`),
         tb.bottles ? h('span', { class: 'tmeta tbottles' }, icon('bottle'), t(`${tb.bottles} bouteille${tb.bottles > 1 ? 's' : ''}`, `${tb.bottles} bottle${tb.bottles > 1 ? 's' : ''}`)) : null,
         h('span', { class: 'amount' }, fmtMoney(tb.total))]
@@ -289,7 +291,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     }, ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, mod.id) });
   }
   function moveTo() {
-    const free = tables.filter((x) => x.status === 'free');
+    const free = tables.filter((x) => !x.orderId); // the guests may already have scanned their new table
     if (!free.length) return toast(t('Aucune table libre pour le moment.', 'No free table right now.'), 'err');
     const sel = h('select', {}, ...free.map((x) => h('option', { value: x.id }, x.zone ? `${x.name} · ${x.zone}` : x.name)));
     const mm = openModal({

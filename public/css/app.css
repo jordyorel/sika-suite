@@ -3353,3 +3353,6 @@ body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #17171
 .product-out { margin-top: auto; color: var(--danger); font-size: .88rem; font-weight: 600; }
 .product-left { color: var(--muted); font-size: .78rem; }
 .field-bool > small { display: block; margin: -.2rem 0 .5rem; }
+/* Supervision: which tables are taken, with the bill so far. */
+.sup-tables { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+.sup-tables span { padding: .3rem .6rem; border-radius: 10px; background: var(--white); border: 1px solid var(--p-200); font-size: .82rem; }

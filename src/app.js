@@ -912,8 +912,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     ctx.feature('supervision');
     const company = ctx.company;
     const modules = enabledModules(company).map((m) => ({
-      id: m.id, name: m.name, color: m.color, icon: m.icon,
-      kpis: m.summary(store, company).kpis,
+      id: m.id, name: company.name, type: ESTABLISHMENT_TYPES[establishmentType(company)].label, color: m.color, icon: m.icon,
+      ...(({ kpis, occupiedTables }) => ({ kpis, occupiedTables }))(m.summary(store, company)),
     }));
     const members = store.listUsers(company.id).sort((a, b) => a.name.localeCompare(b.name)).map(memberView);
     return {
