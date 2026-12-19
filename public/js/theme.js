@@ -56,13 +56,26 @@ export const luminance = (c) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 export const isDark = (c) => luminance(c) < 0.18;
-/** Text colour readable on top of a filled colour. */
-export const onColor = (c) => (luminance(c) > 0.3 ? '#16131f' : '#ffffff');
+/** Text colour readable on top of a filled colour: white when it reads well, else near black. */
+export const onColor = (c) => (1.05 / (luminance(c) + 0.05) >= 4.5 ? '#ffffff' : '#16131f');
 
 /** The colour, darkened only as much as white text on it needs (contrast 4.5). */
 function underWhite(c) {
   let out = c;
   for (let w = 0; 1.05 / (luminance(out) + 0.05) < 4.5 && w < 1; w += 0.05) out = mix(c, '#000000', w);
+  return out;
+}
+
+/** Contrast between two colours, from 1 (the same) to 21 (black on white). */
+export const contrast = (a, b) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+};
+
+/** The colour as text on this background: lightened (or darkened) only as much as reading it needs. */
+function readableOn(c, bg) {
+  let out = c;
+  for (let w = 0.05; contrast(out, bg) < 5 && w <= 1.001; w += 0.05) out = mix(c, isDark(bg) ? '#ffffff' : '#000000', w);
   return out;
 }
 
@@ -92,12 +105,17 @@ export function themeVars(th = {}) {
   // Soft tinted boxes ("Vous êtes à la Table 4"): the main colour, or the second one when the main is near black or white.
   const plain = luminance(t.primary) < 0.02 || luminance(t.primary) > 0.8;
   const tintOf = plain ? t.secondary : t.primary;
+  const tint = dark ? mix(surface, tintOf, 0.22) : mix('#ffffff', tintOf, 0.08);
   const r = RADII[t.radius] || RADII.soft;
   const patternColor = dark ? 'rgba(255,255,255,.12)' : (isDark(t.primary) ? 'rgba(0,0,0,.06)' : `${t.primary}22`);
   return {
     dark,
     vars: {
       '--accent': t.primary,
+      // The main colour for writing, icons and outlines: a black chosen on a dark page would not be seen.
+      '--accent-text': readableOn(t.primary, surface),
+      // Outline of the filled buttons, only when their colour melts into the page.
+      '--accent-edge': contrast(t.primary, surface) < 1.6 ? readableOn(t.primary, surface) : t.primary,
       '--accent-2': t.secondary,
       '--on-accent': onColor(t.primary),
       '--on-accent-2': onColor(t.secondary),
@@ -108,8 +126,8 @@ export function themeVars(th = {}) {
       '--ink-2': dark ? '#d8d4e4' : '#3a3a3a',
       '--muted': dark ? '#a29db5' : '#6b6b6b',
       '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#171717', 0.08),
-      '--tint': dark ? mix(surface, tintOf, 0.22) : mix('#ffffff', tintOf, 0.08),
-      '--tint-ink': dark ? mix(tintOf, '#ffffff', 0.55) : mix(tintOf, '#000000', 0.1),
+      '--tint': tint,
+      '--tint-ink': readableOn(dark ? mix(tintOf, '#ffffff', 0.55) : mix(tintOf, '#000000', 0.1), tint),
       '--p-50': dark ? mix(surface, t.primary, 0.18) : mix('#ffffff', t.primary, 0.08),
       '--hero-end': dark ? mix(t.background, '#000000', 0.2) : mix(t.primary, '#0b0718', 0.65),
       '--qr-title-font': (FONTS[t.font] || FONTS.system).css,

@@ -52,7 +52,7 @@ small { font-size: 13px; color: var(--sub); }
 .ib.go-back .i { width: 28px !important; height: 28px !important; stroke-width: 2.3; }
 .cartbtn { position: relative; }
 .count { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--v); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-weight: 520; }
-.lang { display: flex; padding: 4px; height: 44px; border-radius: 12px; background: var(--card); font-size: 14px; font-weight: 700; flex: none; }
+.lang { display: flex; padding: 3px; height: 40px; border-radius: 12px; background: var(--card); font-size: 14px; font-weight: 700; flex: none; }
 .lang button { width: 36px; border-radius: 8px; text-align: center; color: var(--sub); font-weight: inherit; }
 .lang button[aria-pressed=true] { background: var(--vs); color: var(--vt); font-weight: 750; }
 
