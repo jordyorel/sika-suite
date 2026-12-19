@@ -1279,6 +1279,7 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   /* ---- kitchen / bar board: no tall empty columns ---- */
   .kanban .col { min-height: 0; }
 }
+@media (max-width: 374px) { .tabbar-6 .tab { font-size: .63rem; } }
 @media (max-width: 350px) { .tabbar-6 .tab { font-size: .57rem; letter-spacing: -.01em; } }
 @keyframes cartIn { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
 
