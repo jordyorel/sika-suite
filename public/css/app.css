@@ -3084,10 +3084,32 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .qr-page.gx .gx-upsell-foot { align-self: end; }
 @media (max-width: 350px) { .dp-col > span { font-size: .6rem; letter-spacing: -.02em; } }
 
-/* Guest pages: the back arrow, as bold as the staff app's (same on iPhone and Android). */
-.qr-themed .gx-topbar { padding-left: .5rem; gap: .5rem; }
-.qr-themed .gx-topbar .qr-back { width: 50px; height: 50px; flex: none; margin: -4px 0; padding: 0; border-radius: 14px; color: var(--ink); touch-action: manipulation; }
-.qr-themed .gx-topbar .qr-back svg { width: 34px; height: 34px; stroke-width: 3.2; }
+/* Guest pages: Sika's own buttons (back, language, cart, close, search, quantities) share one weight
+   and one height, close to the staff app's. The colours, fonts and shapes stay the venue's (--qr-*, --accent). */
+.qr-themed .gx-topbar { padding-left: .5rem; gap: .6rem; }
+.qr-themed .gx-topbar .qr-back { width: 46px; height: 46px; flex: none; margin: -2px 0; padding: 0; border-radius: 14px; color: var(--ink); touch-action: manipulation; }
+.qr-themed .gx-topbar .qr-back .ico svg { width: 28px; height: 28px; stroke-width: 2.3; }
 .qr-themed .gx-topbar .qr-back:active { background: var(--qr-surface-2); }
-.as-sheet .as-back { width: 50px; height: 50px; padding: 0; }
-.as-sheet .as-back svg { width: 30px; height: 30px; stroke-width: 3.2; }
+.qr-themed .qr-top-actions { gap: .5rem; }
+.qr-themed .gx-topbar .lang-toggle { border-width: 1.5px; border-radius: 12px; }
+.qr-page.gx .gx-hero .lang-toggle { border-radius: 999px; }
+.qr-themed .lang-toggle button { min-height: 41px; min-width: 38px; padding: .4rem .55rem; font-size: .88rem; font-weight: 700; }
+.qr-themed .gx-topbar .lang-toggle button:not(.on) { color: var(--ink); opacity: .72; }
+.qr-themed .gx-topbar .gx-cart, .qr-page.gx .gx-hero .gx-icon-btn { width: 44px; height: 44px; flex: none; }
+.qr-themed .gx-topbar .gx-cart { border-width: 1.5px; }
+.qr-themed .gx-topbar .gx-cart .ico svg, .qr-page.gx .gx-hero .gx-glass .ico svg { width: 24px; height: 24px; stroke-width: 2.2; }
+.qr-themed .gx-cart .qr-cart-count { min-width: 22px; height: 22px; border-radius: 11px; font-size: .78rem; font-weight: 800; }
+.qr-themed .qr-sheet-close { width: 42px; height: 42px; }
+.qr-themed .qr-sheet-close .ico svg { width: 23px; height: 23px; stroke-width: 2.3; }
+.qr-themed .gx-search > .ico svg, .as-sheet .as-search > .ico svg { width: 21px; height: 21px; stroke-width: 2.2; }
+.qr-page.gx .gx-add .ico svg { width: 20px; height: 20px; stroke-width: 2.4; }
+.qr-page.gx .gx-stepper button { font-weight: 600; font-size: 1.2rem; }
+.qr-page.gx .gx-stepper button .ico svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.qr-page.gx .gx-stepper b { font-weight: 700; }
+.as-sheet .as-back { width: 46px; height: 46px; padding: 0; }
+.as-sheet .as-back svg { width: 27px; height: 27px; stroke-width: 2.3; }
+.as-sheet .as-locate svg { width: 24px; height: 24px; stroke-width: 2.2; }
+@media (max-width: 350px) {
+  .qr-themed .gx-topbar { gap: .35rem; padding-right: .7rem; }
+  .qr-themed .lang-toggle button { min-width: 33px; padding: .4rem; font-size: .82rem; }
+}

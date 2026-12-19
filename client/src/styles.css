@@ -46,14 +46,15 @@ small { font-size: 13px; color: var(--sub); }
 .top-title small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; flex: none; }
 .ib.f { background: var(--card); color: var(--ink); }
-/* The back arrow: bold, as in the staff app, the same on iPhone and Android. */
-.ib.go-back { width: 50px; height: 50px; border-radius: 25px; }
-.ib.go-back .i { width: 32px !important; height: 32px !important; stroke-width: 3.2; }
+/* Sika's own buttons (back, language, cart, close) share one weight, close to the staff app's. The colours stay the venue's. */
+.ib .i { width: 24px !important; height: 24px !important; stroke-width: 2.2; }
+.ib.go-back { width: 46px; height: 46px; border-radius: 23px; }
+.ib.go-back .i { width: 28px !important; height: 28px !important; stroke-width: 2.3; }
 .cartbtn { position: relative; }
 .count { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--v); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-weight: 520; }
-.lang { display: flex; padding: 4px; height: 44px; border-radius: 22px; background: var(--card); font-size: 13px; flex: none; }
-.lang button { width: 34px; border-radius: 18px; text-align: center; color: var(--sub); }
-.lang button[aria-pressed=true] { background: var(--vs); color: var(--vt); font-weight: 520; }
+.lang { display: flex; padding: 4px; height: 44px; border-radius: 22px; background: var(--card); font-size: 14px; font-weight: 700; flex: none; }
+.lang button { width: 36px; border-radius: 18px; text-align: center; color: var(--sub); font-weight: inherit; }
+.lang button[aria-pressed=true] { background: var(--vs); color: var(--vt); font-weight: 750; }
 
 .card { background: var(--card); border-radius: 16px; padding: 14px 16px; }
 .card.list { padding-block: 4px; }
@@ -91,12 +92,14 @@ small { font-size: 13px; color: var(--sub); }
 .btns { display: flex; gap: 8px; }
 .btns > * { flex: 1 1 auto; padding: 0 10px; gap: 6px; }
 .plus { width: 32px; height: 32px; border-radius: 16px; background: var(--v); color: #fff; display: grid; place-items: center; flex: none; position: relative; }
+.plus .i { stroke-width: 2.4; }
 button.plus::after { content: ""; position: absolute; inset: -6px; }
 .plus:active { transform: scale(.94); }
 .n { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--ink); color: var(--card); font-size: 12px; display: grid; place-items: center; flex: none; }
 .stepper { display: flex; align-items: center; height: 34px; border-radius: 17px; border: 1px solid var(--line); background: var(--card); flex: none; font-size: 14px; }
 .stepper button { width: 32px; height: 40px; display: grid; place-items: center; color: var(--vt); }
-.stepper > span { min-width: 18px; text-align: center; }
+.stepper button .i { width: 18px !important; height: 18px !important; stroke-width: 2.3; }
+.stepper > span { font-weight: 650;  min-width: 18px; text-align: center; }
 .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 560px; background: var(--card); border-top: 1px solid var(--line); padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px; z-index: 5; }
 .bar-l { flex: 1; line-height: 1.35; white-space: nowrap; }
 .bar-l > * { display: block; }
@@ -167,6 +170,7 @@ img.paylogo[src*=airtel] { padding: 3px; }
 .rank { position: absolute; top: 6px; left: 6px; background: var(--card); color: var(--ink); }
 .sticky { position: sticky; top: 0; z-index: 3; background: var(--bg); margin: 6px -12px 0; padding: 8px 12px 0; }
 .search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 14px; background: var(--card); color: var(--sub); }
+.search > .i { width: 21px !important; height: 21px !important; stroke-width: 2.2; }
 .search:focus-within { outline: 2px solid var(--vt); }
 .search input { border: 0; outline: 0; font-size: 16px; flex: 1; background: transparent; color: var(--ink); padding: 0; -webkit-appearance: none; appearance: none; }
 .search input::-webkit-search-cancel-button { display: none; }
