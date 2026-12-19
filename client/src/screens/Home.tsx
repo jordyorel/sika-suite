@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fmtMoney, fmtRating, hhmm, t, telHref, type Pair } from '../lib/core';
 import { drinksOnly, isDrink, tableLabel } from '../lib/order';
 import type { Product, Reviews } from '../lib/types';
-import { CartButton, VenueLogo, useGuest, type GuestCtx } from '../guest';
+import { CartButton, VenueLogo, soldOutText, useGuest, type GuestCtx } from '../guest';
 import { Empty, Icon, LangSwitch, Notice, RouteLink, Sheet, Stepper, toast } from '../ui';
 import { ModeInfo, ModeTiles } from './Modes';
 import { ProductSheet } from './ProductSheet';
@@ -36,7 +36,7 @@ function InfoSheet({ onClose }: { onClose: () => void }) {
 
 /** "+" button, or "− 2 +" once the dish is in the cart. */
 function AddControl({ p }: { p: Product }) {
-  return useGuest().venueOpen ? <div className="ctl"><AddButton p={p} /></div> : null;
+  return useGuest().venueOpen && !p.soldOut ? <div className="ctl"><AddButton p={p} /></div> : null;
 }
 function AddButton({ p }: { p: Product }) {
   const g = useGuest();
@@ -141,8 +141,8 @@ export function Home() {
         {pop.length >= 3 ? <section>
           <h2 className="sec">{t('Les plus demandés', 'Most ordered')}</h2>
           <div className="hs">{pop.map((p, i) => (
-            <article key={p.id} className="sug big" tabIndex={0} role="button" aria-label={p.name} onClick={() => setShown(p)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setShown(p); }}>
-              <div className="ph"><img src={p.photo!} alt="" loading="lazy" /><span className="tag rank">N°{i + 1}</span></div>
+            <article key={p.id} className={`sug big${p.soldOut ? ' out' : ''}`} tabIndex={0} role="button" aria-label={p.name} onClick={() => setShown(p)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setShown(p); }}>
+              <div className="ph"><img src={p.photo!} alt="" loading="lazy" /><span className="tag rank">N°{i + 1}</span>{p.soldOut ? <span className="outs">{soldOutText()}</span> : null}</div>
               <b>{p.name}</b>
               {soldText(p) ? <small>{soldText(p)}</small> : null}
               <div className="foot"><span className="price">{fmtMoney(p.price)}</span><AddControl p={p} /></div>
@@ -164,10 +164,10 @@ export function Home() {
             <section key={cat.id} data-section={cat.id}>
               <h2 className="sec">{cat.name}<small>{items.length}</small></h2>
               <div className="card list">{items.map((p) => {
-                const isPop = (menu.popular || []).slice(0, 5).includes(p.id);
+                const isPop = !p.soldOut && (menu.popular || []).slice(0, 5).includes(p.id);
                 return (
-                  <article key={p.id} className="dish" tabIndex={0} role="button" aria-label={p.name} onClick={() => setShown(p)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setShown(p); }}>
-                    <div className="ph">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} size={26} />}</div>
+                  <article key={p.id} className={`dish${p.soldOut ? ' out' : ''}`} tabIndex={0} role="button" aria-label={p.name} onClick={() => setShown(p)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setShown(p); }}>
+                    <div className="ph">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} size={26} />}{p.soldOut ? <span className="outs">{soldOutText()}</span> : null}</div>
                     <div className="dish-text">
                       <b>{p.name}</b>
                       {p.description ? <p>{p.description}</p> : null}

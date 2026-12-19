@@ -24,12 +24,13 @@ export function Ideas({ title, items, withCart = false }: { title: string; items
       .then((next) => { if (!left) setIds(next); });
     return () => { left = true; };
   }, [api, known]); // eslint-disable-line react-hooks/exhaustive-deps
-  const list = ids.map((id) => g.productById.get(id)).filter((p): p is Product => !!p).slice(0, 8);
+  const list = ids.map((id) => g.productById.get(id)).filter((p): p is Product => !!p && !p.soldOut).slice(0, 8);
   if (!g.venueOpen || list.length < 2) return null;
   const add = (p: Product) => {
     const top = rail.current!.getBoundingClientRect().top;
-    flushSync(() => g.add(p.id));
-    toast(`${p.name} ${t('ajouté', 'added')}`);
+    let added = false;
+    flushSync(() => { added = g.add(p.id); });
+    if (added) toast(`${p.name} ${t('ajouté', 'added')}`);
     // The cart above grows, but the rail stays under the finger.
     if (rail.current) window.scrollBy({ top: rail.current.getBoundingClientRect().top - top, behavior: 'instant' });
   };

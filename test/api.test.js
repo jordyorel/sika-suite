@@ -184,6 +184,27 @@ test('orders decrement stock and refuse overselling', async () => {
   assert.equal(tooMuch.body.error.code, 'insufficient_stock');
 });
 
+test('the guest menu says what is sold out or almost, and stays silent when there is plenty', async () => {
+  const cid = (await call('GET', '/api/auth/me', { token: owner })).body.company.id;
+  const seen = async () => (await call('GET', `/api/public/restaurant/${cid}/menu`)).body.products;
+  const of = async (id) => (await seen()).find((p) => p.id === id);
+  const setQty = async (qty) => {
+    const cur = (await call('GET', `/api/m/restaurant/stock/${ids.stock}`, { token: owner })).body;
+    const r = await call('PUT', `/api/m/restaurant/stock/${ids.stock}`, { token: owner, body: { ...cur, qty } });
+    assert.equal(r.status, 200);
+  };
+  assert.equal((await of(ids.prod)).left, 1);
+  assert.equal((await of(ids.prod)).soldOut, undefined);
+  await setQty(0);
+  assert.equal((await of(ids.prod)).soldOut, true); // still on the menu, marked
+  assert.equal((await of(ids.prod2)).soldOut, undefined); // no stock linked: never sold out by itself
+  const suggest = (await call('GET', `/api/public/restaurant/${cid}/suggest?items=${ids.prod2}`)).body;
+  assert.ok(!suggest.ids.includes(ids.prod));
+  await setQty(50);
+  assert.deepEqual([(await of(ids.prod)).soldOut, (await of(ids.prod)).left], [undefined, undefined]); // the stock itself is not told
+  await setQty(1);
+});
+
 test('kitchen workflow: new -> preparing -> ready -> served, with invalid jumps refused', async () => {
   const detail = (await call('GET', `/api/m/restaurant/orders/${ids.order}`, { token: owner })).body;
   const item = detail.items[0];

@@ -5,12 +5,13 @@ import type { Product } from '../lib/types';
 import { useGuest } from '../guest';
 import { Notice, Sheet, Stepper, toast } from '../ui';
 
-export function ProductSheet({ p, onClose }: { p: Product; onClose: () => void }) {
+export function ProductSheet({ p: shown, onClose }: { p: Product; onClose: () => void }) {
   const g = useGuest();
+  const p = g.productById.get(shown.id) || shown; // its stock may change while the sheet is open
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
   const cat = g.menu.categories.find((x) => x.id === p.categoryId);
-  const add = () => { g.add(p.id, qty, note.trim()); onClose(); toast(`${p.name} ${t('ajouté', 'added')}`); };
+  const add = () => { if (!g.add(p.id, qty, note.trim())) return; onClose(); toast(`${p.name} ${t('ajouté', 'added')}`); };
   return (
     <Sheet label={p.name} onClose={onClose} photo={p.photo}>
       <div className="ps-head">
@@ -19,7 +20,7 @@ export function ProductSheet({ p, onClose }: { p: Product; onClose: () => void }
         {p.description ? <p className="muted">{p.description}</p> : null}
         <div className="price lg">{fmtMoney(p.price)}</div>
       </div>
-      {g.venueOpen ? <>
+      {p.soldOut ? <Notice>{t('Épuisé pour le moment.', 'Sold out for now.')}</Notice> : g.venueOpen ? <>
         <label className="lab">{t('Une demande particulière ?', 'Any special request?')}
           <textarea className="field" rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder={isDrink(p) ? t('Ex. sans glace, bien frais…', 'E.g. no ice, well chilled…') : t('Ex. sans piment, bien cuit…', 'E.g. no chili, well done…')} /></label>
         <div className="ps-foot">

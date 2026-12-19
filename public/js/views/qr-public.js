@@ -14,6 +14,7 @@ import { openAddressSheet } from '../address-sheet.js';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
+const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache = null; // { key, at, data }
 let reviewsCache = null; // latest reviews of the venue being shown
@@ -263,7 +264,17 @@ async function renderGuest(root, route, query, ctl) {
   const setMode = (m) => { modeTouched.add(cartKey + modeKey); mode = m; cart[modeKey] = m; canOrder = venueOpen && modeOpen(m); writeJson(cartKey, cart); };
   const saveCart = () => { writeJson(cartKey, cart); localStorage.removeItem(pendingKey); refreshCartBadges(); };
   const cartCount = () => cart.lines.reduce((s, l) => s + l.qty, 0);
-  const cartTotal = () => cart.lines.reduce((s, l) => s + l.qty * (productById.get(l.productId)?.price || 0), 0);
+  const cartTotal = () => cart.lines.reduce((s, l) => s + (productById.get(l.productId)?.soldOut ? 0 : l.qty * (productById.get(l.productId)?.price || 0)), 0);
+  const soldOutText = () => t('Épuisé', 'Sold out');
+  const leftText = (n) => t(`Il n’en reste que ${n}.`, `Only ${n} left.`);
+  /** Can one (or `n`) more be added? If not, the guest is told why. */
+  const canAdd = (p, n = 1) => {
+    if (p.soldOut) { toast(t(`${p.name} est épuisé.`, `${p.name} is sold out.`), 'err'); return false; }
+    if (p.left != null && qtyOf(p.id) + n > p.left) { toast(leftText(p.left), 'err'); return false; }
+    return true;
+  };
+  /** The cart asks for more than what is left at the venue. */
+  const tooMany = (p) => !!p.soldOut || (p.left != null && qtyOf(p.id) > p.left);
   const qtyOf = (pid) => cart.lines.filter((l) => l.productId === pid).reduce((s, l) => s + l.qty, 0);
   const myOrders = () => readJson(ordersKey, []);
   const recentOrders = () => myOrders().filter((o) => Date.now() - new Date(o.at).getTime() < 12 * 3600e3);
@@ -280,18 +291,41 @@ async function renderGuest(root, route, query, ctl) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', currentTheme(menu).primary || '#6D28D9');
   clear(root).append(page);
   window.scrollTo(0, 0);
-  // Changing screen never waits for the network: the menu already known shows at once, and is
-  // replaced only if something changed at the venue (price, dish out, closing).
-  if (age > MENU_TTL && age <= MENU_MAX) {
-    menuCache.at = Date.now();
-    readMenu().then(({ ok, body }) => {
-      if (body?.error?.code === 'demo_ended') return page.isConnected ? demoEnded(root) : null;
-      if (!ok || menuCache?.key !== cacheKey || JSON.stringify(body) === JSON.stringify(menuCache.data)) return null;
-      menuCache = { key: cacheKey, at: Date.now(), data: body };
-      const typing = page.contains(document.activeElement) && document.activeElement.matches('input:not([type=radio]):not([type=checkbox]), textarea');
-      if (page.isConnected && screen !== 'suivi' && !typing) rerender();
-      return null;
-    }).catch(() => { if (menuCache?.key === cacheKey) menuCache.at = Date.now() - MENU_TTL; }); // no network: tried again at the next screen
+  // Changing screen never waits for the network: the menu already known shows at once. While the menu or
+  // the cart stays on screen it is checked again regularly: an item sold out is marked by itself, anything
+  // else that changed at the venue (price, closing) redraws the page.
+  let redraw = null; // set by the menu and the cart: draws again what depends on the stock
+  const busy = () => (document.activeElement?.matches('input:not([type=radio]):not([type=checkbox]), textarea') && page.contains(document.activeElement))
+    || !!document.querySelector('.qr-sheet-overlay') || !!page.querySelector('.gx-search input')?.value;
+  const sansStock = (m) => JSON.stringify({ ...m, products: m.products.map(({ soldOut, left, ...p }) => p) });
+  async function refreshMenu({ now = false, entering = false } = {}) {
+    try {
+      const { ok, body } = await readMenu();
+      if (!page.isConnected || menuCache?.key !== cacheKey) return;
+      if (body?.error?.code === 'demo_ended') { demoEnded(root); return; }
+      if (!ok) return;
+      if (tableId && !body.onSite && !entering) { menuCache.at = Date.now() - MENU_TTL - 1; return; } // the scan is too old: seen at the next screen
+      if (JSON.stringify(body) !== JSON.stringify(menuCache.data)) {
+        if (redraw && sansStock(body) === sansStock(menuCache.data)) {
+          if (!now && screen === 'panier' && busy()) return; // never under the guest's fingers: tried again soon
+          body.products.forEach((p) => { const known = productById.get(p.id); known.soldOut = p.soldOut; known.left = p.left; });
+          menuCache.data = { ...menu, products: body.products.map((p) => productById.get(p.id)) };
+          redraw();
+        } else {
+          if (!now && busy()) return;
+          menuCache = { key: cacheKey, at: Date.now(), data: body };
+          if (screen !== 'suivi') rerender();
+        }
+      }
+      menuCache.at = Date.now();
+    } catch { /* no network: tried again */ }
+  }
+  if (age > MENU_TTL && age <= MENU_MAX) refreshMenu({ entering: true });
+  if (!screen || screen === 'panier') {
+    const look = () => { if (!document.hidden && page.isConnected) refreshMenu(); };
+    const timer = setInterval(() => { if (page.isConnected) look(); else clearInterval(timer); }, MENU_POLL);
+    document.addEventListener('visibilitychange', look);
+    ctl.onLeave(() => { clearInterval(timer); document.removeEventListener('visibilitychange', look); });
   }
 
   if (screen === 'panier') return cartScreen();
@@ -408,9 +442,9 @@ async function renderGuest(root, route, query, ctl) {
     const pop = (menu.popular || []).map((id) => productById.get(id)).filter((p) => p?.photo).slice(0, 8);
     const featured = pop.length >= 3 ? h('section', { class: 'gx-featured gx-showcase' },
       h('div', { class: 'gx-head' }, h('h2', {}, icon('flame'), t('Les plus demandés', 'Most ordered'))),
-      h('div', { class: 'gx-rail' }, ...pop.map((p, i) => h('article', { class: 'gx-feature', tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll) },
+      h('div', { class: 'gx-rail' }, ...pop.map((p, i) => h('article', { class: `gx-feature${p.soldOut ? ' out' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll) },
         h('div', { class: 'gx-feature-img' }, h('img', { src: p.photo, alt: '', loading: 'lazy' }),
-          h('span', { class: 'gx-rank' }, `N°${i + 1}`),
+          h('span', { class: 'gx-rank' }, `N°${i + 1}`), h('span', { class: 'gx-out' }, soldOutText()),
           soldText(p) ? h('span', { class: 'gx-feature-sold' }, soldText(p)) : null),
         h('b', {}, p.name),
         h('div', { class: 'gx-feature-foot' }, bigPrice(p.price), addControl(p)))))) : null;
@@ -447,10 +481,11 @@ async function renderGuest(root, route, query, ctl) {
       const isPop = (menu.popular || []).slice(0, 5).includes(p.id);
       const sold = soldText(p);
       // The photo leads: big picture on the left, then name, proof it sells, a big price and the button.
-      return h('article', { class: `gx-item gx-show${n ? ' in-cart' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
+      return h('article', { class: `gx-item gx-show${n ? ' in-cart' : ''}${p.soldOut ? ' out' : ''}`, tabindex: '0', role: 'button', 'aria-label': p.name, onclick: () => productSheet(p, drawAll), onkeydown: (e) => { if (e.key === 'Enter') productSheet(p, drawAll); } },
         h('div', { class: `gx-show-img${p.photo ? '' : ' none'}` },
           p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : icon(kindIcon(p.kind)),
-          isPop ? h('span', { class: 'gx-show-badge' }, icon('flame'), t('Populaire', 'Popular')) : null),
+          h('span', { class: 'gx-out' }, soldOutText()),
+          isPop && !p.soldOut ? h('span', { class: 'gx-show-badge' }, icon('flame'), t('Populaire', 'Popular')) : null),
         h('div', { class: 'gx-show-text' },
           h('b', {}, p.name),
           p.description ? h('p', {}, p.description) : null,
@@ -475,7 +510,7 @@ async function renderGuest(root, route, query, ctl) {
 
     /** "+" button, or "− 2 +" once the dish is in the cart. Both sit in a slot of the same size, so nothing on the card moves. */
     function addControl(p) {
-      if (!venueOpen) return null;
+      if (!venueOpen || p.soldOut) return null;
       return h('div', { class: 'gx-ctl' }, addButton(p));
     }
     function addButton(p) {
@@ -483,7 +518,7 @@ async function renderGuest(root, route, query, ctl) {
       const stop = (fn) => (e) => { e.stopPropagation(); fn(); drawAll(); };
       if (!n) {
         return h('button', { class: 'gx-add', type: 'button', 'aria-label': `${t('Ajouter', 'Add')} ${p.name}`,
-          onclick: stop(() => { addToCart(p.id, 1, ''); toast(`${p.name} ${t('ajouté', 'added')}`); }) }, icon('plus'));
+          onclick: stop(() => { if (addToCart(p.id, 1, '')) toast(`${p.name} ${t('ajouté', 'added')}`); }) }, icon('plus'));
       }
       return h('div', { class: 'gx-stepper', onclick: (e) => e.stopPropagation() },
         h('button', { type: 'button', 'aria-label': t('Retirer un', 'Remove one'), onclick: stop(() => removeOne(p.id)) }, n === 1 ? icon('trash') : '−'),
@@ -506,6 +541,7 @@ async function renderGuest(root, route, query, ctl) {
     function drawAll() {
       if (featured) featured.querySelectorAll('.gx-feature').forEach((el, i) => {
         const p = pop[i];
+        el.classList.toggle('out', !!p.soldOut);
         const old = el.querySelector('.gx-ctl');
         const next = addControl(p);
         if (old && next) old.replaceWith(next); else if (old) old.remove(); else if (next) el.querySelector('.gx-feature-foot').append(next);
@@ -547,6 +583,7 @@ async function renderGuest(root, route, query, ctl) {
     page.append(hero, h('main', { class: 'gx-main' }, panel, closed, featured, reviewsStrip, nav, listEl,
       h('footer', { class: 'gx-foot' }, h('p', {}, t('Commande en ligne propulsée par Sika', 'Online ordering by Sika')))), bar);
     drawAll();
+    redraw = drawAll;
     const onScroll = () => nav.classList.toggle('stuck', nav.getBoundingClientRect().top <= 0.5);
     window.addEventListener('scroll', onScroll, { passive: true });
     ctl.onLeave(() => window.removeEventListener('scroll', onScroll));
@@ -587,10 +624,12 @@ async function renderGuest(root, route, query, ctl) {
   }
 
   function addToCart(productId, qty, note) {
+    if (!canAdd(productById.get(productId), qty)) return false;
     const line = cart.lines.find((l) => l.productId === productId && (l.note || '') === (note || ''));
     if (line) line.qty = Math.min(99, line.qty + qty);
     else cart.lines.push({ productId, qty, note: note || '' });
     saveCart();
+    return true;
   }
   /**
    * A row of small cards: what goes with the given items, worked out by the server from the venue's
@@ -605,7 +644,7 @@ async function renderGuest(root, route, query, ctl) {
       const rail = h('div', { class: 'gx-upsell-rail', onscroll: () => { left = rail.scrollLeft; } }, ...list.map((p) => {
         const n = qtyOf(p.id);
         return h('button', { class: `gx-upsell-card${n ? ' in' : ''}`, type: 'button', 'aria-label': `${t('Ajouter', 'Add')} ${p.name}${n ? ` · ${t(`${n} dans le panier`, `${n} in the cart`)}` : ''}`,
-          onclick: () => { addToCart(p.id, 1, ''); toast(`${p.name} ${t('ajouté', 'added')}`); draw(); onAdd?.(); restore(); } },
+          onclick: () => { if (addToCart(p.id, 1, '')) toast(`${p.name} ${t('ajouté', 'added')}`); draw(); onAdd?.(); restore(); } },
         h('span', { class: 'gx-upsell-pic' }, p.photo ? h('img', { src: p.photo, alt: '' }) : icon(DRINKS.has(p.kind) ? 'cocktail' : 'kitchen'),
           n ? h('span', { class: 'gx-upsell-in' }, icon('check'), String(n)) : null, h('i', { class: 'gx-upsell-plus' }, icon('plus'))),
         h('b', {}, p.name),
@@ -624,7 +663,7 @@ async function renderGuest(root, route, query, ctl) {
         const res = await fetch(`${api}/suggest?items=${known.map(enc).join(',')}`);
         ids = res.ok ? (await res.json()).ids : null;
       } catch { ids = null; }
-      list = (ids || (menu.popular || []).filter((id) => !known.includes(id))).map((id) => productById.get(id)).filter(Boolean).slice(0, 8);
+      list = (ids || (menu.popular || []).filter((id) => !known.includes(id))).map((id) => productById.get(id)).filter((p) => p && !p.soldOut).slice(0, 8);
       draw();
     }
     draw();
@@ -649,7 +688,7 @@ async function renderGuest(root, route, query, ctl) {
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     let closed = () => {}; // Android's back closes the sheet, not the page
     function close() { closed(); overlay.remove(); document.removeEventListener('keydown', onKey); }
-    addBtn.onclick = () => { addToCart(p.id, qty, note.value.trim()); close(); toast(`${p.name} ${t('ajouté', 'added')}`); onDone?.(); };
+    addBtn.onclick = () => { if (!addToCart(p.id, qty, note.value.trim())) return; close(); toast(`${p.name} ${t('ajouté', 'added')}`); onDone?.(); };
     const cat = menu.categories.find((x) => x.id === p.categoryId);
     overlay.append(h('div', { class: 'qr-sheet gx-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': p.name },
       h('button', { class: 'qr-sheet-close', type: 'button', 'aria-label': t('Fermer', 'Close'), onclick: close }, icon('close')),
@@ -659,7 +698,7 @@ async function renderGuest(root, route, query, ctl) {
         h('h2', {}, p.name),
         p.description ? h('p', { class: 'muted' }, p.description) : null,
         h('div', { class: 'gx-price gx-price-lg' }, fmtMoney(p.price)),
-        venueOpen ? [
+        p.soldOut ? h('p', { class: 'qr-notice' }, t('Épuisé pour le moment.', 'Sold out for now.')) : venueOpen ? [
           h('label', { class: 'qr-label' }, t('Une demande particulière ?', 'Any special request?'), note),
           h('div', { class: 'qr-sheet-foot' },
             h('div', { class: 'qr-qty' },
@@ -738,6 +777,7 @@ async function renderGuest(root, route, query, ctl) {
     if (cart.lines.length) ideas.load(cart.lines.map((l) => l.productId));
 
     const draw = () => keepImages(body, drawCart);
+    redraw = draw;
     function drawCart() {
       clear(body);
       if (!cart.lines.length) {
@@ -753,14 +793,15 @@ async function renderGuest(root, route, query, ctl) {
       const field = (label, input, opts = {}) => h('label', { class: 'qr-label' }, h('span', {}, label, opts.optional ? h('small', { class: 'muted' }, ` · ${t('facultatif', 'optional')}`) : null), input);
       const lines = h('div', { class: 'qr-card gx-lines' }, ...cart.lines.map((l, idx) => {
         const p = productById.get(l.productId);
-        return h('div', { class: 'qr-cart-line' },
+        return h('div', { class: `qr-cart-line${p.soldOut ? ' out' : ''}` },
           p.photo ? h('img', { class: 'qr-cart-thumb', src: p.photo, alt: '' }) : h('span', { class: 'qr-cart-thumb' }, icon(kindIcon(p.kind))),
           h('div', { class: 'qr-cart-info' }, h('b', {}, p.name), l.note ? h('div', { class: 'qr-line-note' }, l.note) : null,
-            h('span', { class: 'gx-price' }, fmtMoney(l.qty * p.price))),
-          h('div', { class: 'qr-qty small' },
+            p.soldOut ? h('span', { class: 'gx-short' }, soldOutText()) : h('span', { class: 'gx-price' }, fmtMoney(l.qty * p.price)),
+            !p.soldOut && tooMany(p) ? h('span', { class: 'gx-short' }, leftText(p.left)) : null),
+          p.soldOut ? h('button', { class: 'gx-drop', type: 'button', onclick: () => { cart.lines.splice(idx, 1); saveCart(); draw(); } }, t('Retirer', 'Remove')) : h('div', { class: 'qr-qty small' },
             h('button', { type: 'button', 'aria-label': l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease'), onclick: () => { if (l.qty <= 1) cart.lines.splice(idx, 1); else l.qty -= 1; saveCart(); draw(); } }, l.qty <= 1 ? icon('trash') : '−'),
             h('b', {}, String(l.qty)),
-            h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
+            h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { if (!canAdd(p)) return; l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
       }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), t('Ajouter autre chose', 'Add something else')));
 
       // First name and phone: required for every order, at the table too.
@@ -829,7 +870,8 @@ async function renderGuest(root, route, query, ctl) {
       const minOrder = online || mode === 'delivery' ? info.minOrder || 0 : 0;
       const below = minOrder && subtotal < minOrder;
       const tooFar = mode === 'delivery' && !!quoteNow()?.out;
-      const confirm = h('button', { class: 'gx-bar-btn gx-confirm', type: 'button', disabled: !canOrder || below || !choices.length || tooFar },
+      const short = cart.lines.some((l) => tooMany(productById.get(l.productId)));
+      const confirm = h('button', { class: 'gx-bar-btn gx-confirm', type: 'button', disabled: !canOrder || below || !choices.length || tooFar || short },
         h('span', { class: 'gx-bar-label' }, away() && cart.pay !== 'counter' ? t('Commander et payer', 'Order and pay') : t('Envoyer ma commande', 'Send my order')), h('b', {}, fmtMoney(total)));
       confirm.onclick = () => submit(confirm);
 
@@ -853,6 +895,7 @@ async function renderGuest(root, route, query, ctl) {
           h('div', {}, h('span', {}, t(`Sous-total · ${n} article${n > 1 ? 's' : ''}`, `Subtotal · ${n} item${n > 1 ? 's' : ''}`)), h('span', {}, fmtMoney(subtotal))),
           mode === 'delivery' ? summaryDelivery(fee) : null,
           h('div', { class: 'qr-summary-total' }, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(total)))),
+        short ? h('div', { class: 'qr-notice' }, t('Un article n’est plus disponible en quantité suffisante. Retirez-le ou réduisez la quantité pour commander.', 'One item is no longer available in this quantity. Remove it or lower the quantity to order.')) : null,
         below ? h('div', { class: 'qr-notice' }, t(`Minimum de commande : ${fmtMoney(minOrder)}. Ajoutez encore ${fmtMoney(minOrder - subtotal)}.`, `Minimum order: ${fmtMoney(minOrder)}. Add ${fmtMoney(minOrder - subtotal)} more.`)) : null,
         !venueOpen ? h('div', { class: 'qr-notice' }, online ? t('L’établissement est fermé : la commande ouvrira avec lui.', 'The venue is closed: ordering opens with it.') : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')) : null,
         ...sentSection(),
@@ -912,6 +955,12 @@ async function renderGuest(root, route, query, ctl) {
           toast(pickMsg(body.error.message), 'err');
           forgetVisit(cid);
           return renderPublicQr(root, [mod, cid, tableId, 'panier'], query, ctl);
+        }
+        if (['insufficient_stock', 'product_unavailable'].includes(body?.error?.code)) { // sold out meanwhile: the cart shows which one
+          toast(t('Un article vient d’être épuisé. Vérifiez votre panier.', 'An item just sold out. Check your cart.'), 'err');
+          btn.disabled = false;
+          await refreshMenu({ now: true });
+          return null;
         }
         throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
       }

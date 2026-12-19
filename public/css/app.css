@@ -3334,3 +3334,12 @@ body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #17171
   .qr-page.gx .gx-checkout .qr-qty-value { min-width: 20px; }
   .qr-page.gx .gx-checkout .qr-cart-info .gx-price { font-size: .86rem; }
 }
+
+/* Sold out: the item stays on the menu, greyed, with a clear label on its picture and no "+". */
+.qr-page.gx .gx-out { display: none; }
+.qr-page.gx .out .gx-out { position: absolute; inset: auto 0 0; display: block; padding: .38rem .3rem; text-align: center; font-size: .8rem; font-weight: 600; line-height: 1.2; color: #fff; background: rgba(17, 17, 20, .82); z-index: 1; }
+.qr-page.gx :is(.gx-show, .gx-feature, .qr-cart-line).out :is(img, .qr-cart-thumb, .gx-show-img > .ico) { filter: grayscale(1); opacity: .55; }
+.qr-page.gx .out .gx-bigprice { opacity: .6; }
+.qr-page.gx .out .gx-feature-sold { display: none; }
+.qr-page.gx .gx-short { color: color-mix(in srgb, var(--danger) 55%, var(--ink)); font-size: .86rem; font-weight: 600; }
+.qr-page.gx .gx-drop { min-height: 40px; padding: 0 .9rem; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }

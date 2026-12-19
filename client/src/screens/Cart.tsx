@@ -5,7 +5,7 @@ import { fmtKm } from '../lib/maps';
 import { drinksOnly, isDrink, tableLabel } from '../lib/order';
 import type { Order, PayId, Provider } from '../lib/types';
 import { forgetVisit } from '../lib/visit';
-import { TopBar, payName, useGuest, type GuestCtx } from '../guest';
+import { TopBar, leftText, payName, soldOutText, useGuest, type GuestCtx } from '../guest';
 import { Empty, Icon, Notice, PayLogo, RouteLink, Stepper, toast } from '../ui';
 import { AddressSheet } from './Address';
 import { Ideas } from './Ideas';
@@ -145,6 +145,7 @@ export function CartScreen() {
   const minOrder = online || mode === 'delivery' ? info.minOrder || 0 : 0;
   const below = g.total < minOrder;
   const tooFar = mode === 'delivery' && !!g.quote?.out;
+  const short = cart.lines.some((l) => g.tooMany(g.productById.get(l.productId)!));
   const dl = deliveryLine(g);
 
   async function submit() {
@@ -192,6 +193,12 @@ export function CartScreen() {
       if (isOffline(err)) toast(t('Connexion perdue. Réessayez : votre commande ne sera pas envoyée deux fois.', 'Connection lost. Try again: your order will not be sent twice.'), 'err');
       else {
         removeKey(g.keys.pending);
+        if (err instanceof ApiError && ['insufficient_stock', 'product_unavailable'].includes(err.code)) { // sold out meanwhile: the cart shows which one
+          toast(t('Un article vient d’être épuisé. Vérifiez votre panier.', 'An item just sold out. Check your cart.'), 'err');
+          await g.refreshMenu();
+          setSending(false);
+          return;
+        }
         toast(errorText(err), 'err');
         // The scan is too old: the cart is kept, the page starts again as from elsewhere.
         if (err instanceof ApiError && err.code === 'not_on_site') { forgetVisit(cid); g.onPassLost(); return; }
@@ -210,10 +217,10 @@ export function CartScreen() {
         <div className="card list">
           {cart.lines.map((l, idx) => {
             const p = g.productById.get(l.productId)!;
-            return <div key={`${l.productId}|${l.note}`} className="ui">
+            return <div key={`${l.productId}|${l.note}`} className={`ui${p.soldOut ? ' out' : ''}`}>
               <span className="ph">{p.photo ? <img src={p.photo} alt="" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} />}</span>
-              <div className="grow"><b>{p.name}</b>{l.note ? <small>{l.note}</small> : null}<span className="price">{fmtMoney(l.qty * p.price)}</span></div>
-              <Stepper qty={l.qty} minusLabel={l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => g.setQty(idx, l.qty - 1)} onPlus={() => g.setQty(idx, l.qty + 1)} />
+              <div className="grow"><b>{p.name}</b>{l.note ? <small>{l.note}</small> : null}{p.soldOut ? <span className="short">{soldOutText()}</span> : <span className="price">{fmtMoney(l.qty * p.price)}</span>}{!p.soldOut && g.tooMany(p) ? <span className="short">{leftText(p.left!)}</span> : null}</div>
+              {p.soldOut ? <button className="chip" type="button" onClick={() => g.setQty(idx, 0)}>{t('Retirer', 'Remove')}</button> : <Stepper qty={l.qty} minusLabel={l.qty <= 1 ? t('Retirer', 'Remove') : t('Diminuer', 'Decrease')} plusLabel={t('Augmenter', 'Increase')} onMinus={() => g.setQty(idx, l.qty - 1)} onPlus={() => { if (g.canAdd(p)) g.setQty(idx, l.qty + 1); }} />}
             </div>;
           })}
           <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{t('Ajouter autre chose', 'Add something else')}</button>
@@ -226,13 +233,14 @@ export function CartScreen() {
           {mode === 'delivery' ? <div className="line muted"><span>{dl[0]}</span><span>{dl[1]}</span></div> : null}
           <div className="line total"><span>Total</span><span>{fmtMoney(total)}</span></div>
         </div>
+        {short ? <Notice>{t('Un article n’est plus disponible en quantité suffisante. Retirez-le ou réduisez la quantité pour commander.', 'One item is no longer available in this quantity. Remove it or lower the quantity to order.')}</Notice> : null}
         {below ? <Notice>{t(`Minimum de commande : ${fmtMoney(minOrder)}. Ajoutez encore ${fmtMoney(minOrder - g.total)}.`, `Minimum order: ${fmtMoney(minOrder)}. Add ${fmtMoney(minOrder - g.total)} more.`)}</Notice> : null}
         {!g.venueOpen ? <Notice>{online ? t('L’établissement est fermé : la commande ouvrira avec lui.', 'The venue is closed: ordering opens with it.') : t('La commande en ligne est fermée pour le moment.', 'Online ordering is closed right now.')}</Notice> : null}
         {sentSection}
       </main>
       <div className="bar">
         <div className="bar-l"><span className="tot">{fmtMoney(total)}</span></div>
-        <button className="b3" type="button" disabled={sending || !g.canOrder || below || !choices.length || tooFar} onClick={submit}>{away && pay !== 'counter' ? t('Commander et payer', 'Order and pay') : t('Envoyer ma commande', 'Send my order')}</button>
+        <button className="b3" type="button" disabled={sending || !g.canOrder || below || !choices.length || tooFar || short} onClick={submit}>{away && pay !== 'counter' ? t('Commander et payer', 'Order and pay') : t('Envoyer ma commande', 'Send my order')}</button>
       </div>
       {picking ? <AddressSheet onClose={() => setPicking(false)}
         onConfirm={(a) => { setPicking(false); g.update({ loc: { lat: a.lat, lng: a.lng }, locLabel: a.label, landmark: a.landmark, address: '' }); }} /> : null}

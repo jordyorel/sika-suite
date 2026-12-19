@@ -7,7 +7,7 @@ import { quoteDelivery } from './lib/maps';
 import { applyTheme } from './lib/theme';
 import type { Cart, Menu, Mode, OnlineInfo, PayId, Product, Reviews, SentOrder, Theme } from './lib/types';
 import { forgetVisit } from './lib/visit';
-import { Icon, Loading } from './ui';
+import { Icon, Loading, toast } from './ui';
 import { Home } from './screens/Home';
 import { CartScreen } from './screens/Cart';
 import { Track } from './screens/Track';
@@ -15,6 +15,7 @@ import { Orders } from './screens/Orders';
 import { ReviewsScreen } from './screens/Reviews';
 
 const MENU_TTL = 30_000; // older than this, the menu is checked again while it stays on screen
+const MENU_POLL = 20_000; // while the menu or the cart stays on screen: an item sold out is marked by itself
 const MENU_MAX = 15 * 60_000; // older than this, it is loaded again before anything is shown
 let menuCache: { key: string; at: number; data: Menu } | null = null;
 export const forgetMenu = () => { menuCache = null; };
@@ -32,7 +33,10 @@ window.addEventListener('message', (e) => {
   applyTheme(previewTheme || lastTheme);
 });
 
-function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart: Cart, setCart: (c: Cart) => void, onPassLost: () => void) {
+export const soldOutText = () => t('Épuisé', 'Sold out');
+export const leftText = (n: number) => t(`Il n’en reste que ${n}.`, `Only ${n} left.`);
+
+function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart: Cart, setCart: (c: Cart) => void, onPassLost: () => void, refreshMenu: () => Promise<void>) {
   const { mod, cid, tableId, home } = route;
   const online = !tableId;
   const info: OnlineInfo = menu.online || {};
@@ -51,6 +55,12 @@ function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart
     setCart(next);
   };
   const qtyOf = (pid: string) => cart.lines.filter((l) => l.productId === pid).reduce((s, l) => s + l.qty, 0);
+  /** Can `n` more be added? If not, the guest is told why. */
+  const canAdd = (p: Product | undefined, n = 1) => {
+    if (!p || p.soldOut) { toast(t(`${p?.name || ''} est épuisé.`, `${p?.name || ''} is sold out.`), 'err'); return false; }
+    if (p.left != null && qtyOf(p.id) + n > p.left) { toast(leftText(p.left), 'err'); return false; }
+    return true;
+  };
   const byDistance = info.pricing === 'distance';
   const zones = info.zones || [];
   const zoneId = cart.zoneId || (zones.length === 1 ? zones[0].id : undefined); // one area: nothing to choose
@@ -59,20 +69,24 @@ function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart
   const orders = () => readJson<SentOrder[]>(keys.orders, []);
 
   return {
-    route, query, menu, info, api, online, home, keys, cart, update, productById, onPassLost,
+    route, query, menu, info, api, online, home, keys, cart, update, productById, onPassLost, refreshMenu, canAdd,
     modes, mode, modeOpen, venueOpen, canOrder: venueOpen && modeOpen(mode), away: mode !== 'table',
     setMode: (m: Mode) => { modeTouched.add(touchKey); update({ [modeKey]: m }); },
     /** Name and phone are required when the order leaves the table. */
     byDistance, zones, zone, zoneId, quote,
     fee: mode !== 'delivery' ? 0 : byDistance ? (quote && !quote.out ? quote.fee : 0) : zone?.fee || 0,
     count: cart.lines.reduce((s, l) => s + l.qty, 0),
-    total: cart.lines.reduce((s, l) => s + l.qty * (productById.get(l.productId)?.price || 0), 0),
+    total: cart.lines.reduce((s, l) => s + (productById.get(l.productId)?.soldOut ? 0 : l.qty * (productById.get(l.productId)?.price || 0)), 0),
+    /** The cart asks for more than what is left at the venue. */
+    tooMany: (p: Product) => !!p.soldOut || (p.left != null && qtyOf(p.id) > p.left),
     qtyOf,
-    add(productId: string, qty = 1, note = '') {
+    add(productId: string, qty = 1, note = ''): boolean {
+      if (!canAdd(productById.get(productId), qty)) return false;
       const lines = cart.lines.map((l) => ({ ...l }));
       const line = lines.find((l) => l.productId === productId && (l.note || '') === note);
       if (line) line.qty = Math.min(99, line.qty + qty); else lines.push({ productId, qty, note });
       update({ lines });
+      return true;
     },
     removeOne(productId: string) {
       const idx = cart.lines.map((l) => l.productId).lastIndexOf(productId);
@@ -143,16 +157,37 @@ export function Guest({ route, query, onPassLost }: { route: Route; query: Recor
     // eslint-disable-next-line
   }, []);
 
+  const load = () => request<Menu>(`/api/public/${enc(route.mod)}/${enc(route.cid)}/menu${route.tableId ? `?table=${enc(route.tableId)}` : ''}`, route.pass ? { headers: { 'X-Sika-Visit': route.pass } } : {});
+  const refreshMenu = async () => {
+    try {
+      const data = await load();
+      if (menuCache?.key !== cacheKey) return;
+      if (route.tableId && !data.onSite) { menuCache.at = Date.now() - MENU_TTL - 1; return; } // the scan is too old: seen at the next screen
+      menuCache.at = Date.now();
+      if (JSON.stringify(menuCache.data) === JSON.stringify(data)) return;
+      menuCache.data = data;
+      setMenu(data);
+    } catch { /* no network: tried again */ }
+  };
+  const watching = !route.screen || route.screen === 'panier';
+  useEffect(() => {
+    if (!watching) return undefined;
+    const look = () => { if (!document.hidden) refreshMenu(); };
+    const timer = setInterval(look, MENU_POLL);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+  }, [watching, cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The server no longer accepts the pass (too old): same page, as from elsewhere.
   const passLost = !!route.tableId && !!menu && !menu.onSite;
   useEffect(() => { if (passLost) { forgetVisit(route.cid); onPassLost(); } }, [passLost]);
 
   if (failed) return failed.ended ? <DemoEnded /> : <Fatal message={failed.message} online={!route.tableId} />;
   if (!menu || passLost) return <Loading />;
-  return <GuestScreen route={route} query={query} menu={menu} onPassLost={onPassLost} />;
+  return <GuestScreen route={route} query={query} menu={menu} onPassLost={onPassLost} refreshMenu={refreshMenu} />;
 }
 
-function GuestScreen({ route, query, menu, onPassLost }: { route: Route; query: Record<string, string>; menu: Menu; onPassLost: () => void }) {
+function GuestScreen({ route, query, menu, onPassLost, refreshMenu }: { route: Route; query: Record<string, string>; menu: Menu; onPassLost: () => void; refreshMenu: () => Promise<void> }) {
   state.currency = menu.company.currency;
   const [cart, setCart] = useState(() => readCart(route, menu));
   // Dishes taken off the menu meanwhile leave the cart.
@@ -164,7 +199,7 @@ function GuestScreen({ route, query, menu, onPassLost }: { route: Route; query: 
     lastTheme = menu.company.theme || { primary: menu.company.accentColor };
     applyTheme(previewTheme || lastTheme);
   }, [menu]);
-  const guest = makeGuest(route, query, menu, cart, setCart, onPassLost);
+  const guest = makeGuest(route, query, menu, cart, setCart, onPassLost, refreshMenu);
   const { screen, arg } = route;
   const page = useMemo(() => (screen === 'panier' ? 'cart' : screen === 'suivi' && arg ? 'track' : screen === 'commandes' ? 'orders' : screen === 'avis' ? 'reviews' : 'home'), [screen, arg]);
   return (

@@ -4,7 +4,7 @@ export type Provider = 'mtn' | 'airtel';
 export type PayId = 'counter' | Provider;
 export interface Point { lat: number; lng: number }
 
-export interface Product { id: string; categoryId: string; name: string; price: number; description: string; kind: string; photo: string | null }
+export interface Product { id: string; categoryId: string; name: string; price: number; description: string; kind: string; photo: string | null; soldOut?: boolean; left?: number }
 export interface Tier { km: number; fee: number; minutes: number }
 export interface Zone { id: string; name: string; fee: number; minutes: number }
 export interface Theme { primary?: string; background?: string }

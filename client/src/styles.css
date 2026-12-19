@@ -377,3 +377,9 @@ input:-webkit-autofill, textarea:-webkit-autofill { -webkit-text-fill-color: var
   .dish .ctl { width: 72px; }
   .dish .ctl .stepper button { width: 26px; }
 }
+/* Sold out: the item stays on the menu, greyed, with a clear label on its picture and no "+". */
+.dish > .ph { position: relative; }
+.outs { position: absolute; inset: auto 0 0; padding: 5px 4px; text-align: center; font-size: 12.5px; font-weight: 600; line-height: 1.2; color: #fff; background: rgba(17, 17, 20, .82); }
+.out .ph img, .out .ph > .i { filter: grayscale(1); opacity: .55; }
+.out .price { opacity: .6; }
+.short { display: block; color: var(--err); font-size: 13px; font-weight: 600; }

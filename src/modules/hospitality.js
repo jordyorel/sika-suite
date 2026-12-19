@@ -385,6 +385,18 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return order;
   }
 
+  /**
+   * What the stock still allows for a product, as told to the guests: nothing when there is plenty,
+   * `left` when only a few remain (their phone stops there), `soldOut` when not even one can be made.
+   */
+  const FEW_LEFT = 10;
+  function stockState(product, stock) {
+    const per = product.qtyPerUnit ?? 1;
+    if (!product.stockItemId || !(per > 0)) return {};
+    const n = Math.floor(round2((stock.get(product.stockItemId) || 0) / per));
+    return n < 1 ? { soldOut: true } : n < FEW_LEFT ? { left: n } : {};
+  }
+
   /** Validate requested lines against products, availability and stock before mutating anything. */
   function prepareLines(store, cid, rawItems) {
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
@@ -1776,7 +1788,7 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const c = company(ctx.store, ctx.params.cid);
       const items = String(ctx.query.items || '').split(',').filter(Boolean).slice(0, QR_MAX_LINES);
       const stock = new Map(ctx.store.list(S('stock'), c.id).map((s) => [s.id, s.qty]));
-      const products = ctx.store.list(S('products'), c.id, (p) => p.available && (!p.stockItemId || (stock.get(p.stockItemId) || 0) >= (p.qtyPerUnit ?? 1)))
+      const products = ctx.store.list(S('products'), c.id, (p) => p.available && !stockState(p, stock).soldOut)
         .map((p) => ({ id: p.id, categoryId: p.categoryId, kind: p.kind || 'other', price: p.price, photo: !!p.photo?.data }));
       return { ids: suggest({ model: habitsOf(ctx.store, c.id), products, items }) };
     }, { public: true });
@@ -1790,10 +1802,12 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const here = !!table && onSite(ctx.store, c, ctx.query.table, ctx.req.headers['x-sika-visit']);
       const img = (key) => `${pub}/${c.id}/image/brand/${key}?v=${version(c)}`;
       const categories = ctx.store.list(S('categories'), c.id).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+      const stock = new Map(ctx.store.list(S('stock'), c.id).map((s) => [s.id, s.qty]));
       const products = ctx.store.list(S('products'), c.id, (p) => p.available)
         .map((p) => ({
           id: p.id, categoryId: p.categoryId, name: p.name, price: p.price, description: p.description || '', kind: p.kind || 'other',
           photo: p.photo?.data ? `${pub}/${c.id}/image/product/${p.id}?v=${version(p)}` : null,
+          ...stockState(p, stock),
         }));
       return {
         company: {
