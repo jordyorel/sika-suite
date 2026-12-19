@@ -431,7 +431,7 @@ Le carrousel de photos de la page d'accueil peut mettre en avant des établissem
 ### Carte et adresses de livraison
 
 - **Prix selon la distance** (recommandé) : le restaurant place son établissement sur la carte et fixe des paliers (jusqu’à 3 km : 1 000 F, etc.). Le client touche « Choisir l’adresse de livraison » : une carte plein écran s’ouvre avec un point fixe au centre ; il déplace la carte, cherche une rue / un quartier / un lieu ou touche « Ma position ». L’adresse sous le point s’affiche toute seule, avec la distance, les frais et l’heure d’arrivée. Il ajoute un repère pour le livreur et confirme. Les 5 dernières adresses restent sur son téléphone (« Récentes »). Hors zone ou hors Congo-Brazzaville : la confirmation est bloquée. **Par quartiers** reste possible.
-- Le livreur voit l’adresse, le repère et ouvre l’itinéraire dans Google Maps.
+- Le livreur voit l’adresse, le repère et ouvre l’itinéraire dans Plans (iPhone) ou Google Maps (Android).
 - Carte : [MapLibre GL](https://maplibre.org) (copiée dans `public/vendor/maplibre`, licence BSD) avec les fonds de carte gratuits d’[OpenFreeMap](https://openfreemap.org) (données OpenStreetMap), sans clé.
 - Adresses (recherche et nom du lieu sous le point) : le navigateur appelle **uniquement notre serveur** (`GET /api/public/geo/reverse?lat=&lng=`, `GET /api/public/geo/search?q=&lat=&lng=`, voir `src/geo.js`), limité à 60 requêtes par minute et par adresse IP.
   - Par défaut : OpenStreetMap (Nominatim pour le nom du lieu, Photon pour la recherche), gratuit, limité au Congo, en français, une requête par seconde au plus, réponses gardées 24 h.

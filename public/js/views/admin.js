@@ -249,7 +249,7 @@ function venuePlaceCard(company, canEdit) {
   let point = start;
   const badgeHolder = h('span');
   const prompt = h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.')));
-  const okText = h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact dans Google Maps.', 'The “Directions” button of your customers and riders leads to this exact point in Google Maps.'));
+  const okText = h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact (Plans sur iPhone, Google Maps sur Android).', 'The “Directions” button of your customers and riders leads to this exact point (Apple Maps on iPhone, Google Maps on Android).'));
   const show = () => {
     clear(badgeHolder).append(point ? badge(t('Placé sur la carte', 'On the map'), 'ok') : badge(t('À placer', 'To place'), 'warn'));
     prompt.hidden = !!point;

@@ -79,7 +79,7 @@ export function locateMe() {
   });
 }
 
-/** "Itinéraire" to an exact point, in Google Maps (see directions.js), or null when there is no point. */
+/** "Itinéraire" to an exact point, in the phone's own maps app (see directions.js), or null when there is no point. */
 export function routeButton(point, { cls = 'btn btn-sm btn-soft', label = t('Itinéraire', 'Directions') } = {}) {
   const href = directionsUrl(point);
   return href && h('a', { class: cls, href, target: '_blank', rel: 'noopener' }, icon('route'), label);

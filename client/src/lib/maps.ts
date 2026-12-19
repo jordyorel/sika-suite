@@ -91,12 +91,13 @@ export function locateMe() {
   });
 }
 
-/** "Itinéraire": in Google Maps, always on the exact point. */
+/** "Itinéraire": Apple Maps on Apple devices (iPads present themselves as a Mac), Google Maps elsewhere, always on the exact point. */
 export function directionsUrl(p?: Point | null) {
   const lat = Number(p?.lat);
   const lng = Number(p?.lng);
   if (p == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+  return /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d`
+    : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 }
 
 export const SHOP_SVG = '<svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="currentColor" stroke="#fff" stroke-width="2.5"/><path d="M11 15h14l-1.2 9.5h-11.6zM14.5 15v-1.5a3.5 3.5 0 0 1 7 0V15" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>';
