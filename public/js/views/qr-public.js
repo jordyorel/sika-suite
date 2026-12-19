@@ -452,7 +452,7 @@ async function renderGuest(root, route, query, ctl) {
           p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : icon(kindIcon(p.kind)),
           isPop ? h('span', { class: 'gx-show-badge' }, icon('flame'), t('Populaire', 'Popular')) : null),
         h('div', { class: 'gx-show-text' },
-          h('b', {}, n ? h('span', { class: 'gx-in' }, `${n}×`) : null, p.name),
+          h('b', {}, p.name),
           p.description ? h('p', {}, p.description) : null,
           sold ? h('span', { class: 'gx-show-sold' }, sold) : null,
           h('div', { class: 'gx-show-foot' }, bigPrice(p.price), addControl(p))));
@@ -473,9 +473,12 @@ async function renderGuest(root, route, query, ctl) {
         : h('span', { class: 'gx-bigprice' }, txt);
     }
 
-    /** "+" button, or "− 2 +" once the dish is in the cart. */
+    /** "+" button, or "− 2 +" once the dish is in the cart. Both sit in a slot of the same size, so nothing on the card moves. */
     function addControl(p) {
       if (!venueOpen) return null;
+      return h('div', { class: 'gx-ctl' }, addButton(p));
+    }
+    function addButton(p) {
       const n = qtyOf(p.id);
       const stop = (fn) => (e) => { e.stopPropagation(); fn(); drawAll(); };
       if (!n) {
@@ -503,9 +506,9 @@ async function renderGuest(root, route, query, ctl) {
     function drawAll() {
       if (featured) featured.querySelectorAll('.gx-feature').forEach((el, i) => {
         const p = pop[i];
-        const old = el.querySelector('.gx-add, .gx-stepper');
+        const old = el.querySelector('.gx-ctl');
         const next = addControl(p);
-        if (old && next) old.replaceWith(next); else if (old) old.remove(); else if (next) el.querySelector('.gx-feature-img').append(next);
+        if (old && next) old.replaceWith(next); else if (old) old.remove(); else if (next) el.querySelector('.gx-feature-foot').append(next);
       });
       keepImages(listEl, drawList);
       drawBar();

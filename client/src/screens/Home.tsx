@@ -162,13 +162,12 @@ export function Home() {
             <section key={cat.id} data-section={cat.id}>
               <h2 className="sec">{cat.name}<small>{items.length}</small></h2>
               <div className="card list">{items.map((p) => {
-                const n = g.qtyOf(p.id);
                 const isPop = (menu.popular || []).slice(0, 5).includes(p.id);
                 return (
                   <article key={p.id} className="dish" tabIndex={0} role="button" aria-label={p.name} onClick={() => setShown(p)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setShown(p); }}>
                     <div className="ph">{p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} size={26} />}</div>
                     <div className="dish-text">
-                      <b>{n ? <span className="in">{n}× </span> : null}{p.name}</b>
+                      <b>{p.name}</b>
                       {p.description ? <p>{p.description}</p> : null}
                       {isPop || soldText(p) ? <div className="badges">{isPop ? <span className="tag">{t('Populaire', 'Popular')}</span> : null}{soldText(p) ? <small>{soldText(p)}</small> : null}</div> : null}
                       <div className="foot"><span className="price">{fmtMoney(p.price)}</span><AddControl p={p} /></div>

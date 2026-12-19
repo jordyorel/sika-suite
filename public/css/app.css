@@ -3287,3 +3287,36 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .qr-dark .gx-status-card .gx-sent-check::after { border-color: var(--st-on); }
 /* A message on a dark page keeps an edge, or it melts into the page. */
 body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #171717; }
+
+/* Menu prices: plain weight, one size per kind of card. "+" opens into "− 1 +" inside a slot that always has
+   the wider one's size (and the same shape), so the price, the name and the card never move. */
+.qr-themed :is(.gx-price, .gx-price-lg, .qr-price), .qr-page.gx :is(.gx-bigprice, .gx-item-dense .gx-price, .gx-checkout .qr-cart-info .gx-price, .gx-upsell-foot) { font-weight: 500; }
+.qr-page.gx .gx-bigprice { font-size: 1.12rem; letter-spacing: 0; }
+.qr-page.gx .gx-feature .gx-bigprice { font-size: 1rem; }
+.qr-page.gx .gx-bigprice small { font-size: .7em; font-weight: 500; }
+.qr-page.gx .gx-showcase .gx-rail { grid-auto-columns: 182px; }
+.qr-page.gx .gx-ctl { --ctl-w: 94px; --ctl-h: 38px; --ctl-r: 13px; flex: none; width: var(--ctl-w); height: var(--ctl-h); margin-left: auto; display: flex; justify-content: flex-end; }
+.qr-page.gx .gx-feature .gx-ctl { --ctl-w: 80px; --ctl-h: 34px; --ctl-r: 11px; }
+.qr-page.gx .gx-ctl .gx-add { height: 100%; }
+.qr-page.gx .gx-ctl .gx-stepper { width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 0; gap: 0; justify-content: space-between; border: 1.5px solid var(--accent-edge, var(--accent)); border-radius: var(--ctl-r); box-shadow: none; }
+.qr-page.gx .gx-ctl .gx-stepper button { flex: 1; width: auto; min-width: 0; height: 100%; font-weight: 500; }
+.qr-page.gx .gx-ctl .gx-stepper button .ico svg { width: 16px; height: 16px; stroke-width: 2; }
+.qr-page.gx .gx-ctl .gx-stepper b { flex: none; width: 22px; min-width: 0; margin: 0; padding: 0; font-size: .95rem; font-weight: 600; line-height: 1; display: block; overflow: visible; }
+/* Phones: a slightly narrower picture, so that "150 000 FCFA" and "− 1 +" share one line like the small prices. */
+@media (max-width: 430px) {
+  .qr-page.gx .gx-item.gx-show { gap: .7rem; }
+  .qr-page.gx .gx-show-img { width: 114px; height: 122px; }
+  .qr-page.gx .gx-show-foot { gap: .25rem; }
+  .qr-page.gx .gx-show .gx-ctl { --ctl-w: 84px; }
+}
+@media (max-width: 380px) {
+  .qr-page.gx .gx-show-img { width: 98px; height: 112px; }
+  .qr-page.gx .gx-show .gx-bigprice { font-size: 1.04rem; }
+}
+@media (max-width: 350px) {
+  .qr-page.gx .gx-item.gx-show { gap: .55rem; }
+  .qr-page.gx .gx-show-img { width: 82px; height: 100px; }
+  .qr-page.gx .gx-show .gx-bigprice { font-size: .95rem; }
+  .qr-page.gx .gx-show .gx-ctl { --ctl-w: 72px; --ctl-h: 36px; }
+  .qr-page.gx .gx-show .gx-add { min-width: 38px; }
+}
