@@ -18,7 +18,7 @@ export function ModeTiles() {
     <div className={`modes n${modes.length}`} role="radiogroup" aria-label={t('Mode de commande', 'Order type')}>
       {modes.map((m) => (
         <button key={m} className={`mode${modeOpen(m) ? '' : ' off'}`} type="button" role="radio" aria-checked={m === mode} onClick={() => { if (m !== mode) setMode(m); }}>
-          <span className="mi"><Icon name={MODE_ICON[m]} size={24} /></span>{modeName(m, online)}
+          <span className="mi"><Icon name={MODE_ICON[m]} size={34} /></span>{modeName(m, online)}
         </button>
       ))}
     </div>

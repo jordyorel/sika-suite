@@ -4,10 +4,14 @@ import { setLang, state, t, type Lang } from './lib/core';
 import { directionsUrl } from './lib/maps';
 import type { PayId, Point } from './lib/types';
 
+/** Delivery: a motorbike, its rider and the delivery bag on their back (same drawing in public/js/ui.js). */
+const MOTO = '<g stroke-width="1.7"><circle cx="4.7" cy="18.6" r="2.9"/><circle cx="19.3" cy="18.6" r="2.9"/><path d="M15.6 9.6l3.7 9M14.2 9.4l2.6-.5"/></g><g stroke-width="2.1"><path d="M11.6 8.1l3.4 1.7M9.6 12.6l3.5.9-.7 4"/></g><g fill="currentColor" fill-rule="evenodd" stroke="none"><path d="M12.4 1.4a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5zM13 3.3v1.1h1.8a2.5 2.5 0 0 0-.1-1.1z"/><path d="M9.9 6.5c1.2-.4 2.6.2 2.8 1.5.1.6 0 1.1-.2 1.6l-1.3 3.6H7.9z"/><path d="M3.7 4.2h3.4a1.3 1.3 0 0 1 1.3 1.3v4.2A1.3 1.3 0 0 1 7.1 11H3.7a1.3 1.3 0 0 1-1.3-1.3V5.5a1.3 1.3 0 0 1 1.3-1.3zM3.5 6.3v.8h3.8v-.8z"/><path d="M2.6 13.6c0-.6.5-1 1-1h8.2c1 0 1.4.7 2.2.7.9 0 1.4-.6 2.4-.9l1.2 3c-1.6.9-2.3 2-2.6 3.8H8.7c-.2-2.4-1.9-4-4.2-4-.8 0-1.9-.5-1.9-1.6z"/></g>';
 const ICONS: Record<string, string> = {
-  scooter: 'M2.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M16.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M5 18h3l3-4h5l3 4M16 14l1.5-4H20M12.5 4.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13.5 7l-1 4 3 1M13.5 7.5l3 2M6 6.5h4.5v5H6zM10.5 8h1.5',
   bag: 'M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2',
-  table: 'M4 9h16M6 9v10M18 9v10M8 5h8',
+  table: 'M7.2 10.2h9.6M12 10.2v9M9.4 19.2h5.2M3 5.2v14M3 13.4h3.6v5.8M21 5.2v14M21 13.4h-3.6v5.8',
+  info: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 11v5.5M12 7.6v.1',
+  refresh: 'M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5',
+  sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   pin: 'M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
   kitchen: 'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM3 10h18M9 6c0-1 1-2 0-3M13 6c0-1 1-2 0-3',
   bar: 'M7 3h10l-1 9a4 4 0 0 1-8 0zM12 16v5M9 21h6',
@@ -37,7 +41,8 @@ const ICONS: Record<string, string> = {
 };
 export const isAndroid = /Android/i.test(navigator.userAgent);
 export function Icon({ name, size = 20, style }: { name: string; size?: number; style?: CSSProperties }) {
-  return <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={{ width: size, height: size, ...style }}><path d={ICONS[name]} /></svg>;
+  const box = { className: 'i', viewBox: '0 0 24 24', 'aria-hidden': true, style: { width: size, height: size, ...style } };
+  return name === 'scooter' ? <svg {...box} dangerouslySetInnerHTML={{ __html: MOTO }} /> : <svg {...box}><path d={ICONS[name]} /></svg>;
 }
 
 const PAY_LOGO: Record<PayId, [string, string]> = { mtn: ['/img/pay/mtn.jpg', 'MTN'], airtel: ['/img/pay/airtel.svg', 'Airtel'], counter: ['/img/pay/cash.svg', ''] };

@@ -126,7 +126,7 @@ export function Home() {
               {online ? <OpenLabel info={info} /> : null}
             </p> : null}
           </div>
-          {c.description || c.hours || c.phone || c.location || c.address ? <button className="chip" type="button" onClick={() => setInfos(true)}>{t('Infos', 'Info')}</button> : null}
+          {c.description || c.hours || c.phone || c.location || c.address ? <button className="chip infos" type="button" onClick={() => setInfos(true)}><Icon name="info" size={19} />{t('Infos', 'Info')}</button> : null}
         </section>
 
         {!online ? <div className="here"><Icon name="qr" /><span><b>{tableLabel(menu.table?.name)}</b> · {t('Commandez ici, sans compte', 'Order here, no account')}</span></div> : null}

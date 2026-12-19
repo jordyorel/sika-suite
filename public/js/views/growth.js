@@ -132,7 +132,7 @@ async function deliveries(ctx) {
       const open = rows.filter((o) => o.status !== 'cancelled' && !['delivered', 'cancelled'].includes(o.delivery?.status));
       const done = rows.filter((o) => !open.includes(o));
       clear(list).append(
-        open.length ? h('div', { class: 'delivery-grid' }, ...open.map(card)) : empty(rider ? t('Aucune course pour le moment.', 'No run for now.') : t('Aucune livraison en cours.', 'No delivery in progress.'), 'truck'),
+        open.length ? h('div', { class: 'delivery-grid' }, ...open.map(card)) : empty(rider ? t('Aucune course pour le moment.', 'No run for now.') : t('Aucune livraison en cours.', 'No delivery in progress.'), 'scooter'),
         done.length ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Livrées récemment', 'Recently delivered'))),
           table([
             { label: t('Commande', 'Order'), render: (o) => o.number },

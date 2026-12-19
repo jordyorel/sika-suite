@@ -411,7 +411,7 @@ async function pos(ctx) {
     });
     clear(tabsEl).append(
       h('button', { class: `chip${S.tableId === 'takeaway' ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': S.tableId === 'takeaway', onclick: () => select('takeaway') }, t('À emporter', 'Takeaway')),
-      hasFeature('delivery') ? h('button', { class: `chip${isDelivery() ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': isDelivery(), onclick: () => select('delivery') }, icon('truck'), t('Livraison', 'Delivery')) : null,
+      hasFeature('delivery') ? h('button', { class: `chip${isDelivery() ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': isDelivery(), onclick: () => select('delivery') }, icon('scooter'), t('Livraison', 'Delivery')) : null,
       ...S.plan.map((tb) => h('button', {
         class: `chip ${tb.status === 'occupied' ? 'table-occ' : 'table-free'}${S.tableId === tb.id ? ' on' : ''}`,
         type: 'button', role: 'tab', 'aria-selected': S.tableId === tb.id, onclick: () => select(tb.id),

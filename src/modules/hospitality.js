@@ -10,6 +10,7 @@ import { notify } from '../push.js';
 import { onlineOf, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
 import { venueProfile, stationFor } from '../venue.js';
 import { issueVisit, visitValid } from '../visit.js';
+import { learn, suggest } from '../suggest.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
 const KINDS = [
@@ -1717,6 +1718,18 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
     return out;
   }
 
+  // What goes with what, learned from the last 90 days of orders (cached a few minutes).
+  const habitsCache = new Map();
+  function habitsOf(store, cid) {
+    const hit = habitsCache.get(cid);
+    if (hit && Date.now() - hit.at < 10 * 60e3) return hit.model;
+    const since = daysAgo(90);
+    const orders = store.list(S('orders'), cid, (x) => x.status !== 'cancelled' && (x.openedAt || '').slice(0, 10) >= since);
+    const model = learn(orders.map((o) => o.items.filter((i) => i.status !== 'cancelled').map((i) => i.productId)));
+    habitsCache.set(cid, { at: Date.now(), model });
+    return model;
+  }
+
   const QR_MAX_QTY = 30;
   const QR_MAX_LINES = 40;
   function publicRoutes(r, rateLimit) {
@@ -1754,6 +1767,16 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
       const c = company(ctx.store, ctx.params.cid);
       resolveTable(ctx.store, c, ctx.query.table);
       return issueVisit(ctx.store, c.id, String(ctx.query.table));
+    }, { public: true });
+
+    // What to offer next to the items of a cart or of an order already sent: ids, best first.
+    r.add('GET', `${pub}/:cid/suggest`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      const items = String(ctx.query.items || '').split(',').filter(Boolean).slice(0, QR_MAX_LINES);
+      const stock = new Map(ctx.store.list(S('stock'), c.id).map((s) => [s.id, s.qty]));
+      const products = ctx.store.list(S('products'), c.id, (p) => p.available && (!p.stockItemId || (stock.get(p.stockItemId) || 0) >= (p.qtyPerUnit ?? 1)))
+        .map((p) => ({ id: p.id, categoryId: p.categoryId, kind: p.kind || 'other', price: p.price, photo: !!p.photo?.data }));
+      return { ids: suggest({ model: habitsOf(ctx.store, c.id), products, items }) };
     }, { public: true });
 
     r.add('GET', `${pub}/:cid/menu`, (ctx) => {

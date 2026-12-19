@@ -281,7 +281,7 @@ function venueModeCard(company, canEdit, form) {
       restaurant: [
         line('kitchen', t('Écran Cuisine : les plats commandés, pour les cuisiniers.', 'Kitchen screen: dishes ordered, for the cooks.')),
         line('cocktail', t('Écran Bar : les boissons commandées, pour le barman.', 'Bar screen: drinks ordered, for the barman.')),
-        line('truck', t('Livraison et commande en ligne possibles.', 'Delivery and online ordering available.')),
+        line('scooter', t('Livraison et commande en ligne possibles.', 'Delivery and online ordering available.')),
       ],
       nightclub: [
         line('table', t('Tables VIP : cochez « VIP » sur une table (carré, box…).', 'VIP tables: tick “VIP” on a table (lounge area, box…).')),

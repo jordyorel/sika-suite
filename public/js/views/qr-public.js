@@ -232,6 +232,7 @@ async function renderGuest(root, route, query, ctl) {
   // Ways to order, always all shown: public page = delivery (first) or "I pick it up";
   // at a table = eat in (first), takeaway (packed and handed over) or delivery to an address.
   // (a nightclub only serves on site: nothing to choose).
+  const DRINKS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
   const drinksOnly = ['bar', 'nightclub'].includes(menu.company.profile?.type); // no kitchen: never “your meal”
   const modes = online ? ['delivery', 'takeaway'] : menu.company.profile?.type === 'nightclub' ? ['table'] : ['table', 'takeaway', 'delivery'];
   const tm = menu.tableModes || {};
@@ -379,7 +380,7 @@ async function renderGuest(root, route, query, ctl) {
         h('h1', {}, c.name),
         h('div', { class: 'gx-hero-meta' }, h('span', {}, [kind, where].filter(Boolean).join(' · '))),
         rating || online ? h('div', { class: 'gx-hero-meta' }, rating, online ? openLabel() : null) : null),
-      hasInfo ? h('button', { class: 'gx-info-btn', type: 'button', onclick: infoSheet }, t('Infos', 'Info')) : null);
+      hasInfo ? h('button', { class: 'gx-info-btn', type: 'button', onclick: infoSheet }, icon('info'), t('Infos', 'Info')) : null);
 
     // How you order: the table you scanned (one short line), then eat in / takeaway / delivery.
     const panel = h('section', { class: 'gx-panel gx-block' }, ident);
@@ -552,7 +553,7 @@ async function renderGuest(root, route, query, ctl) {
   }
   function modeLabel(m) {
     return {
-      table: [t('Sur place', 'Eat in'), 'table'],
+      table: [t('Sur place', 'Eat in'), 'dinein'],
       takeaway: online ? [t('Je passe la chercher', 'I’ll pick it up'), 'bag'] : [t('À emporter', 'Takeaway'), 'bag'],
       delivery: [t('Livraison', 'Delivery'), 'scooter'],
     }[m];
@@ -584,6 +585,44 @@ async function renderGuest(root, route, query, ctl) {
     if (line) line.qty = Math.min(99, line.qty + qty);
     else cart.lines.push({ productId, qty, note: note || '' });
     saveCart();
+  }
+  /**
+   * A row of small cards: what goes with the given items, worked out by the server from the venue's
+   * own past orders (src/suggest.js). `box` is kept by the screen when it redraws.
+   */
+  function suggestions({ title, onAdd, withCart = false }) {
+    const box = h('div', { class: 'gx-ideas' });
+    let list = [];
+    let left = 0;
+    function draw() {
+      if (!venueOpen || list.length < 2) return;
+      const rail = h('div', { class: 'gx-upsell-rail', onscroll: () => { left = rail.scrollLeft; } }, ...list.map((p) => {
+        const n = qtyOf(p.id);
+        return h('button', { class: `gx-upsell-card${n ? ' in' : ''}`, type: 'button', 'aria-label': `${t('Ajouter', 'Add')} ${p.name}${n ? ` · ${t(`${n} dans le panier`, `${n} in the cart`)}` : ''}`,
+          onclick: () => { addToCart(p.id, 1, ''); toast(`${p.name} ${t('ajouté', 'added')}`); draw(); onAdd?.(); restore(); } },
+        h('span', { class: 'gx-upsell-pic' }, p.photo ? h('img', { src: p.photo, alt: '' }) : icon(DRINKS.has(p.kind) ? 'cocktail' : 'kitchen'),
+          n ? h('span', { class: 'gx-upsell-in' }, icon('check'), String(n)) : null),
+        h('b', {}, p.name),
+        h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))));
+      }));
+      const n = cartCount();
+      keepImages(box, () => clear(box).append(h('section', { class: 'gx-upsell' }, h('h3', {}, icon('sparkle'), title), rail,
+        withCart && n ? h('button', { class: 'qr-btn qr-btn-primary gx-ideas-cart', type: 'button', onclick: () => go('panier') }, icon('cart'), h('span', {}, t(`Voir mon panier (${n})`, `View my cart (${n})`)), h('b', {}, fmtMoney(cartTotal()))) : '')));
+    }
+    /** Put back in the page after a redraw, the row returns to where the guest left it. */
+    function restore() { const was = left; const rail = box.querySelector('.gx-upsell-rail'); if (rail) rail.scrollLeft = was; }
+    async function load(items) {
+      const known = [...new Set(items.filter(Boolean))];
+      let ids;
+      try {
+        const res = await fetch(`${api}/suggest?items=${known.map(enc).join(',')}`);
+        ids = res.ok ? (await res.json()).ids : null;
+      } catch { ids = null; }
+      list = (ids || (menu.popular || []).filter((id) => !known.includes(id))).map((id) => productById.get(id)).filter(Boolean).slice(0, 8);
+      draw();
+    }
+    draw();
+    return { box, load, restore };
   }
   function removeOne(productId) {
     const idx = cart.lines.map((l) => l.productId).lastIndexOf(productId);
@@ -678,23 +717,19 @@ async function renderGuest(root, route, query, ctl) {
         h('small', {}, [`~${fmtKm(q.km)}`, q.minutes || info.prepMinutes ? t(`arrivée en ~${(info.prepMinutes || 0) + (q.minutes || 0)} min`, `arrives in ~${(info.prepMinutes || 0) + (q.minutes || 0)} min`) : ''].filter(Boolean).join(' · '))));
     }
 
-    // "Avec ça ?": best sellers with a photo. Chosen once when the cart opens (what is not in it yet
-    // comes first), so a dish added from here stays in its place, marked as in the cart.
-    const inCart = new Set(cart.lines.map((l) => l.productId));
-    const best = (menu.popular || []).map((id) => productById.get(id)).filter((p) => p?.photo);
-    const extras = [...best.filter((p) => !inCart.has(p.id)), ...best.filter((p) => inCart.has(p.id))].slice(0, 6);
-    /** Added from the rail: the cart above grows, but the rail stays under the finger. */
-    function addExtra(p) {
-      const rail = () => body.querySelector('.gx-upsell-rail');
-      const top = rail()?.getBoundingClientRect().top;
-      const left = rail()?.scrollLeft || 0;
-      addToCart(p.id, 1, '');
-      toast(`${p.name} ${t('ajouté', 'added')}`);
-      draw();
-      if (!rail()) return;
-      rail().scrollLeft = left;
-      window.scrollBy({ top: rail().getBoundingClientRect().top - top, behavior: 'instant' });
-    }
+    // "Avec ça ?": what goes with this cart. Chosen once when the cart opens, so a dish added from
+    // here stays in its place, marked as in the cart.
+    const ideas = suggestions({
+      title: t('Avec ça ?', 'Anything else?'),
+      // The cart above grows, but the rail stays under the finger.
+      onAdd() {
+        const top = ideas.box.getBoundingClientRect().top;
+        draw();
+        ideas.restore();
+        window.scrollBy({ top: ideas.box.getBoundingClientRect().top - top, behavior: 'instant' });
+      },
+    });
+    if (cart.lines.length) ideas.load(cart.lines.map((l) => l.productId));
 
     const draw = () => keepImages(body, drawCart);
     function drawCart() {
@@ -721,15 +756,6 @@ async function renderGuest(root, route, query, ctl) {
             h('b', {}, String(l.qty)),
             h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { l.qty = Math.min(99, l.qty + 1); saveCart(); draw(); } }, '+')));
       }), h('button', { class: 'qr-add-more', type: 'button', onclick: () => go() }, icon('plus'), drinksOnly ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')));
-
-      const upsell = venueOpen && extras.length >= 2 ? h('section', { class: 'gx-upsell' },
-        h('h3', {}, icon('sparkle'), t('Avec ça ?', 'Anything else?')),
-        h('div', { class: 'gx-upsell-rail' }, ...extras.map((p) => h('button', { class: `gx-upsell-card${qtyOf(p.id) ? ' in' : ''}`, type: 'button',
-          'aria-label': `${t('Ajouter', 'Add')} ${p.name}${qtyOf(p.id) ? ` · ${t(`${qtyOf(p.id)} dans le panier`, `${qtyOf(p.id)} in the cart`)}` : ''}`, onclick: () => addExtra(p) },
-          h('span', { class: 'gx-upsell-pic' }, h('img', { src: p.photo, alt: '' }),
-            qtyOf(p.id) ? h('span', { class: 'gx-upsell-in' }, icon('check'), t(`${qtyOf(p.id)} au panier`, `${qtyOf(p.id)} in cart`)) : null),
-          h('b', {}, p.name),
-          h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))))))) : null;
 
       // First name and phone: required for every order, at the table too.
       const keep = (key) => (e) => { e.target.closest('label').classList.remove('is-missing'); cart[key] = e.target.value; writeJson(cartKey, cart); };
@@ -807,7 +833,7 @@ async function renderGuest(root, route, query, ctl) {
         h('div', { class: 'gx-step' }, h('h2', {}, t('Votre commande', 'Your order')),
           mode === 'table' && menu.table ? h('span', { class: 'qr-table-badge' }, icon('table'), tableLabel(menu.table.name)) : null),
         lines,
-        upsell,
+        ideas.box,
         h('div', { class: 'gx-step' }, h('h2', {}, t('Vos coordonnées', 'Your details')), h('small', { class: 'muted' }, t('obligatoire', 'required'))),
         h('div', { class: 'qr-card qr-form gx-contact' },
           field(t('Prénom', 'First name'), name),
@@ -898,6 +924,10 @@ async function renderGuest(root, route, query, ctl) {
   /* ============================== Confirmation + live follow-up ============================== */
   async function trackScreen(key) {
     const liveMap = {}; // the rider on a map, kept while the screen redraws
+    // What goes with this order, asked once. "Commander encore" starts a new order, so a delivery
+    // (one more trip, one more fee) offers nothing here.
+    const ideas = suggestions({ title: t('Pour compléter votre commande', 'Goes well with your order'), withCart: true });
+    const offers = (o) => venueOpen && o.status !== 'cancelled' && ((o.mode || 'table') === 'table' || (o.mode === 'takeaway' && o.status !== 'delivered' && o.status !== 'served'));
     const body = h('main', { class: 'qr-main gx-track' }, loading());
     page.append(topBar(t('Ma commande', 'My order'), goBack), body);
     let finished = false;
@@ -923,6 +953,7 @@ async function renderGuest(root, route, query, ctl) {
       // The kitchen started meanwhile: the guest can no longer cancel.
       if (closeCancel && !o.cancellable && o.status !== 'cancelled') { closeCancel(); toast(forPrep(o, t('La cuisine vient de commencer : adressez-vous au serveur.', 'The kitchen just started: please ask your waiter.')), 'err'); }
       keepImages(body, () => draw(o));
+      ideas.restore();
       if (isFinal(o)) { finished = true; stopLive(); }
     }
 
@@ -1038,12 +1069,13 @@ async function renderGuest(root, route, query, ctl) {
     /** Cancel button while the kitchen has not started; afterwards, a short note on who to ask. */
     function cancelArea(o) {
       if (['cancelled', 'served', 'ready', 'on_the_way', 'delivered'].includes(o.status)) return null;
-      if (o.cancellable) return h('button', { class: 'qr-btn qr-btn-cancel', type: 'button', onclick: askCancel }, o.awaitingPayment ? t('Je ne veux plus commander : annuler', 'I no longer want it: cancel') : t('Annuler ma commande', 'Cancel my order'));
+      if (o.cancellable) return h('button', { class: 'qr-btn qr-btn-cancel', type: 'button', onclick: askCancel }, icon('close'), o.awaitingPayment ? t('Je ne veux plus commander : annuler', 'I no longer want it: cancel') : t('Annuler ma commande', 'Cancel my order'));
       if (o.status === 'preparing') return h('p', { class: 'muted small qr-cancel-note' }, online ? t('Commande en préparation : pour l’annuler, appelez l’établissement.', 'Being prepared: to cancel it, please call the venue.') : t('Commande en préparation : pour l’annuler, adressez-vous au serveur.', 'Being prepared: to cancel it, please ask your waiter.'));
       return null;
     }
     let lastShown = null;
-    const changeBtn = (current) => h('button', { class: 'qr-btn qr-btn-ghost', type: 'button', onclick: () => changePayment(current, lastShown) }, t('Changer de mode de paiement', 'Change payment method'));
+    let asked = false;
+    const changeBtn = (current) => h('button', { class: 'qr-btn gx-btn-change', type: 'button', onclick: () => changePayment(current, lastShown) }, icon('refresh'), t('Changer de mode de paiement', 'Change payment method'));
 
     /** How to pay by MTN / Airtel, then the live state of the cashier's check. */
     function momoCard(p, served) {
@@ -1077,6 +1109,7 @@ async function renderGuest(root, route, query, ctl) {
 
     function draw(o) {
       lastShown = o;
+      if (!asked && offers(o)) { asked = true; ideas.load([...o.items, ...cart.lines].map((i) => i.productId)); }
       const m = o.mode || 'table';
       const steps = STEPS[m];
       const idx = stepIndex(o);
@@ -1102,7 +1135,10 @@ async function renderGuest(root, route, query, ctl) {
       // The coloured tracking card stays on screen from start to finish and turns green once served.
       clear(body).append(h('div', { class: `qr-track${thanks ? ' is-thanks' : ''}` },
         h('section', { class: `gx-status-card s-${o.awaitingPayment ? 'pay' : o.status}` },
-          h('div', { class: 'gx-status-no' }, h('small', {}, `${t('Commande', 'Order')} · ${place}`), h('b', {}, o.number)),
+          h('div', { class: 'gx-status-no' },
+            h('div', {}, h('small', {}, `${t('Commande', 'Order')} · ${place}`), h('b', {}, o.number)),
+            h('div', {}, h('small', {}, !done && o.status !== 'cancelled' ? h('span', { class: 'qr-live-dot', title: t('Mise à jour en direct', 'Live updates') }) : null,
+              !eta ? t('Heure', 'Time') : m === 'delivery' ? t('Arrivée vers', 'Arrives around') : t('Prête vers', 'Ready around')), h('b', {}, eta || fmtTime(o.createdAt)))),
           h('div', { class: 'gx-status-top' },
             h('span', { class: `gx-status-ico${!done && o.status !== 'cancelled' ? ' live' : ''}` }, icon(statusIcon)),
             h('div', {}, justSent && o.status === 'received' && !o.awaitingPayment ? h('small', { class: 'gx-kicker gx-sent-pop' }, h('span', { class: 'gx-sent-check', 'aria-hidden': 'true' }), t('Commande envoyée !', 'Order sent!')) : null,
@@ -1113,14 +1149,11 @@ async function renderGuest(root, route, query, ctl) {
             const nowIcon = i === 0 ? 'receipt' : i === 1 ? (o.prep === 'bar' ? 'cocktail' : 'kitchen') : i === steps.length - 1 ? 'check' : m === 'delivery' ? (i === 2 ? 'bag' : 'scooter') : m === 'takeaway' ? 'bag' : 'bell';
             return h('li', { class: st }, h('span', { class: 'gx-dot' }, st === 'done' ? icon('check') : st === 'now' ? icon(nowIcon) : String(i + 1)), h('span', {}, forPrep(o, t(...s))));
           })),
-          h('div', { class: 'gx-status-meta two' },
-            h('div', {}, h('small', {}, m === 'table' ? t('Table', 'Table') : t('Mode', 'Type')), h('b', {}, m === 'table' ? o.tableName || '—' : place)),
-            eta ? h('div', {}, h('small', {}, m === 'delivery' ? t('Arrivée vers', 'Arrives around') : t('Prête vers', 'Ready around')), h('b', {}, eta))
-              : h('div', {}, h('small', {}, t('Heure', 'Time')), h('b', {}, fmtTime(o.createdAt)))),
-          !done && o.status !== 'cancelled' ? h('p', { class: 'qr-live' }, h('span', { class: 'qr-live-dot' }), t('Mise à jour en direct', 'Live updates')) : null),
+        ),
         o.payment.provider && o.status !== 'cancelled' && !o.payment.paid ? momoCard(o.payment, done) : null,
         // About to pay: changing one's mind is offered right under the payment.
         o.awaitingPayment ? cancelArea(o) : null,
+        offers(o) ? ideas.box : null,
         m === 'delivery' && o.delivery ? sec(t('Livraison', 'Delivery')) : null,
         m === 'delivery' && o.delivery ? h('div', { class: 'qr-card gx-delivery' },
           h('div', { class: 'gx-delivery-row' }, icon('pin'), h('div', {}, h('small', { class: 'muted' }, t('Livraison à', 'Delivering to')), h('b', {}, o.delivery.label || o.delivery.address || o.delivery.zone || (o.delivery.distanceKm ? `~${fmtKm(o.delivery.distanceKm)}` : t('votre position', 'your location'))), o.delivery.landmark ? h('p', {}, o.delivery.landmark) : null)),
@@ -1140,7 +1173,7 @@ async function renderGuest(root, route, query, ctl) {
               h('div', { class: 'gx-row-main' },
                 photo ? h('span', { class: 'gx-row-thumb' }, h('img', { src: photo, alt: '', loading: 'lazy' }), h('i', {}, `${i.qty}×`)) : h('span', { class: 'gx-qty' }, `${i.qty}×`),
                 h('div', {}, h('b', {}, i.name), i.note ? h('div', { class: 'qr-line-note' }, i.note) : null,
-                  o.status !== 'cancelled' && !o.awaitingPayment && !done ? h('span', { class: `qr-item-status s-${i.status}` }, i.status === 'ready' ? '✓ ' : null, forPrep({ prep: productById.get(i.productId)?.kind === 'drink' ? 'bar' : '' }, t(...ITEM_STATUS[i.status] || ['', '']))) : null)),
+                  o.status !== 'cancelled' && !o.awaitingPayment && !done ? h('span', { class: `qr-item-status s-${i.status}` }, i.status === 'ready' ? '✓ ' : null, forPrep({ prep: DRINKS.has(productById.get(i.productId)?.kind) ? 'bar' : '' }, t(...ITEM_STATUS[i.status] || ['', '']))) : null)),
               h('div', { class: 'gx-row-side' }, h('b', {}, fmtMoney(i.qty * i.unitPrice))));
           }),
           o.delivery ? h('div', { class: 'gx-row' }, h('span', {}, [t('Livraison', 'Delivery'), o.delivery.zone || (o.delivery.distanceKm ? `~${fmtKm(o.delivery.distanceKm)}` : '')].filter(Boolean).join(' · ')), h('b', {}, o.delivery.fee ? fmtMoney(o.delivery.fee) : t('Offerte', 'Free'))) : null,
@@ -1158,7 +1191,7 @@ async function renderGuest(root, route, query, ctl) {
           !o.payment.provider && !o.payment.paid && !['served', 'cancelled', 'delivered'].includes(o.status) && Object.keys(menu.payments || {}).length ? changeBtn('counter') : null),
         reviewArea(o, key, (data) => draw(data)),
         o.awaitingPayment ? null : cancelArea(o),
-        h('div', { class: 'qr-actions gx-tiles' },
+        h('div', { class: 'qr-actions gx-next' },
           h('button', { class: 'qr-btn qr-btn-primary', type: 'button', onclick: () => go() }, icon('plus'), h('span', {}, t('Commander encore', 'Order more'))),
           h('button', { class: 'qr-btn', type: 'button', onclick: () => go('commandes') }, icon('receipt'), h('span', {}, t('Mes commandes', 'My orders'))))));
     }

@@ -2317,7 +2317,6 @@ body.as-open { overflow: hidden; }
 .qr-themed .qr-review-ico svg { fill: none; stroke: currentColor; }
 .qr-themed .qr-add-more { font-weight: 500; }
 .qr-page.gx .gx-modes.n3 .gx-mode { white-space: nowrap; }
-@media (max-width: 370px) { .qr-page.gx .gx-modes.n3 .gx-mode .ico { display: none; } }
 
 /* ==========================================================================
    Page client : une règle commune de mise en page (retour « tout est mélangé »).
@@ -3054,7 +3053,6 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 }
 @media (max-width: 350px) {
   .qr-page.gx .gx-modes .gx-mode { font-size: .78rem; padding-left: .15rem; padding-right: .15rem; gap: .25rem; }
-  .qr-page.gx .gx-modes.n3 .gx-mode .ico { display: none !important; }
 }
 .cx-row-foot { flex-wrap: wrap; }
 .cx-row-foot .cx-price { white-space: nowrap; }
@@ -3126,3 +3124,76 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
   .modal-head::before, .android .modal-head::before { top: 8px; width: 48px; height: 5px; margin-left: -24px; background: #a59dc0; }
 }
 .qr-sheet::before, .android .qr-sheet::before { width: 48px; height: 5px; margin-left: -24px; }
+
+/* Way to order: larger drawings in buttons of the same size. */
+.qr-page.gx .gx-mode, .qr-page.gx .gx-modes.n3 .gx-mode { padding-top: .3rem; padding-bottom: .3rem; color: var(--ink-2); font-weight: 500; }
+.qr-page.gx .gx-mode.on { color: var(--ink); font-weight: 600; }
+.qr-page.gx .gx-mode .ico { flex: none; }
+.qr-page.gx .gx-mode .ico svg { width: 28px; height: 28px; stroke-width: 2; }
+.qr-page.gx .gx-mode.on .ico { color: var(--accent); }
+.qr-dark .qr-page.gx .gx-mode.on .ico, .qr-dark.qr-page.gx .gx-mode.on .ico { color: inherit; }
+.qr-page.gx .gx-how .gx-mode-info .ico svg { width: 22px; height: 22px; }
+@media (max-width: 400px) {
+  .qr-page.gx .gx-modes.n3 .gx-mode { font-size: .82rem; gap: .25rem; }
+  .qr-page.gx .gx-modes.n3 .gx-mode .ico svg { width: 26px; height: 26px; }
+}
+@media (max-width: 374px) {
+  .qr-page.gx .gx-modes.n3 .gx-mode { font-size: .78rem; gap: .2rem; padding-left: .1rem; padding-right: .1rem; letter-spacing: -.01em; }
+  .qr-page.gx .gx-modes.n3 .gx-mode .ico svg { width: 25px; height: 25px; }
+}
+@media (max-width: 345px) { .qr-page.gx .gx-modes.n3 .gx-mode { flex-direction: column; gap: 0; } }
+.gx-info-btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 42px; margin-top: 0; padding: .4rem .95rem .4rem .7rem; border: 1.5px solid color-mix(in srgb, var(--ink) 26%, transparent); font-size: .92rem; font-weight: 700; touch-action: manipulation; }
+.gx-info-btn .ico svg { width: 20px; height: 20px; stroke-width: 2.2; }
+
+/* Order tracking: a shorter card, then what goes with the order. */
+.gx-status-card { padding: .9rem 1rem .85rem; }
+.gx-status-no { display: flex; align-items: flex-end; justify-content: space-between; gap: .8rem; text-align: left; padding-bottom: .65rem; margin-bottom: .7rem; }
+.gx-status-no > div { min-width: 0; }
+.gx-status-no > div:last-child { flex: none; text-align: right; }
+.gx-status-no small { display: flex; align-items: center; gap: .4rem; font-size: .8rem; line-height: 1.3; }
+.gx-status-no > div:last-child small { justify-content: flex-end; }
+.gx-status-no b { display: block; font-size: 1.6rem; line-height: 1.15; }
+.gx-status-no .qr-live-dot { flex: none; }
+.gx-status-top { gap: .75rem; align-items: center; }
+.gx-status-ico { width: 44px; height: 44px; border-radius: 13px; }
+.gx-status-ico .ico svg { width: 26px; height: 26px; }
+.qr-themed .gx-status-card h2 { margin: 0; font-size: 1.1rem; line-height: 1.25; }
+.gx-status-card p { font-size: .86rem; line-height: 1.4; }
+.gx-status-card .gx-steps { margin: .85rem 0 0; }
+.gx-status-card .gx-steps li { gap: .3rem; line-height: 1.25; }
+
+/* Suggestions: small cards, about three in sight. */
+.gx-ideas:empty { display: none; }
+.qr-themed .gx-track .qr-track { grid-template-columns: minmax(0, 1fr); }
+.qr-page.gx .gx-upsell-rail { grid-auto-columns: 122px; gap: .5rem; }
+.qr-page.gx .gx-upsell-card { gap: .2rem; padding: 6px; border-radius: 14px; align-content: stretch; grid-template-rows: auto 1fr auto; }
+.qr-page.gx .gx-upsell-card img { aspect-ratio: 4 / 3; border-radius: 10px; }
+.qr-page.gx .gx-upsell-pic > .ico { display: grid !important; place-items: center; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--qr-surface-2); color: var(--muted); }
+.qr-page.gx .gx-upsell-pic > .ico svg { width: 30px; height: 30px; }
+.qr-page.gx .gx-upsell-card b { font-size: .8rem; font-weight: 600; }
+.qr-page.gx .gx-upsell-foot { font-size: .78rem; white-space: nowrap; }
+.qr-page.gx .gx-upsell-foot i { width: 26px; height: 26px; border-radius: 8px; flex: none; }
+.qr-themed .gx-track .gx-ideas .gx-upsell { margin: 0; }
+.qr-page.gx .gx-ideas-cart { width: 100%; min-height: 50px; margin-top: .6rem; justify-content: flex-start; }
+.gx-ideas-cart b { margin-left: auto; }
+.gx-ideas-cart .ico svg { width: 21px; height: 21px; stroke-width: 2.1; }
+
+/* Its buttons: changing the payment, cancelling, what to do next. */
+.qr-themed .qr-btn.gx-btn-change { width: 100%; min-height: 48px; margin-top: .5rem; gap: .5rem; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--qr-surface)); color: color-mix(in srgb, var(--accent) 78%, var(--ink)); font-weight: 700; }
+.qr-themed .qr-btn.gx-btn-change .ico svg { width: 20px; height: 20px; stroke-width: 2.1; }
+.qr-themed .qr-btn.qr-btn-cancel { min-height: 48px; gap: .45rem; margin: .6rem 0 .2rem; border: 0; background: #fde4e4; color: #a51d1d; font-weight: 700; }
+.qr-themed .qr-btn.qr-btn-cancel .ico svg { width: 19px; height: 19px; stroke-width: 2.4; }
+.qr-themed .qr-btn.qr-btn-cancel:active { background: #fbcfcf; }
+.qr-dark .qr-btn.qr-btn-cancel { background: rgba(239, 68, 68, .2); color: #ffb4b4; }
+.qr-dark .qr-btn.qr-btn-cancel:active { background: rgba(239, 68, 68, .32); }
+.qr-themed .gx-next { display: flex; flex-wrap: wrap; gap: .5rem; }
+.qr-themed .gx-next .qr-btn { flex: 1 1 auto; min-height: 54px; padding: .5rem; gap: .4rem; font-size: .82rem; letter-spacing: -.015em; font-weight: 700; white-space: nowrap; }
+.qr-themed .gx-next .qr-btn:not(.qr-btn-primary) { border: 1.5px solid color-mix(in srgb, var(--ink) 24%, transparent); }
+.qr-themed .gx-next .qr-btn .ico svg { width: 20px; height: 20px; stroke-width: 2.2; }
+.gx-status-card .qr-live-dot { background: #6ee7b7; }
+@media (max-width: 374px) { .qr-themed .qr-btn.gx-btn-change { font-size: .88rem; padding-left: .5rem; padding-right: .5rem; } }
+
+/* The delivery rider, a little larger than the plain line icons beside it. */
+.ico svg.moto { width: 23px; height: 23px; }
+.side-link .ico svg.moto { margin: -2px; width: 22px; height: 22px; }
+.btn .ico svg.moto { margin: -2px -3px -2px -2px; }

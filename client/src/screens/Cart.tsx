@@ -1,14 +1,14 @@
-import { useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useState } from 'react';
 import { ApiError, errorText, isOffline, request } from '../lib/api';
 import { enc, fmtMoney, randomKey, removeKey, t, writeJson } from '../lib/core';
 import { fmtKm } from '../lib/maps';
 import { drinksOnly, isDrink, tableLabel } from '../lib/order';
-import type { Order, PayId, Product, Provider } from '../lib/types';
+import type { Order, PayId, Provider } from '../lib/types';
 import { forgetVisit } from '../lib/visit';
 import { TopBar, payName, useGuest, type GuestCtx } from '../guest';
 import { Empty, Icon, Notice, PayLogo, RouteLink, Stepper, toast } from '../ui';
 import { AddressSheet } from './Address';
+import { Ideas } from './Ideas';
 import { ModeInfo, ModeTiles } from './Modes';
 import { SentOrders } from './Orders';
 
@@ -77,31 +77,6 @@ function Where({ onPick }: { onPick: () => void }) {
   </>;
 }
 
-/** "Avec ça ?": best sellers with a photo, chosen once when the cart opens so each stays in its place. */
-function Extras({ list }: { list: Product[] }) {
-  const g = useGuest();
-  const rail = useRef<HTMLDivElement>(null);
-  if (!g.venueOpen || list.length < 2) return null;
-  const add = (p: Product) => {
-    const top = rail.current!.getBoundingClientRect().top;
-    flushSync(() => g.add(p.id));
-    toast(`${p.name} ${t('ajouté', 'added')}`);
-    // The cart above grows, but the rail stays under the finger.
-    if (rail.current) window.scrollBy({ top: rail.current.getBoundingClientRect().top - top, behavior: 'instant' });
-  };
-  return <section>
-    <h2 className="sec">{t('Avec ça ?', 'Anything else?')}</h2>
-    <div className="hs" ref={rail}>{list.map((p) => {
-      const n = g.qtyOf(p.id);
-      return <button key={p.id} className={`sug${n ? ' in' : ''}`} type="button" aria-label={`${t('Ajouter', 'Add')} ${p.name}${n ? ` · ${t(`${n} dans le panier`, `${n} in the cart`)}` : ''}`} onClick={() => add(p)}>
-        <span className="ph"><img src={p.photo!} alt="" />{n ? <span className="tag rank">{t(`${n} au panier`, `${n} in cart`)}</span> : null}</span>
-        <b>{p.name}</b>
-        <span className="foot"><span className="price">{fmtMoney(p.price)}</span><span className="plus"><Icon name="plus" size={16} /></span></span>
-      </button>;
-    })}</div>
-  </section>;
-}
-
 function Contact() {
   const g = useGuest();
   const { cart, menu } = g;
@@ -154,10 +129,6 @@ export function CartScreen() {
   const [picking, setPicking] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent] = useState(g.recentOrders);
-  const [extras] = useState(() => {
-    const inCart = new Set(cart.lines.map((l) => l.productId));
-    return [...g.popular.filter((p) => !inCart.has(p.id)), ...g.popular.filter((p) => inCart.has(p.id))].slice(0, 6);
-  });
   const sentSection = sent.length ? <><h2 className="sec">{t('Commandes déjà envoyées', 'Orders already sent')}</h2><SentOrders list={sent} /></> : null;
 
   if (!cart.lines.length) {
@@ -247,7 +218,7 @@ export function CartScreen() {
           })}
           <button className="more" type="button" onClick={() => go()}><Icon name="plus" size={18} />{drinksOnly(menu) ? t('Ajouter autre chose', 'Add something else') : t('Ajouter d’autres plats', 'Add more dishes')}</button>
         </div>
-        <Extras list={extras} />
+        <Ideas title={t('Avec ça ?', 'Anything else?')} items={cart.lines.map((l) => l.productId)} />
         <Contact />
         <Payment />
         <div className="card">

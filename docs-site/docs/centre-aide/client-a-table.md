@@ -36,6 +36,8 @@ Avant d'envoyer, il indique son prénom et son numéro de téléphone. C'est obl
 
 </div>
 
+Dans le panier puis pendant le suivi, Sika lui propose ce qui va avec sa commande. Ces suggestions viennent des commandes passées chez vous : plus vous vendez, plus elles sont justes.
+
 ## Il suit, puis donne son avis
 
 <div className="guide-phones">

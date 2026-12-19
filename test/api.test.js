@@ -350,6 +350,11 @@ test('public QR ordering: menu and order without an account', async () => {
   assert.equal(order.body.status, 'open');
   const barView = await call('GET', '/api/m/restaurant/kitchen?station=bar', { token: owner });
   assert.ok(barView.body.some((i) => i.name === 'Eau' && i.source === 'qr'));
+  // What to offer next to it: other products of the menu, never the one already ordered.
+  const ideas = await call('GET', `/api/public/restaurant/${cid}/suggest?items=${ids.prod2}`);
+  assert.equal(ideas.status, 200);
+  assert.ok(ideas.body.ids.length && !ideas.body.ids.includes(ids.prod2));
+  assert.ok(ideas.body.ids.every((id) => menu.body.products.some((p) => p.id === id)));
 });
 
 test('venue position: placed in the settings, given to the guest page for directions, even without delivery', async () => {

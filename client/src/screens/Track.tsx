@@ -5,6 +5,7 @@ import { fmtKm, markerEl, newMap, type GlMap, type GlMarker } from '../lib/maps'
 import { ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stationsOf, stepIndex, tableLabel, drinksOnly } from '../lib/order';
 import type { Order, OrderDelivery, PayId, Refund } from '../lib/types';
 import { TopBar, VenueLogo, useGuest } from '../guest';
+import { Ideas } from './Ideas';
 import { Empty, Icon, LangSwitch, Loading, Notice, PayLogo, RouteLink, Sheet, Stars, toast } from '../ui';
 
 const FALLBACK_POLL_MS = 15_000; // only used when the live stream is unavailable
@@ -136,29 +137,17 @@ function StatusCard({ o, withLive }: { o: Order; withLive: boolean }) {
         return <li key={s[0]} className={`st ${st}`} aria-current={st === 'a' ? 'step' : undefined}><span className="c"><Icon name={st === 'd' ? 'check' : icons[i]} size={17} /></span>{forPrep(o.prep, t(...s))}</li>;
       })}</ol>;
   const flag = sent ? <span className="tag okt"><Icon name="check" size={14} />{t('Commande envoyée !', 'Order sent!')}</span> : null;
-  // A delivery under way: the arrival time comes first, large.
-  if (m === 'delivery' && eta) {
-    return (
-      <section className="card coming">
-        <div className="row"><span className="tag">{t('Commande', 'Order')} {o.number}</span><span className="sp" />{flag}{withLive && !sent ? <span className="muted"><Live /></span> : null}</div>
-        <div className="eta"><div><small>{t('Arrivée vers', 'Arrives around')}</small><div className="num">{eta}</div></div><h2>{title}</h2></div>
-        <p className="muted">{sub}</p>
-        {progress}
-      </section>
-    );
-  }
+  const late = m === 'delivery' ? t('Arrivée vers', 'Arrives around') : t('Prête vers', 'Ready around');
   return (
     <section className={`card status${cancelled ? ' off' : ''}`}>
+      <div className="trk">
+        <div><small>{t('Commande', 'Order')} · {m === 'table' ? tableLabel(o.tableName) : placeLabel(o)}</small><div className="num">{o.number}</div></div>
+        <div className="when"><small>{withLive && !done && !cancelled ? <span className="live" title={t('Mise à jour en direct', 'Live updates')}><i /></span> : null}{eta ? late : t('Heure', 'Time')}</small><div className="num">{eta || fmtTime(o.createdAt)}</div></div>
+      </div>
       {flag}
-      <div className="muted">{t('Commande', 'Order')} · {m === 'table' ? tableLabel(o.tableName) : placeLabel(o)}</div>
-      <div className="num">{o.number}</div>
       <h2>{title}</h2>
       <p className="muted">{sub}</p>
       {progress}
-      <div className="times">
-        <span>{eta ? t('Prête vers', 'Ready around') : t('Heure', 'Time')} <b>{eta || fmtTime(o.createdAt)}</b></span>
-        {withLive && !done && !cancelled ? <Live /> : null}
-      </div>
     </section>
   );
 }
@@ -201,7 +190,7 @@ function Momo({ o, done, onChange }: { o: Order; done: boolean; onChange: () => 
       <a className="b3 w" href={`tel:${(p.ussd || '').replace(/#/g, '%23')}`}><Icon name="phone" size={18} />{t(`Ouvrir ${label} (${p.ussd})`, `Open ${label} (${p.ussd})`)}</a>
       <ol className="how">{steps.map((s, i) => <li key={i}><span className="n">{i + 1}</span><span>{s}</span></li>)}</ol>
       <div className="wait" role="status"><span className="spin" />{t('En attente de vérification par la caisse…', 'Waiting for the till to check…')}</div>
-      {done ? null : <button className="btn" type="button" onClick={onChange}>{t('Changer de mode de paiement', 'Change payment method')}</button>}
+      {done ? null : <button className="btn change" type="button" onClick={onChange}><Icon name="refresh" size={18} />{t('Changer de mode de paiement', 'Change payment method')}</button>}
     </section>
   );
 }
@@ -313,10 +302,10 @@ export function Track({ orderKey }: { orderKey: string }) {
   const p = o.payment;
   const onMap = !noMap && m === 'delivery' && o.status === 'on_the_way' && !!d?.riderAt;
   const update = (next: Order) => { setSheet(null); show(next); };
-  const changeBtn = <button className="btn" type="button" onClick={() => setSheet('pay')}>{t('Changer de mode de paiement', 'Change payment method')}</button>;
+  const changeBtn = <button className="btn change" type="button" onClick={() => setSheet('pay')}><Icon name="refresh" size={18} />{t('Changer de mode de paiement', 'Change payment method')}</button>;
   // Cancel while the kitchen has not started; afterwards, a short note on who to ask.
   const cancelArea = ['cancelled', 'served', 'ready', 'on_the_way', 'delivered'].includes(o.status) ? null
-    : o.cancellable ? <button className="btn danger" type="button" onClick={() => setSheet('cancel')}>{o.awaitingPayment ? t('Je ne veux plus commander : annuler', 'I no longer want it: cancel') : t('Annuler ma commande', 'Cancel my order')}</button>
+    : o.cancellable ? <button className="btn danger" type="button" onClick={() => setSheet('cancel')}><Icon name="close" size={18} />{o.awaitingPayment ? t('Je ne veux plus commander : annuler', 'I no longer want it: cancel') : t('Annuler ma commande', 'Cancel my order')}</button>
       : o.status === 'preparing' ? <p className="hint">{online ? t('Commande en préparation : pour l’annuler, appelez l’établissement.', 'Being prepared: to cancel it, please call the venue.') : t('Commande en préparation : pour l’annuler, adressez-vous au serveur.', 'Being prepared: to cancel it, please ask your waiter.')}</p> : null;
   const row = (label: string, value: ReactNode) => <div className="line"><span className="muted">{label}</span><span>{value}</span></div>;
 
@@ -332,6 +321,8 @@ export function Track({ orderKey }: { orderKey: string }) {
         {p.provider && !cancelled && !p.paid ? <Momo o={o} done={done} onChange={() => setSheet('pay')} /> : null}
         {/* About to pay: changing one's mind is offered right under the payment. */}
         {o.awaitingPayment ? cancelArea : null}
+        {/* "Commander encore" starts a new order: a delivery (one more trip, one more fee) offers nothing here. */}
+        {!cancelled && (m === 'table' || (m === 'takeaway' && !done)) ? <Ideas title={t('Pour compléter votre commande', 'Goes well with your order')} items={[...o.items, ...g.cart.lines].map((i) => i.productId)} withCart /> : null}
         {!cancelled && !done && !o.awaitingPayment && o.status !== 'on_the_way' ? <Stations o={o} /> : null}
 
         {m === 'delivery' && d ? <section className="card list"><h3>{t('Livraison', 'Delivery')}</h3>
@@ -361,7 +352,7 @@ export function Track({ orderKey }: { orderKey: string }) {
 
         <ReviewArea o={o} url={url} onDone={show} />
         {o.awaitingPayment ? null : cancelArea}
-        <div className="btns"><button className="btn primary" type="button" onClick={() => go()}><Icon name="plus" size={18} />{t('Commander encore', 'Order more')}</button><button className="btn" type="button" onClick={() => go('commandes')}><Icon name="receipt" size={18} />{t('Mes commandes', 'My orders')}</button></div>
+        <div className="btns next"><button className="btn primary" type="button" onClick={() => go()}><Icon name="plus" size={20} />{t('Commander encore', 'Order more')}</button><button className="btn" type="button" onClick={() => go('commandes')}><Icon name="receipt" size={20} />{t('Mes commandes', 'My orders')}</button></div>
       </main>
       {sheet === 'pay' ? <PaymentSheet o={o} url={url} onClose={() => setSheet(null)} onDone={update} /> : null}
       {sheet === 'cancel' ? <CancelSheet o={o} url={url} onClose={() => setSheet(null)} onDone={update} refresh={refresh} /> : null}

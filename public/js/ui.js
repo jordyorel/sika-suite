@@ -75,7 +75,6 @@ const ICONS = {
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.6c2 .6 3.4 2.5 3.5 5.4"/>',
-  truck: '<path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   invoice: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/>',
   chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
@@ -125,7 +124,11 @@ const ICONS = {
   cake: '<path d="M4 21V12h16v9M4 16c2 1 4 1 4 0s2-1 4 0 2 1 4 0 2-1 4 0M12 8V5M12 3h.01"/>',
   bag: '<path d="M5 8h14l-1 13H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
-  scooter: '<circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M8.5 17h7M15 6h3l1.5 8.5M15 6l-2 8H8.5L7 10H3"/>',
+  // Delivery everywhere: a motorbike, its rider and the delivery bag on their back (same drawing in client/src/ui.tsx).
+  scooter: '<g stroke-width="1.7"><circle cx="4.7" cy="18.6" r="2.9"/><circle cx="19.3" cy="18.6" r="2.9"/><path d="M15.6 9.6l3.7 9M14.2 9.4l2.6-.5"/></g><g stroke-width="2.1"><path d="M11.6 8.1l3.4 1.7M9.6 12.6l3.5.9-.7 4"/></g><g fill="currentColor" fill-rule="evenodd" stroke="none"><path d="M12.4 1.4a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5zM13 3.3v1.1h1.8a2.5 2.5 0 0 0-.1-1.1z"/><path d="M9.9 6.5c1.2-.4 2.6.2 2.8 1.5.1.6 0 1.1-.2 1.6l-1.3 3.6H7.9z"/><path d="M3.7 4.2h3.4a1.3 1.3 0 0 1 1.3 1.3v4.2A1.3 1.3 0 0 1 7.1 11H3.7a1.3 1.3 0 0 1-1.3-1.3V5.5a1.3 1.3 0 0 1 1.3-1.3zM3.5 6.3v.8h3.8v-.8z"/><path d="M2.6 13.6c0-.6.5-1 1-1h8.2c1 0 1.4.7 2.2.7.9 0 1.4-.6 2.4-.9l1.2 3c-1.6.9-2.3 2-2.6 3.8H8.7c-.2-2.4-1.9-4-4.2-4-.8 0-1.9-.5-1.9-1.6z"/></g>',
+  // Eating in: a table between two chairs.
+  dinein: '<path d="M7.2 10.2h9.6M12 10.2v9M9.4 19.2h5.2M3 5.2v14M3 13.4h3.6v5.8M21 5.2v14M21 13.4h-3.6v5.8"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   arrowLeft: '<path d="M21 12H4M11 4.5L3.5 12l7.5 7.5"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   flame: '<path d="M12 22c4 0 7-3 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4 3 7 7 7z"/>',
@@ -142,7 +145,8 @@ export function icon(name, cls = '') {
   span.setAttribute('aria-hidden', 'true');
   span.style.display = 'inline-grid';
   span.style.lineHeight = '0';
-  span.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.box}</svg>`;
+  const moto = name === 'scooter'; // more drawing than the others: a little larger, to stay readable
+  span.innerHTML = `<svg viewBox="0 0 24 24"${moto ? ' class="moto"' : ''} width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.box}</svg>`;
   return span;
 }
 
