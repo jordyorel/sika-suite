@@ -262,11 +262,7 @@ function ReviewArea({ o, url, onDone }: { o: Order; url: string; onDone: (o: Ord
   const [name, setName] = useState(o.customerName || '');
   const [busy, setBusy] = useState(false);
   if (o.review) return <div className="card center"><Stars value={o.review.rating} /><b>{t('Merci pour votre avis !', 'Thank you for your review!')}</b>{o.review.comment ? <p className="muted">« {o.review.comment} »</p> : null}</div>;
-  if (!o.canReview) {
-    if (o.status === 'cancelled') return null;
-    return <div className="card row"><span className="ico amb"><Icon name="star" /></span><div className="grow"><b>{t('Votre avis compte', 'Your opinion matters')}</b>
-      <small>{o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : drinksOnly(g.menu) ? t('Vous pourrez noter votre commande ici dès qu’elle sera servie (ou payée).', 'You can rate your order here as soon as it is served (or paid).') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).')}</small></div></div>;
-  }
+  if (!o.canReview) return null; // asked only once the order was served (or handed over)
   const words = [t('Touchez une étoile', 'Tap a star'), t('Décevant', 'Disappointing'), t('Moyen', 'Average'), t('Bien', 'Good'), t('Très bien', 'Very good'), t('Excellent !', 'Excellent!')];
   async function send() {
     setBusy(true);
@@ -279,7 +275,7 @@ function ReviewArea({ o, url, onDone }: { o: Order; url: string; onDone: (o: Ord
     setBusy(false);
   }
   return <section className="card form">
-    <div className="center"><h2>{drinksOnly(g.menu) ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')}</h2>
+    <div className="center"><h2>{drinksOnly(g.menu) ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')}</h2>
       <p className="muted">{t(`Votre avis s’affichera sur la page de ${g.menu.company.name}.`, `Your review will show on ${g.menu.company.name}’s page.`)}</p>
       <div className="pick" role="radiogroup" aria-label={t('Votre note', 'Your rating')}>{[1, 2, 3, 4, 5].map((i) => <button key={i} type="button" role="radio" aria-checked={i === rating} aria-label={String(i)} className={i <= rating ? 'on' : ''} onClick={() => setRating(i)}>★</button>)}</div>
       <small>{words[rating]}</small></div>

@@ -1543,15 +1543,15 @@ export function hospitalityModule({ id, name, icon, color, invoicePrefix, extraC
   const KEY = /^[A-Za-z0-9_-]{16,64}$/;
 
   /* ---------- Guest reviews ----------
-     One review per guest submission (batch), only once it was served or paid: no review without
-     a real order. The venue can answer a review and hide an abusive one. */
+     One review per guest submission (batch), only once it was served (paid in advance is not
+     enough): no review without a real order. The venue can answer a review and hide an abusive one. */
   const REVIEW_MAX = 600;
   function reviewEligible(order, batch) {
     if (batch.reviewId) return 'already_reviewed';
     const live = order.items.filter((i) => i.batchId === batch.id && i.status !== 'cancelled');
     if (!live.length) return 'cancelled';
     if (order.status === 'open' && toDeliver(order)) return 'not_served'; // not in the guest's hands yet
-    if (order.source === 'online' ? !live.every((i) => i.status === 'served') : !(live.every((i) => i.status === 'served') || batchPaid(order, batch) || order.status === 'paid')) return 'not_served';
+    if (!live.every((i) => i.status === 'served')) return 'not_served';
     return null;
   }
   function ratingOf(store, cid) {

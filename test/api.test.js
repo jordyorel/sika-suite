@@ -801,7 +801,7 @@ test('the guest can cancel only while the kitchen has not started, and never onc
   assert.equal(plan.body.find((x) => x.id === tb2.body.id).status, 'free');
 });
 
-test('guests review a served or paid order once; the venue answers and hides abuse', async () => {
+test('guests review a served order once; the venue answers and hides abuse', async () => {
   const cid = ids.companyId;
   const tb = await call('POST', '/api/m/restaurant/tables', { token: owner, body: { name: 'T14', zone: 'Salle', seats: 2 } });
   const key = (await call('GET', '/api/m/restaurant/qr-codes', { token: owner })).body.find((x) => x.id === tb.body.id).key;
@@ -812,8 +812,12 @@ test('guests review a served or paid order once; the venue answers and hides abu
   const early = await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 5 } });
   assert.equal(early.status, 409);
   assert.equal(early.body.error.code, 'not_served');
-  // Paid at the till: the guest can now review.
+  // Paid in advance is not enough: the review opens once the order is served.
   await call('POST', `/api/m/restaurant/orders/${a.body.id}/pay`, { token: cashier, body: { payments: [{ method: 'cash', amount: a.body.batch.total }] } });
+  assert.equal((await call('GET', `/api/public/restaurant/${cid}/track/${ka}`)).body.canReview, false);
+  const items = (await call('GET', `/api/m/restaurant/orders/${a.body.id}`, { token: owner })).body.items.filter((i, _, all) => i.batchId === all[0].batchId);
+  assert.ok(items.length);
+  for (const i of items) for (const status of ['preparing', 'ready', 'served']) assert.equal((await call('PATCH', `/api/m/restaurant/orders/${a.body.id}/items/${i.id}`, { token: owner, body: { status } })).status, 200);
   assert.equal((await call('GET', `/api/public/restaurant/${cid}/track/${ka}`)).body.canReview, true);
   assert.equal((await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 9 } })).status, 400);
   const ok = await call('POST', `/api/public/restaurant/${cid}/track/${ka}/review`, { body: { rating: 4, comment: 'Très bon poulet, service rapide.' } });

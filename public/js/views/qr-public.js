@@ -1236,20 +1236,14 @@ async function renderGuest(root, route, query, ctl) {
       h('div', { class: 'qr-review-list' }, ...rv.items.map((r) => reviewCard(r))));
   }
 
-  /** Review form on the tracking page, once the order was served or paid. */
+  /** Review form on the tracking page, only once the order was served (or handed over). */
   function reviewArea(o, key, onDone) {
     if (o.review) {
       return h('div', { class: 'qr-card qr-review-done' }, stars(o.review.rating),
         h('b', {}, t('Merci pour votre avis !', 'Thank you for your review!')),
         o.review.comment ? h('p', {}, `« ${o.review.comment} »`) : null);
     }
-    if (!o.canReview) {
-      if (o.status === 'cancelled') return null;
-      // Announced from the start, so the guest knows where to come back once served.
-      return h('div', { class: 'qr-card qr-review-soon' }, h('span', { class: 'qr-review-ico' }, icon('star')),
-        h('div', {}, h('b', {}, t('Votre avis compte', 'Your opinion matters')),
-          h('small', {}, o.mode && o.mode !== 'table' ? t('Vous pourrez noter votre commande ici dès qu’elle sera livrée ou retirée.', 'You can rate your order here once it is delivered or picked up.') : drinksOnly ? t('Vous pourrez noter votre commande ici dès qu’elle sera servie (ou payée).', 'You can rate your order here as soon as it is served (or paid).') : t('Vous pourrez noter votre repas ici dès qu’il sera servi (ou payé).', 'You can rate your meal here as soon as it is served (or paid).'))));
-    }
+    if (!o.canReview) return null;
     let rating = 0;
     const pick = h('div', { class: 'qr-star-pick', role: 'radiogroup', 'aria-label': t('Votre note', 'Your rating') });
     const hint = h('small', { class: 'qr-star-hint' }, t('Touchez une étoile', 'Tap a star'));
@@ -1277,7 +1271,7 @@ async function renderGuest(root, route, query, ctl) {
       }
     };
     return h('div', { class: 'qr-card qr-review-form' },
-      h('h3', {}, drinksOnly ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')),
+      h('h3', {}, drinksOnly ? t('Comment s’est passée votre soirée ?', 'How was your evening?') : t('Comment s’est passé votre repas ?', 'How was your meal?')),
       h('p', { class: 'muted small' }, t(`Votre avis s’affichera sur la page de ${menu.company.name}.`, `Your review will show on ${menu.company.name}’s page.`)),
       pick, hint,
       h('label', { class: 'qr-label' }, t('Votre avis', 'Your review'), comment),

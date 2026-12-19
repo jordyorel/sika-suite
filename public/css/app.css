@@ -1003,11 +1003,11 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .review-actions { margin-top: .8rem; }
 .review-reply-form { display: grid; gap: .5rem; margin-top: .7rem; }
 @media (max-width: 900px) { .reviews-top { grid-template-columns: minmax(0, 1fr); } .review-score { grid-template-columns: 1fr; } }
-.qr-review-empty, .qr-review-soon { display: flex; gap: .8rem; align-items: center; background: #fff; border-radius: 18px; padding: .9rem 1rem; box-shadow: 0 1px 2px rgba(20,10,40,.05), 0 6px 18px -14px rgba(20,10,40,.3); }
-.qr-review-empty > div, .qr-review-soon > div { display: grid; gap: .15rem; line-height: 1.35; }
-.qr-review-empty b, .qr-review-soon b { font-size: .95rem; }
-.qr-review-empty small, .qr-review-soon small { color: var(--muted); font-size: .84rem; }
-.qr-review-empty .qr-stars, .qr-review-soon .qr-stars { flex: none; font-size: 1.1rem; }
+.qr-review-empty { display: flex; gap: .8rem; align-items: center; background: #fff; border-radius: 18px; padding: .9rem 1rem; box-shadow: 0 1px 2px rgba(20,10,40,.05), 0 6px 18px -14px rgba(20,10,40,.3); }
+.qr-review-empty > div { display: grid; gap: .15rem; line-height: 1.35; }
+.qr-review-empty b { font-size: .95rem; }
+.qr-review-empty small { color: var(--muted); font-size: .84rem; }
+.qr-review-empty .qr-stars { flex: none; font-size: 1.1rem; }
 .qr-review-ico { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: #fff4d6; color: #e39b0b; }
 .qr-review-ico svg { width: 22px; height: 22px; fill: #f5a524; stroke: #e39b0b; }
 
@@ -1018,7 +1018,7 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .qr-themed .qr-sticky { background: var(--qr-bg); background-image: var(--qr-pattern); }
 .qr-themed :is(h1, h2, h3, .qr-topbar-title) { font-family: var(--qr-title-font); color: var(--ink); }
 .qr-themed .qr-hero h1 { color: #fff; }
-.qr-themed :is(.qr-identity, .qr-product, .qr-card, .qr-review, .qr-review-empty, .qr-review-soon, .qr-search, .qr-sheet, .qr-topbar, .qr-pay, .qr-pay-btn, .qr-back, .qr-btn, .qr-qty button, .qr-steps .dot, .qr-copy),
+.qr-themed :is(.qr-identity, .qr-product, .qr-card, .qr-review, .qr-review-empty, .qr-search, .qr-sheet, .qr-topbar, .qr-pay, .qr-pay-btn, .qr-back, .qr-btn, .qr-qty button, .qr-steps .dot, .qr-copy),
 .qr-themed .qr-cats .chip, .qr-themed .qr-list h2 small, .qr-themed .qr-label :is(input, textarea), .qr-themed .qr-search input {
   background-color: var(--qr-surface); color: var(--ink);
 }
@@ -1026,7 +1026,7 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 .qr-themed :is(.qr-reply, .qr-qty) { background: var(--qr-surface-2); }
 .qr-themed :is(.qr-identity, .qr-sheet) { border-radius: calc(var(--qr-r-card) + 4px); }
 .qr-themed .qr-sheet { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.qr-themed :is(.qr-product, .qr-card, .qr-review, .qr-review-empty, .qr-review-soon, .qr-pay) { border-radius: var(--qr-r-card); }
+.qr-themed :is(.qr-product, .qr-card, .qr-review, .qr-review-empty, .qr-pay) { border-radius: var(--qr-r-card); }
 .qr-themed .qr-product-side img, .qr-themed .qr-cart-thumb { border-radius: calc(var(--qr-r-card) * .8); }
 .qr-themed :is(.qr-btn, .qr-bar-btn, .qr-add, .qr-search, .qr-back, .qr-label input, .qr-label textarea) { border-radius: var(--qr-r-btn); }
 .qr-themed :is(.qr-btn-primary, .qr-bar-btn, .qr-add, .qr-cart-count, .chip.on) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -3113,3 +3113,16 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
   .qr-themed .gx-topbar { gap: .35rem; padding-right: .7rem; }
   .qr-themed .lang-toggle button { min-width: 33px; padding: .4rem; font-size: .82rem; }
 }
+/* Boxes to write in: a rectangle with rounded corners, even where the venue's fields are pills. */
+.qr-themed textarea, .qr-themed .qr-label textarea { border-radius: min(var(--qr-r-btn), 16px); padding: .8rem .95rem; line-height: 1.45; }
+
+/* Staff windows: the cross and the handle as easy to see and to hit as on the guest pages. */
+.modal-head { gap: .75rem; }
+.modal-head .icon-btn { flex: none; width: 42px; height: 42px; margin: -6px -8px -6px 0; border-radius: 50%; background: var(--p-50); color: var(--ink); touch-action: manipulation; }
+.modal-head .icon-btn:is(:hover, :active) { background: var(--p-100); color: var(--p-800); }
+.modal-head .icon-btn svg { width: 23px; height: 23px; stroke-width: 2.3; }
+@media (max-width: 700px) {
+  .modal-head { padding-top: 1.65rem; }
+  .modal-head::before, .android .modal-head::before { top: 8px; width: 48px; height: 5px; margin-left: -24px; background: #a59dc0; }
+}
+.qr-sheet::before, .android .qr-sheet::before { width: 48px; height: 5px; margin-left: -24px; }
