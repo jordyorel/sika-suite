@@ -36,8 +36,10 @@ function InfoSheet({ onClose }: { onClose: () => void }) {
 
 /** "+" button, or "− 2 +" once the dish is in the cart. */
 function AddControl({ p }: { p: Product }) {
+  return useGuest().venueOpen ? <div className="ctl"><AddButton p={p} /></div> : null;
+}
+function AddButton({ p }: { p: Product }) {
   const g = useGuest();
-  if (!g.venueOpen) return null;
   const n = g.qtyOf(p.id);
   if (!n) {
     return <button className="plus" type="button" aria-label={`${t('Ajouter', 'Add')} ${p.name}`}

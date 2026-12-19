@@ -607,9 +607,9 @@ async function renderGuest(root, route, query, ctl) {
         return h('button', { class: `gx-upsell-card${n ? ' in' : ''}`, type: 'button', 'aria-label': `${t('Ajouter', 'Add')} ${p.name}${n ? ` · ${t(`${n} dans le panier`, `${n} in the cart`)}` : ''}`,
           onclick: () => { addToCart(p.id, 1, ''); toast(`${p.name} ${t('ajouté', 'added')}`); draw(); onAdd?.(); restore(); } },
         h('span', { class: 'gx-upsell-pic' }, p.photo ? h('img', { src: p.photo, alt: '' }) : icon(DRINKS.has(p.kind) ? 'cocktail' : 'kitchen'),
-          n ? h('span', { class: 'gx-upsell-in' }, icon('check'), String(n)) : null),
+          n ? h('span', { class: 'gx-upsell-in' }, icon('check'), String(n)) : null, h('i', { class: 'gx-upsell-plus' }, icon('plus'))),
         h('b', {}, p.name),
-        h('span', { class: 'gx-upsell-foot' }, h('span', {}, fmtMoney(p.price)), h('i', {}, icon('plus'))));
+        h('span', { class: 'gx-upsell-foot' }, fmtMoney(p.price)));
       }));
       const n = cartCount();
       keepImages(box, () => clear(box).append(h('section', { class: 'gx-upsell' }, h('h3', {}, icon('sparkle'), title), rail,

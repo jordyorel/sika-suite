@@ -359,3 +359,21 @@ input:-webkit-autofill, textarea:-webkit-autofill { -webkit-text-fill-color: var
 .b3.pay-open.airtel { background: #e40000; border-color: #e40000; color: #fff; }
 .b3.pay-open.mtn:active { background: #eebb00; }
 .b3.pay-open.airtel:active { background: #c40000; }
+/* Prices never run under "+": in suggestions it sits on the picture; on the big cards the control keeps one
+   width, "+" or "− 1 +", and goes to its own line when a price is really long. */
+.sug.small .ph .plus { position: absolute; right: 5px; bottom: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.sug.big { width: 184px; }
+.foot { flex-wrap: wrap; }
+.ctl { display: flex; align-items: center; justify-content: flex-end; width: 84px; height: 34px; flex: none; margin-left: auto; }
+.sug.big .foot { font-size: 13.5px; column-gap: 2px; }
+.sug.big .ctl { width: 76px; }
+.sug.big .ctl .stepper button { width: 28px; }
+@media (min-width: 351px) { .bar { gap: 12px; } }
+@media (max-width: 380px) { .bar .tot { font-size: 16px; } }
+@media (max-width: 350px) {
+  .bar .tot { font-size: 14.5px; }
+  .dish > .ph { width: 68px; height: 80px; }
+  .dish .foot { font-size: 13.5px; column-gap: 2px; }
+  .dish .ctl { width: 72px; }
+  .dish .ctl .stepper button { width: 26px; }
+}

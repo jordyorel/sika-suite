@@ -3320,3 +3320,17 @@ body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #17171
   .qr-page.gx .gx-show .gx-ctl { --ctl-w: 72px; --ctl-h: 36px; }
   .qr-page.gx .gx-show .gx-add { min-width: 38px; }
 }
+
+/* Suggestions: "+" sits on the corner of the picture and the price has its whole line, so a large price never runs under it. */
+.qr-page.gx .gx-upsell-plus { position: absolute; right: 5px; bottom: 5px; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border: 1.5px solid var(--accent-edge, var(--accent)); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.qr-page.gx .gx-upsell-plus .ico { display: grid; }
+.qr-page.gx .gx-upsell-plus .ico svg { width: 15px; height: 15px; stroke-width: 2.6; }
+.qr-page.gx .gx-upsell-foot { display: block; font-size: .84rem; min-height: 1.5em; }
+@media (max-width: 350px) { .qr-themed .qr-sheet-foot { gap: .45rem; } .qr-themed .qr-sheet-foot .qr-btn-primary { font-size: .86rem; padding-left: .35rem; padding-right: .35rem; } .qr-themed .qr-sheet-foot .qr-qty button { width: 30px; } }
+@media (max-width: 350px) {
+  .qr-page.gx .gx-checkout .qr-cart-line { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: .5rem; }
+  .qr-page.gx .gx-checkout .qr-cart-thumb { width: 44px; height: 44px; }
+  .qr-page.gx .gx-checkout .qr-qty.small { gap: .1rem; padding: .2rem; }
+  .qr-page.gx .gx-checkout .qr-qty-value { min-width: 20px; }
+  .qr-page.gx .gx-checkout .qr-cart-info .gx-price { font-size: .86rem; }
+}

@@ -38,9 +38,9 @@ export function Ideas({ title, items, withCart = false }: { title: string; items
     <div className="hs" ref={rail}>{list.map((p) => {
       const n = g.qtyOf(p.id);
       return <button key={p.id} className={`sug small${n ? ' in' : ''}`} type="button" aria-label={`${t('Ajouter', 'Add')} ${p.name}${n ? ` · ${t(`${n} dans le panier`, `${n} in the cart`)}` : ''}`} onClick={() => add(p)}>
-        <span className="ph">{p.photo ? <img src={p.photo} alt="" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} size={28} />}{n ? <span className="tag rank"><Icon name="check" size={12} />{n}</span> : null}</span>
+        <span className="ph">{p.photo ? <img src={p.photo} alt="" /> : <Icon name={isDrink(p) ? 'bar' : 'dish'} size={28} />}{n ? <span className="tag rank"><Icon name="check" size={12} />{n}</span> : null}<span className="plus"><Icon name="plus" size={15} /></span></span>
         <b>{p.name}</b>
-        <span className="foot"><span className="price">{fmtMoney(p.price)}</span><span className="plus"><Icon name="plus" size={15} /></span></span>
+        <span className="price">{fmtMoney(p.price)}</span>
       </button>;
     })}</div>
     {withCart && g.count ? <button className="b3 w tocart" type="button" onClick={() => g.go('panier')}><Icon name="cart" size={20} /><span className="grow">{t(`Voir mon panier (${g.count})`, `View my cart (${g.count})`)}</span><b>{fmtMoney(g.total)}</b></button> : null}
