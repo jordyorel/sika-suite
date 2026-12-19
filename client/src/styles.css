@@ -46,6 +46,9 @@ small { font-size: 13px; color: var(--sub); }
 .top-title small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; flex: none; }
 .ib.f { background: var(--card); color: var(--ink); }
+/* The back arrow: bold, as in the staff app, the same on iPhone and Android. */
+.ib.go-back { width: 50px; height: 50px; border-radius: 25px; }
+.ib.go-back .i { width: 32px !important; height: 32px !important; stroke-width: 3.2; }
 .cartbtn { position: relative; }
 .count { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--v); color: #fff; font-size: 12px; line-height: 20px; text-align: center; font-weight: 520; }
 .lang { display: flex; padding: 4px; height: 44px; border-radius: 22px; background: var(--card); font-size: 13px; flex: none; }
@@ -105,7 +108,10 @@ button.plus::after { content: ""; position: absolute; inset: -6px; }
 .notice { display: flex; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--as); color: var(--at); font-size: 14px; }
 .notice.err { background: var(--errs); color: var(--err); }
 .card > .notice { margin-top: 12px; }
-.toasts { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+/* Messages come at the top, under the title bar, and are sent away upwards (lib/swipe.ts). */
+.toasts { position: fixed; z-index: 30; left: 12px; right: 12px; top: calc(70px + env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toasts > * { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; animation: toastin .25s ease; }
+@keyframes toastin { from { opacity: 0; transform: translateY(-14px); } }
 .toast { background: #1E1B2E; color: #fff; border-radius: 14px; padding: 10px 16px; font-size: 14px; max-width: 420px; border: 1px solid rgba(255, 255, 255, .12); }
 .toast.err { background: #B4232F; }
 

@@ -68,12 +68,21 @@ function readPath() {
   history.replaceState(null, '', `/app/#/${path[1] === 't' ? 'qr' : 'r'}/${path[2]}`);
 }
 
+// Each history entry of the journey knows its rank and the screen before it (back arrow, guest.tsx).
+let step = -1;
+let lastScreen = '';
+function markStep({ parts }: { parts: string[] }) {
+  if (history.state?.step == null) history.replaceState({ ...history.state, step: step + 1, from: lastScreen }, '');
+  step = history.state.step;
+  lastScreen = parts[parts[0] === 'qr' ? 4 : 2] || '';
+}
+
 function App() {
-  const [where, setWhere] = useState(parseHash);
+  const [where, setWhere] = useState(() => { const w = parseHash(); markStep(w); return w; });
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     whenLangChanges(redraw);
-    const onHash = () => setWhere(parseHash());
+    const onHash = () => { const w = parseHash(); markStep(w); setWhere(w); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);

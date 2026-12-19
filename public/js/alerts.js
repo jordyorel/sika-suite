@@ -3,7 +3,7 @@
 // vibrates (Android), shows a banner that opens the right screen, and keeps counters on the tabs.
 // Nothing runs while the app is in the background (the phone suspends it anyway).
 import { get, t, state, fmtMoney } from './core.js';
-import { h, icon } from './ui.js';
+import { h, icon, swipeAway } from './ui.js';
 
 const POLL_MS = 20_000;
 const SOUND_KEY = 'sika_alert_sound';
@@ -132,18 +132,17 @@ function notify(events) {
   if (navigator.vibrate) navigator.vibrate(shown.some((e) => e.urgent) ? [180, 90, 180] : 120);
 }
 
-/** A banner at the top of the screen; a tap opens the screen where the event is handled. */
+/** A banner at the top, with the short messages; a tap opens the screen where the event is handled, a slide up sends it away. */
 function banner(e) {
-  let box = document.getElementById('alerts');
-  if (!box) { box = h('div', { id: 'alerts', class: 'alerts', 'aria-live': 'assertive' }); document.body.append(box); }
-  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+  const box = document.getElementById('toasts');
   const el = h('button', {
     class: `alert-banner${e.urgent ? ' urgent' : ''}`, type: 'button',
-    onclick: () => { close(); location.hash = `#/app/${modId}/${e.page}`; },
+    onclick: () => { if (el.dataset.moved) return; close(); location.hash = `#/app/${modId}/${e.page}`; },
   }, h('span', { class: 'alert-ico' }, icon(e.icon)), h('span', { class: 'alert-txt' }, h('b', {}, e.title), h('span', {}, e.text)));
   box.prepend(el);
-  while (box.children.length > 3) box.lastChild.remove();
-  setTimeout(close, e.urgent ? 9000 : 6000);
+  const banners = box.querySelectorAll('.alert-banner');
+  for (let i = 3; i < banners.length; i += 1) banners[i].remove();
+  const close = swipeAway(el, e.urgent ? 9000 : 6000);
 }
 
 /** Counters on the tab bar and in the side menu (Kitchen: dishes to make, Tables: ready, Till: payments). */

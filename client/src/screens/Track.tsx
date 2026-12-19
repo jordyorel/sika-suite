@@ -327,7 +327,7 @@ export function Track({ orderKey }: { orderKey: string }) {
   return (
     <div className="page track">
       {onMap ? <div className="tmap"><RiderMap d={d!} onFail={() => setNoMap(true)} />
-        <div className="cover-bar"><button className="ib f" type="button" aria-label={t('Retour', 'Back')} onClick={() => go()}><Icon name="back" /></button><span className="sp" /><LangSwitch /></div>
+        <div className="cover-bar"><button className="ib f go-back" type="button" aria-label={t('Retour', 'Back')} onClick={g.back}><Icon name="back" /></button><span className="sp" /><LangSwitch /></div>
         <span className="chip tlive"><Live /></span></div>
         : <TopBar title={t('Ma commande', 'My order')} />}
       <main className={`body${onMap ? ' over' : ''}`}>

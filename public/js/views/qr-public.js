@@ -177,14 +177,27 @@ export async function renderPublicVenue(root, parts, query, ctl) {
   return renderGuest(root, { mod: v.module, cid: v.companyId, tableId: null, home: `#/r/${enc(slug)}`, screen, arg }, query, ctl);
 }
 
+// Each history entry of the guest's journey knows its rank and the screen before it (back arrow).
+let step = -1;
+let lastScreen = '';
+function markStep(screen) {
+  if (history.state?.step == null) history.replaceState({ ...history.state, step: step + 1, from: lastScreen }, '');
+  step = history.state.step;
+  lastScreen = screen;
+}
+
 async function renderGuest(root, route, query, ctl) {
   const { mod, cid, tableId, home, screen, arg, pass, tableLink } = route;
   const online = !tableId;
   // MISE DE CÔTÉ : l'appli Sika pour les clients n'est pas en service (client-app.js).
   // const fromApp = online && sessionStorage.getItem('sika-from-app') === '1';
   root.dataset.view = 'public';
+  markStep(screen || '');
 
   const go = (sub = '') => { location.hash = sub ? `${home}/${sub}` : home; };
+  // The arrow returns to the screen the guest came from; to the menu when there is none, or once the
+  // order has left the cart.
+  const goBack = () => (history.state?.step > 0 && history.state.from !== 'panier' ? history.back() : go());
   // Same screen drawn again (order type, language): the guest stays where they were on the page.
   const rerender = () => {
     const y = window.scrollY;
@@ -619,7 +632,7 @@ async function renderGuest(root, route, query, ctl) {
   /* ============================== Cart + payment ============================== */
   function cartScreen() {
     const body = h('main', { class: 'qr-main gx-checkout' });
-    page.append(topBar(t('Mon panier', 'My cart'), () => go(), { cart: false }), body);
+    page.append(topBar(t('Mon panier', 'My cart'), goBack, { cart: false }), body);
     const sent = recentOrders();
     const sentSection = () => (sent.length ? [
       sec(t('Commandes déjà envoyées', 'Orders already sent')),
@@ -886,7 +899,7 @@ async function renderGuest(root, route, query, ctl) {
   async function trackScreen(key) {
     const liveMap = {}; // the rider on a map, kept while the screen redraws
     const body = h('main', { class: 'qr-main gx-track' }, loading());
-    page.append(topBar(t('Ma commande', 'My order'), () => go()), body);
+    page.append(topBar(t('Ma commande', 'My order'), goBack), body);
     let finished = false;
     const momoOpen = (o) => o.payment.provider && o.payment.status !== 'confirmed' && !o.payment.paid;
     const isFinal = (o) => o.status === 'cancelled' || (['served', 'delivered'].includes(o.status) && !momoOpen(o));
@@ -1164,7 +1177,7 @@ async function renderGuest(root, route, query, ctl) {
   /* ============================== Orders from this phone ============================== */
   async function ordersScreen() {
     const body = h('main', { class: 'qr-main' });
-    page.append(topBar(t('Mes commandes', 'My orders'), () => go()), body);
+    page.append(topBar(t('Mes commandes', 'My orders'), goBack), body);
     const list = myOrders();
     if (!list.length) {
       body.append(h('div', { class: 'qr-empty' }, icon('receipt'), h('p', {}, t('Aucune commande depuis ce téléphone.', 'No orders from this phone yet.'))));
@@ -1208,7 +1221,7 @@ async function renderGuest(root, route, query, ctl) {
   }
   async function reviewsScreen() {
     const body = h('main', { class: 'qr-main' }, loading());
-    page.append(topBar(t('Avis des clients', 'Guest reviews'), () => go()), body);
+    page.append(topBar(t('Avis des clients', 'Guest reviews'), goBack), body);
     const rv = await loadReviews(true);
     if (!rv || !rv.count) {
       clear(body).append(h('div', { class: 'qr-empty' }, icon('star'), h('p', {}, drinksOnly ? t('Aucun avis pour l’instant. Après votre commande, vous pourrez donner le vôtre depuis le suivi.', 'No reviews yet. After your order, you can leave yours from the tracking page.') : t('Aucun avis pour l’instant. Après votre repas, vous pourrez donner le vôtre depuis le suivi de commande.', 'No reviews yet. After your meal, you can leave yours from the order tracking page.'))));
@@ -1274,7 +1287,7 @@ async function renderGuest(root, route, query, ctl) {
 
   function topBar(title, onBack, { cart: withCart = true } = {}) {
     return h('header', { class: 'qr-topbar gx-topbar' },
-      h('button', { class: 'qr-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: onBack }, icon('back')),
+      h('button', { class: 'qr-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: onBack }, icon('arrowLeft')),
       h('div', { class: 'qr-topbar-title' }, h('b', {}, title), h('small', {}, menu.company.name)),
       h('div', { class: 'qr-top-actions' }, langSwitch(changeLang), withCart ? cartButton() : null));
   }

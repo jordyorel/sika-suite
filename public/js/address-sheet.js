@@ -62,7 +62,7 @@ export function openAddressSheet({ start = null, venue = null, tiers = [], prepM
   const clearBtn = h('button', { class: 'as-clear', type: 'button', 'aria-label': t('Effacer', 'Clear'), hidden: true, onclick: () => { input.value = ''; clearBtn.hidden = true; input.focus(); showList(); } }, icon('close'));
   const results = h('div', { class: 'as-results', role: 'listbox', hidden: true });
   const header = h('div', { class: 'as-top' },
-    h('button', { class: 'as-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: () => close() }, icon('back')),
+    h('button', { class: 'as-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: () => close() }, icon('arrowLeft')),
     h('label', { class: 'as-search' }, icon('search'), input, clearBtn));
 
   // ---- Map with the pin fixed in the middle ----

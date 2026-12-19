@@ -171,8 +171,53 @@ export const sikaBrand = (href, cls = '') => h('a', { class: `brand brand-logo $
 export function toast(message, kind = 'ok') {
   const box = document.getElementById('toasts');
   const el = h('div', { class: `toast ${kind}`, role: 'status' }, message);
+  if (document.querySelector('[data-view="public"]')) box.replaceChildren(); // guest pages: one at a time
   box.append(el);
-  setTimeout(() => el.remove(), kind === 'err' ? 5200 : 2800);
+  swipeAway(el, kind === 'err' ? 5200 : 2800);
+}
+/**
+ * A message at the top of the screen: the finger (or the mouse) sends it away upwards, a two-finger
+ * slide on a trackpad too. It leaves by itself after `ms`, but never while it is held. Returns the
+ * function that sends it away. While `el.dataset.moved` is set, the touch was a slide, not a tap.
+ * The guest page has the same one (client/src/lib/swipe.ts).
+ */
+export function swipeAway(el, ms) {
+  let y0 = null; let dy = 0; let t0 = 0; let leaving = false;
+  const leave = () => {
+    if (leaving) return;
+    leaving = true;
+    el.style.transition = 'transform .2s ease-in, opacity .2s';
+    el.style.transform = 'translateY(-160%)';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 200);
+  };
+  let timer = setTimeout(leave, ms);
+  el.addEventListener('pointerdown', (e) => {
+    if (leaving || e.button) return;
+    y0 = e.clientY; dy = 0; t0 = Date.now();
+    delete el.dataset.moved;
+    clearTimeout(timer);
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (y0 == null || leaving) return;
+    dy = e.clientY - y0;
+    if (Math.abs(dy) > 8) el.dataset.moved = '1';
+    el.style.transition = 'none';
+    el.style.transform = `translateY(${dy < 0 ? dy : Math.min(dy / 4, 12)}px)`;
+  });
+  const up = () => {
+    if (y0 == null || leaving) return;
+    y0 = null;
+    if (dy < -28 || (dy < -10 && Date.now() - t0 < 250)) { leave(); return; }
+    el.style.transition = 'transform .2s ease';
+    el.style.transform = '';
+    timer = setTimeout(leave, Math.min(ms, 2500));
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('wheel', (e) => { e.preventDefault(); if (e.deltaY > 8) leave(); }, { passive: false });
+  return leave;
 }
 export const toastError = (err) => toast(err?.message || t('Erreur', 'Error'), 'err');
 

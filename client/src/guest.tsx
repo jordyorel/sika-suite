@@ -84,6 +84,9 @@ function makeGuest(route: Route, query: Record<string, string>, menu: Menu, cart
     myOrders: orders,
     recentOrders: () => orders().filter((o) => Date.now() - new Date(o.at).getTime() < 12 * 3600e3),
     go: (sub = '') => { location.hash = sub ? `${home}/${sub}` : home; },
+    // The arrow returns to the screen the guest came from; to the menu when there is none, or once
+    // the order has left the cart (steps marked in main.tsx).
+    back: () => { if (history.state?.step > 0 && history.state.from !== 'panier') history.back(); else location.hash = home; },
     popular: (menu.popular || []).map((id) => productById.get(id)).filter((p): p is Product => !!p?.photo),
     async loadReviews(force = false): Promise<Reviews | null> {
       if (reviewsCache && reviewsCache.cid === cid && !force) return reviewsCache;
@@ -173,10 +176,10 @@ function GuestScreen({ route, query, menu, onPassLost }: { route: Route; query: 
 
 /** Title bar of every screen but the first. */
 export function TopBar({ title, withCart = true }: { title: string; withCart?: boolean }) {
-  const { go, menu } = useGuest();
+  const { back, menu } = useGuest();
   return (
     <header className="top">
-      <button className="ib" type="button" aria-label={t('Retour', 'Back')} onClick={() => go()}><Icon name="back" /></button>
+      <button className="ib go-back" type="button" aria-label={t('Retour', 'Back')} onClick={back}><Icon name="back" /></button>
       <div className="top-title"><h1>{title}</h1><small>{menu.company.name}</small></div>
       <LangSwitch />
       {withCart ? <CartButton /> : null}

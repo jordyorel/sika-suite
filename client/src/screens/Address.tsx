@@ -254,7 +254,7 @@ export function AddressSheet({ onClose, onConfirm }: { onClose: () => void; onCo
           <div className="head" /><div className="stick" /><div className="dot" />
         </div>
         {mapMsg ? <div className="map-msg">{mapMsg}</div> : null}
-        <button className="ib f map-back" type="button" aria-label={t('Retour', 'Back')} onClick={close}><Icon name="back" /></button>
+        <button className="ib f go-back map-back" type="button" aria-label={t('Retour', 'Back')} onClick={close}><Icon name="back" /></button>
         <button className={`ib f map-locate${m.locating ? ' busy' : ''}`} type="button" aria-label={t('Ma position', 'My location')} onClick={() => locate(true)}><Icon name="locate" /></button>
       </div>
       <div className="msheet">

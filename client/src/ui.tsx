@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent as RTouch } from 'react';
+import { swipeAway } from './lib/swipe';
 import { setLang, state, t, type Lang } from './lib/core';
 import { directionsUrl } from './lib/maps';
 import type { PayId, Point } from './lib/types';
@@ -14,7 +15,7 @@ const ICONS: Record<string, string> = {
   home: 'M3 11 12 4l9 7M5 10v10h14V10',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   dish: 'M3 15h18M5 15a7 7 0 0 1 14 0M12 6v2',
-  back: 'm15 6-6 6 6 6',
+  back: 'M21 12H4M11 4.5 3.5 12l7.5 7.5',
   next: 'm9 6 6 6-6 6',
   close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 6v12M6 12h12',
@@ -35,7 +36,6 @@ const ICONS: Record<string, string> = {
   star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
 };
 export const isAndroid = /Android/i.test(navigator.userAgent);
-if (isAndroid) ICONS.back = 'M20 12H5M11.5 5 4.5 12l7 7'; // a chevron on iPhone, an arrow on Android
 export function Icon({ name, size = 20, style }: { name: string; size?: number; style?: CSSProperties }) {
   return <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={{ width: size, height: size, ...style }}><path d={ICONS[name]} /></svg>;
 }
@@ -52,12 +52,17 @@ export function Toasts() {
   const [list, setList] = useState<Toast[]>([]);
   useEffect(() => {
     pushToast = (x) => {
-      setList((l) => [...l, x]);
-      setTimeout(() => setList((l) => l.filter((y) => y.id !== x.id)), x.kind === 'err' ? 5200 : 2800);
+      setList([x]); // one at a time
     };
     return () => { pushToast = () => {}; };
   }, []);
-  return <div className="toasts" aria-live="assertive">{list.map((x) => <div key={x.id} className={`toast ${x.kind}`} role="status">{x.text}</div>)}</div>;
+  return <div className="toasts" aria-live="assertive">{list.map((x) => <ToastRow key={x.id} toast={x} gone={() => setList((l) => l.filter((y) => y.id !== x.id))} />)}</div>;
+}
+function ToastRow({ toast: x, gone }: { toast: Toast; gone: () => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line
+  useEffect(() => swipeAway(el.current!, x.kind === 'err' ? 5200 : 2800, gone), []);
+  return <div ref={el} className={`toast ${x.kind}`} role="status">{x.text}</div>;
 }
 
 /* ---------- Language ---------- */
