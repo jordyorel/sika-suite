@@ -2045,12 +2045,12 @@ body.as-open { overflow: hidden; }
 .as-result small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-map { position: relative; flex: 1; min-height: 0; }
 .as-map > .as-canvas { position: absolute; inset: 0; }
-.as-pin { position: absolute; z-index: 2; left: 50%; top: 50%; width: 40px; height: 52px; margin: -52px 0 0 -20px; color: var(--accent, #6d28d9); pointer-events: none;
+.as-pin { position: absolute; z-index: 2; left: 50%; top: 50%; width: 40px; height: 52px; margin: -52px 0 0 -20px; color: var(--accent-text, #6d28d9); pointer-events: none;
   filter: drop-shadow(0 4px 5px rgba(0,0,0,.28)); transition: transform .18s ease; }
 .as-pin svg { display: block; }
 .as-pin.lift { transform: translateY(-14px); }
 .as-pin-shadow { position: absolute; z-index: 1; left: 50%; top: 50%; width: 12px; height: 5px; margin: -3px 0 0 -6px; border-radius: 50%; background: rgba(0,0,0,.35); pointer-events: none; }
-.as-locate { position: absolute; z-index: 2; right: .9rem; bottom: 1rem; width: 50px; height: 50px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--qr-surface, #fff); color: var(--accent, #6d28d9);
+.as-locate { position: absolute; z-index: 2; right: .9rem; bottom: 1rem; width: 50px; height: 50px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--qr-surface, #fff); color: var(--accent-text, #6d28d9);
   box-shadow: 0 4px 14px rgba(15,23,42,.22); cursor: pointer; }
 .as-locate .ico svg { width: 24px; height: 24px; }
 .as-locate.busy .ico { animation: asSpin 1s linear infinite; }
@@ -2064,14 +2064,14 @@ body.as-open { overflow: hidden; }
 .as-card { position: relative; z-index: 3; display: grid; gap: .7rem; padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1rem); background: var(--qr-surface, #fff); border-radius: 22px 22px 0 0;
   box-shadow: 0 -8px 28px rgba(15,23,42,.14); }
 .as-addr-row { display: flex; gap: .75rem; align-items: flex-start; }
-.as-addr-row > .ico { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--accent, #6d28d9); background: color-mix(in srgb, var(--accent, #6d28d9) 12%, var(--qr-surface, #fff)); }
+.as-addr-row > .ico { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--accent-text, #6d28d9); background: color-mix(in srgb, var(--accent, #6d28d9) 12%, var(--qr-surface, #fff)); }
 .as-addr-row > div { display: grid; gap: .1rem; min-width: 0; }
 .as-addr { font-size: 1.02rem; line-height: 1.3; }
 .as-addr-sub { color: var(--muted); }
 .as-addr-sub:empty { display: none; }
 .as-quote { display: flex; gap: .55rem; align-items: center; padding: .6rem .75rem; border-radius: 12px; background: var(--qr-surface-2, #f6f6fa); font-size: .9rem; }
 .as-quote:empty { display: none; }
-.as-quote .ico { color: var(--accent, #6d28d9); }
+.as-quote .ico { color: var(--accent-text, #6d28d9); }
 .as-quote.out { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
 .as-quote.out .ico { color: #b45309; }
 .as-nearby { margin: -.2rem -1rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -3257,3 +3257,33 @@ body:has([data-view="public"]) .toasts { top: calc(68px + env(safe-area-inset-to
 .qr-themed .qr-btn.pay-open.airtel { background: #e40000; color: #fff; }
 .qr-themed .qr-btn.pay-open.mtn:active { background: #eebb00; }
 .qr-themed .qr-btn.pay-open.airtel:active { background: #c40000; }
+
+/* Guest fields. The phone fills in a saved name or number on a yellow (iPhone) or pale blue (Android)
+   background, and the page's light text disappears on it: the field keeps the page's own colours instead. */
+.qr-themed.qr-dark { color-scheme: dark; }
+.qr-themed :is(input, textarea, select):-webkit-autofill,
+.qr-themed :is(input, textarea, select):-webkit-autofill:focus,
+.as-sheet input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink) !important; caret-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--qr-surface) inset !important; box-shadow: 0 0 0 1000px var(--qr-surface) inset !important;
+  transition: background-color 99999s ease-out 0s;
+}
+.qr-themed :is(input:not([type="checkbox"], [type="radio"], [type="search"]), textarea, select):focus { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 14%, transparent); }
+
+/* Tracking card on a dark page: a raised dark card with light text. Only the outline, the drawing and the
+   steps take a colour (the venue's, or the one of the state), so each step stands out from the others. */
+.qr-dark .gx-status-card { --st: var(--accent-text); --st-on: var(--qr-bg); background: var(--qr-surface-2); border: 1.5px solid color-mix(in srgb, var(--st) 60%, var(--qr-surface-2)); box-shadow: none; }
+.qr-dark .gx-status-card.s-pay { --st: #f2bd5a; --st-on: #171717; background: var(--qr-surface-2); }
+.qr-dark .gx-status-card:is(.s-served, .s-delivered) { --st: #6fd6a6; --st-on: #171717; background: var(--qr-surface-2); }
+.qr-dark .gx-status-card.s-cancelled { --st: #ff9d9d; --st-on: #171717; background: var(--qr-surface-2); }
+.qr-dark .gx-status-card .gx-status-ico { background: color-mix(in srgb, var(--st) 18%, var(--qr-surface-2)); color: var(--st); }
+.qr-dark .gx-status-card .gx-steps li { color: var(--muted); }
+.qr-dark .gx-status-card .gx-steps li:is(.done, .now) { color: var(--ink); }
+.qr-dark .gx-status-card .gx-steps li:is(.done, .now) .gx-dot { background: var(--st); border-color: var(--st); color: var(--st-on); }
+.qr-dark .gx-status-card .gx-steps li:is(.done, .now):not(:first-child)::before { background: var(--st); }
+.qr-dark .gx-status-card .gx-steps li.now + li::after { background-image: linear-gradient(90deg, var(--st), var(--st)); }
+.qr-dark .qr-copy { border: 1.5px solid color-mix(in srgb, var(--ink) 35%, transparent); background: var(--qr-surface-2); color: var(--ink); font-weight: 600; }
+.qr-dark .qr-page.gx .gx-sent-check, .qr-dark.qr-page.gx .gx-sent-check { background: var(--st, #fff); }
+.qr-dark .gx-status-card .gx-sent-check::after { border-color: var(--st-on); }
+/* A message on a dark page keeps an edge, or it melts into the page. */
+body:has(.qr-page.qr-dark) .toast:not(.err) { background: #f4f2f8; color: #171717; }
