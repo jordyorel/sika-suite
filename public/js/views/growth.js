@@ -1,9 +1,11 @@
 // Pro screens: margins per dish, deliveries, customer list and SMS promotions.
-import { get, post, patch, put, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, isoDay } from '../core.js';
-import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
+import { get, post, patch, put, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay } from '../core.js';
+import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, openModal, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
 import { openPayment, openRefund, canRefund } from './hospitality.js';
-import { venuePicker, routeButton, fmtKm, ROAD_FACTOR } from '../map.js';
+import { segmented } from './appearance.js';
+import { saveBar, phoneFrame, phoneEmpty } from './manage-parts.js';
+import { venuePicker, routeButton, fmtKm } from '../map.js';
 
 const apiBase = (mod) => `/api/m/${mod.id}`;
 const can = (ctx, p) => canUse(ctx.meta.user.perms, p);
@@ -16,13 +18,13 @@ export function growthPage(ctx) {
 
 /** Date range picker with quick presets, shared by the analysis screens. */
 export function periodPicker(onChange, { fromDays = -29 } = {}) {
-  const from = h('input', { type: 'date', 'aria-label': t('Du', 'From'), value: isoDay(fromDays) });
-  const to = h('input', { type: 'date', 'aria-label': t('Au', 'To'), value: isoDay(0) });
+  const from = h('input', { type: 'date', 'aria-label': t('Du', 'From'), value: serviceDay(fromDays) });
+  const to = h('input', { type: 'date', 'aria-label': t('Au', 'To'), value: serviceDay(0) });
   const presets = [[t('7 jours', '7 days'), -6], [t('30 jours', '30 days'), -29], [t('90 jours', '90 days'), -89], [t('Ce mois', 'This month'), null]];
   const segs = presets.map(([label, a]) => {
     const el = h('button', { class: `seg${a === fromDays ? ' on' : ''}`, type: 'button', onclick: () => {
-      from.value = a === null ? `${new Date().toISOString().slice(0, 7)}-01` : isoDay(a);
-      to.value = isoDay(0);
+      from.value = a === null ? `${serviceDay().slice(0, 7)}-01` : serviceDay(a);
+      to.value = serviceDay(0);
       segs.forEach((x) => x.classList.toggle('on', x === el));
       onChange();
     } }, label);
@@ -52,8 +54,7 @@ async function margins(ctx) {
   const out = h('div', { class: 'stack' }, loading());
   let current = null;
   const period = periodPicker(load);
-  content.append(pageHead(t('Marges par plat', 'Margins per dish'),
-    t('Ce que chaque plat vous rapporte une fois le coût des ingrédients retiré.', 'What each dish earns once ingredient cost is taken off.'),
+  content.append(pageHead(mod.id === 'bar' ? t('Marges par produit', 'Margins per product') : t('Marges par plat', 'Margins per dish'),
     h('button', { class: 'btn', type: 'button', onclick: exportCsv }, icon('doc'), 'CSV')), period.node, out);
 
   async function load() {
@@ -116,8 +117,6 @@ async function deliveries(ctx) {
   const rider = can(ctx, `${mod.id}.deliver`) && !can(ctx, [`${mod.id}.pos`, `${mod.id}.serve`, `${mod.id}.cash`]);
   const list = h('div', { class: 'stack' }, loading());
   content.append(pageHead(rider ? t('Mes courses', 'My runs') : t('Livraisons', 'Deliveries'),
-    rider ? t('Prenez une course libre, partez quand la commande est prête, puis confirmez la remise au client.', 'Take a free run, leave when the order is ready, then confirm the handover.')
-      : t('Commandes à livrer : préparation, départ du livreur, remise au client et encaissement.', 'Orders to deliver: preparation, rider leaving, handover and payment.'),
     !rider && can(ctx, `${mod.id}.pos`) ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=delivery` }, icon('plus'), t('Nouvelle livraison', 'New delivery')) : null),
   list);
   let riders = [];
@@ -293,60 +292,88 @@ const TARGETS = {
   loyal: { fr: 'Habitués (3 visites ou plus)', en: 'Regulars (3 visits or more)' },
 };
 
-async function promos(ctx) {
-  const { content, mod } = ctx;
-  const base = apiBase(mod);
-  const out = h('div', { class: 'stack' }, loading());
-  content.append(pageHead(t('Promos SMS', 'SMS promotions'),
-    t('Envoyez une offre aux clients qui ont accepté de recevoir vos SMS en scannant le QR.', 'Send an offer to customers who agreed to receive your SMS when scanning the QR.'),
-    h('a', { class: 'btn', href: `#/app/${mod.id}/customers` }, icon('users'), t('Voir les clients', 'See customers'))), out);
+/** Ready ideas: the message to complete, and who it is for. The server puts the venue's name in front. */
+const promoIdeas = (company) => {
+  const drinks = company.establishmentType !== 'restaurant';
+  return [
+    { icon: 'tag', name: t('Réduction', 'Discount'), hint: t('-20 % ce jeudi soir', '20% off this Thursday'), target: 'all',
+      text: t(`-20 % sur les grillades ce jeudi soir. Montrez ce SMS au serveur.`, `20% off grills this Thursday night. Show this SMS to your waiter.`) },
+    drinks ? { icon: 'cocktail', name: 'Happy hour', hint: t('2 cocktails pour 1', '2 cocktails for 1'), target: 'all',
+      text: t(`Happy hour : 2 cocktails pour le prix d’un, ce vendredi de 18h à 20h.`, `Happy hour: 2 cocktails for the price of one, this Friday from 6 to 8 pm.`) }
+      : { icon: 'kitchen', name: t('Plat du jour', 'Dish of the day'), hint: t('Le midi, prêt en 20 min', 'At lunch, ready in 20 min'), target: 'all',
+        text: t(`Ce midi : plat du jour et boisson à 3 000 FCFA, servis en 20 minutes.`, `This lunch: dish of the day and a drink for 3,000 FCFA, served in 20 minutes.`) },
+    { icon: 'calendar', name: t('Soirée', 'Party'), hint: drinks ? t('Samedi, DJ live', 'Saturday, live DJ') : t('Samedi, musique live', 'Saturday, live music'), target: 'all',
+      text: drinks ? t(`Samedi soir, DJ live dès 21h. Réservez votre table au plus vite.`, `Saturday night, live DJ from 9 pm. Book your table soon.`)
+        : t(`Samedi soir, musique live dès 19h. Réservez votre table au plus vite.`, `Saturday night, live music from 7 pm. Book your table soon.`) },
+    { icon: 'heart', name: t('On vous attend', 'We miss you'), hint: t('Pour ceux qui ne reviennent plus', 'For those who stopped coming'), target: 'lapsed',
+      text: t(`Cela fait longtemps ! Repassez nous voir cette semaine : une boisson vous est offerte sur présentation de ce SMS.`, `It has been a while! Come back this week: a free drink when you show this SMS.`) },
+  ];
+};
 
-  async function load() {
+async function promos(ctx) {
+  const { content, mod, meta } = ctx;
+  const base = apiBase(mod);
+  const company = meta.company;
+  const out = h('div', { class: 'mg-stack' }, loading());
+  let history = [];
+  const showHistory = () => openModal({ title: t('Historique', 'History'), wide: true, body: history.length ? table([
+    { label: t('Date', 'Date'), render: (c) => fmtDateTime(c.createdAt) },
+    { label: t('Message', 'Message'), render: (c) => c.message },
+    { label: t('Groupe', 'Group'), render: (c) => lbl(TARGETS[c.target]) },
+    { label: t('Destinataires', 'Recipients'), className: 'right', render: (c) => c.recipients },
+    { label: t('Statut', 'Status'), render: (c) => badge(c.status === 'sent' ? t('Envoyée', 'Sent') : t('En attente du fournisseur SMS', 'Waiting for SMS provider'), c.status === 'sent' ? 'ok' : 'warn') },
+  ], history) : empty(t('Aucune campagne pour l’instant.', 'No campaign yet.'), 'mobile') });
+  content.append(pageHead(t('Promos SMS', 'SMS promotions'),
+    h('a', { class: 'btn', href: `#/app/${mod.id}/customers` }, icon('users'), t('Voir les clients', 'See customers')),
+    h('button', { class: 'btn', type: 'button', onclick: showHistory }, icon('clock'), t('Historique', 'History'))), out);
+
+  let d;
+  try { d = await get(`${base}/campaigns`); } catch (err) { clear(out).append(empty(err.message)); return; }
+  history = d.history;
+  const ideas = promoIdeas(company);
+  let idea = ideas[0];
+  let target = idea.target;
+  const canSend = can(ctx, `${mod.id}.manage`);
+  const step = (n, title, ...body) => h('section', { class: 'card' }, h('div', { class: 'sms-step' }, h('span', {}, String(n)), h('h3', {}, title)), ...body);
+
+  const ideaRow = h('div', { class: 'sms-ideas' });
+  const drawIdeas = () => clear(ideaRow).append(...ideas.map((x) => h('button', { type: 'button', class: x === idea ? 'on' : '', 'aria-pressed': String(x === idea), onclick: () => {
+    idea = x; msg.value = x.text; target = x.target; drawIdeas(); drawTargets(); update();
+  } }, h('span', { class: 'mg-tile' }, icon(x.icon)), h('b', {}, x.name), h('small', {}, x.hint))));
+
+  const count = h('span', { class: 'muted small' });
+  const msg = h('textarea', { rows: 5, maxlength: 320, 'aria-label': t('Votre message', 'Your message'), oninput: () => { if (idea && msg.value !== idea.text) { idea = null; drawIdeas(); } update(); } });
+  msg.value = idea.text;
+
+  const people = h('div', { class: 'sms-targets', role: 'radiogroup', 'aria-label': t('Choisir les clients', 'Choose the customers') });
+  const drawTargets = () => clear(people).append(...Object.entries(TARGETS).map(([k, l]) => h('label', { class: k === target ? 'on' : '' },
+    h('input', { type: 'radio', name: 'sms-target', checked: k === target, onchange: () => { target = k; drawTargets(); update(); } }), h('span', {}, lbl(l)), h('b', {}, String(d.targets[k] || 0)))));
+
+  const sumTitle = h('b');
+  const sumText = h('p');
+  const send = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    send.disabled = true;
     try {
-      const d = await get(`${base}/campaigns`);
-      let target = 'all';
-      const msg = h('textarea', { rows: 3, maxlength: 320, placeholder: t('Ex. : -20 % sur les grillades ce jeudi soir, montrez ce SMS au serveur.', 'E.g. 20% off grills this Thursday night, show this SMS to your waiter.') });
-      const count = h('span', { class: 'muted small' });
-      const recips = h('b');
-      const updateCount = () => { count.textContent = `${msg.value.length}/320`; recips.textContent = String(d.targets[target] || 0); };
-      msg.addEventListener('input', updateCount);
-      const send = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
-        send.disabled = true;
-        try {
-          await post(`${base}/campaigns`, { message: msg.value, target });
-          toast(t('Campagne enregistrée. L’envoi partira quand le fournisseur SMS sera branché.', 'Campaign saved. It will go out once the SMS provider is connected.'));
-          await load();
-        } catch (err) { toastError(err); send.disabled = false; }
-      } }, icon('mobile'), t('Préparer l’envoi', 'Prepare sending'));
-      clear(out).append(
-        h('div', { class: 'notice' }, icon('bell'), h('span', {}, t('L’envoi réel des SMS sera activé quand le fournisseur SMS sera branché. En attendant, vos campagnes sont préparées et gardées dans l’historique.',
-          'Real SMS sending will be switched on once the SMS provider is connected. Until then, campaigns are prepared and kept in the history.'))),
-        h('div', { class: 'kpis' },
-          kpi({ label: t('Clients enregistrés', 'Saved customers'), value: d.customers, iconName: 'users' }),
-          kpi({ label: t('Acceptent les SMS', 'Accept SMS'), value: d.targets.all, iconName: 'mobile' }),
-          kpi({ label: t('Habitués', 'Regulars'), value: d.targets.loyal, iconName: 'star' })),
-        h('div', { class: 'card stack' },
-          h('h3', {}, t('Nouvelle promo', 'New promotion')),
-          h('div', { class: 'chips wrap' }, ...Object.entries(TARGETS).map(([k, l]) => h('button', {
-            class: `chip${k === target ? ' on' : ''}`, type: 'button',
-            onclick: (e) => { target = k; e.target.parentNode.querySelectorAll('.chip').forEach((c) => c.classList.remove('on')); e.target.classList.add('on'); updateCount(); },
-          }, `${lbl(l)} (${d.targets[k] || 0})`))),
-          msg, h('div', { class: 'gap', style: { justifyContent: 'space-between' } }, count,
-            h('span', { class: 'small' }, t('Destinataires : ', 'Recipients: '), recips)),
-          h('p', { class: 'muted small' }, t('« STOP » et votre numéro sont ajoutés automatiquement pour que le client puisse se désinscrire.', '“STOP” and your number are added automatically so customers can opt out.')),
-          send),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Historique', 'History'))),
-          d.history.length ? table([
-            { label: t('Date', 'Date'), render: (c) => fmtDateTime(c.createdAt) },
-            { label: t('Message', 'Message'), render: (c) => c.message },
-            { label: t('Groupe', 'Group'), render: (c) => lbl(TARGETS[c.target]) },
-            { label: t('Destinataires', 'Recipients'), className: 'right', render: (c) => c.recipients },
-            { label: t('Statut', 'Status'), render: (c) => badge(c.status === 'sent' ? t('Envoyée', 'Sent') : t('En attente du fournisseur SMS', 'Waiting for SMS provider'), c.status === 'sent' ? 'ok' : 'warn') },
-          ], d.history) : empty(t('Aucune campagne pour l’instant.', 'No campaign yet.'), 'mobile')));
-      updateCount();
-    } catch (err) { toastError(err); }
+      const rec = await post(`${base}/campaigns`, { message: msg.value, target });
+      history = [rec, ...history];
+      toast(t('Promo enregistrée dans l’historique. Elle partira quand le fournisseur SMS sera branché.', 'Promotion saved in the history. It will go out once the SMS provider is connected.'));
+    } catch (err) { toastError(err); } finally { update(); }
+  } }, icon('chat'), t('Préparer l’envoi', 'Prepare sending'));
+  function update() {
+    const n = d.targets[target] || 0;
+    count.textContent = `${msg.value.length} / 320 ${t('caractères', 'characters')}`;
+    sumTitle.textContent = n ? t(`${n} client${n > 1 ? 's recevront' : ' recevra'} ce message`, `${n} customer${n > 1 ? 's' : ''} will get this message`) : t('Aucun client dans ce groupe pour l’instant', 'No customer in this group yet');
+    // As it will be sent (server: POST campaigns): the venue's name first, the way out last.
+    sumText.textContent = `${company.name}: ${msg.value.trim()} STOP au ${company.phone || 'personnel'}`;
+    send.disabled = !canSend || !n || msg.value.trim().length < 5;
   }
-  await load();
+  drawIdeas(); drawTargets(); update();
+  clear(out).append(step(1, t('Choisir une idée', 'Pick an idea'), ideaRow),
+    h('div', { class: 'sms-two' },
+      step(2, t('Écrire le message', 'Write the message'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Votre message', 'Your message')), msg), count),
+      step(3, t('Choisir les clients', 'Choose the customers'), people)),
+    h('section', { class: 'sms-send' }, h('div', {}, sumTitle, sumText,
+      d.provider?.configured ? null : h('small', {}, t('L’envoi sera actif quand le fournisseur SMS sera branché.', 'Sending starts once the SMS provider is connected.'))), send));
 }
 
 export { fmtDate };
@@ -394,8 +421,7 @@ const WEEKDAY = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(t('fr-FR', '
 async function forecast(ctx) {
   const { content, mod } = ctx;
   const out = h('div', { class: 'stack' }, loading());
-  content.append(pageHead(t('Prévisions', 'Forecasts'),
-    t('Ce que les 7 prochains jours devraient donner, calculé sur votre propre historique de ventes.', 'What the next 7 days should bring, worked out from your own sales history.')), out);
+  content.append(pageHead(t('Prévisions', 'Forecasts')), out);
   try {
     const f = await get(`${apiBase(mod)}/forecast?days=7`);
     const conf = { good: [t('Fiable', 'Reliable'), 'ok'], medium: [t('Moyenne', 'Medium'), 'warn'], low: [t('Faible : encore peu d’historique', 'Low: little history yet'), 'danger'] }[f.confidence];
@@ -442,7 +468,6 @@ async function review(ctx) {
   const pick = h('select', { 'aria-label': t('Mois', 'Month'), onchange: () => load() }, ...months.map((m, i) => h('option', { value: m, selected: i === 1 }, `${MONTH(m)}${i === 0 ? t(' (en cours)', ' (so far)') : ''}`)));
   const out = h('div', { class: 'stack' }, loading());
   content.append(pageHead(t('Bilan mensuel', 'Monthly review'),
-    t('Le résumé du mois et des conseils concrets, prêts dès le 1er du mois suivant.', 'The month at a glance with concrete advice, ready on the 1st of the next month.'),
     pick, h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('print'), t('Imprimer', 'Print'))), out);
 
   async function load() {
@@ -486,161 +511,189 @@ async function onlinePage(ctx) {
   const perms = meta.user.perms;
   const canEdit = perms.includes('*') || perms.includes('core.settings');
   const company = meta.company;
-  const o = structuredClone(company.online || {});
-  o.zones = o.zones || [];
-  o.tiers = o.tiers || [];
-  // Venues that already priced by areas keep it; the others start with the distance, simpler for them.
-  if (o.pricing !== 'zones' && o.pricing !== 'distance') o.pricing = o.zones.length ? 'zones' : 'distance';
+  const o = {};
+  /** The settings being edited, from what the server keeps. */
+  const adopt = (online) => {
+    Object.assign(o, structuredClone(online || {}));
+    o.zones = o.zones || [];
+    o.tiers = o.tiers || [];
+    o.schedule = o.schedule || Array.from({ length: 7 }, () => ({ closed: false, open: '11:00', close: '23:00' }));
+    // Venues that already priced by areas keep it; the others start with the distance, simpler for them.
+    if (o.pricing !== 'zones' && o.pricing !== 'distance') o.pricing = o.zones.length ? 'zones' : 'distance';
+  };
+  adopt(company.online);
+  let saved = JSON.stringify(o);
   const momoOn = Object.values(company.mobileMoney || {}).some((m) => m.enabled);
   const deliveryPlan = (company.subscription?.features || []).includes('delivery');
-  const origin = location.origin;
-  const out = h('div', { class: 'stack' });
-  content.append(pageHead(t('Commande en ligne', 'Online ordering'),
-    t('Votre page à une adresse fixe, à partager sur WhatsApp, Facebook ou Instagram : vos clients commandent à emporter ou en livraison, et paient directement sur votre compte Mobile Money.',
-      'Your page at a fixed address, to share on WhatsApp, Facebook or Instagram: customers order takeaway or delivery and pay straight into your mobile money account.')), out);
+  const link = () => `${location.origin}/r/${JSON.parse(saved).slug || ''}`;
+  const live = () => { const c = JSON.parse(saved); return c.enabled && c.slug; };
 
+  // ---------- header ----------
+  const share = async () => {
+    if (!live()) return toast(t('Ouvrez d’abord la commande en ligne, puis enregistrez.', 'Turn online ordering on first, then save.'), 'err');
+    const text = t(`Commandez chez ${company.name} : ${link()}`, `Order from ${company.name}: ${link()}`);
+    if (navigator.share) { try { await navigator.share({ title: company.name, text }); } catch { /* closed */ } return; }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  };
+  const saveBtn = h('button', { class: 'btn btn-primary mg-save', type: 'button', onclick: save }, t('Enregistrer', 'Save'));
+  content.append(pageHead(t('Commande en ligne', 'Online ordering'), h('button', { class: 'btn', type: 'button', onclick: share }, icon('chat'), t('Partager', 'Share')), canEdit ? saveBtn : null));
+
+  // ---------- small controls: they write into `o`, then `edited()` ----------
+  const edited = () => { bar.set(JSON.stringify(o) !== saved); drawHeads(); };
   const toggle = (key, label, hint) => {
     const input = h('input', { type: 'checkbox', checked: !!o[key], disabled: !canEdit, onchange: () => { o[key] = input.checked; draw(); } });
-    return h('label', { class: 'switch-row' }, input, h('span', {}, h('b', {}, label), hint ? h('small', { class: 'muted' }, hint) : null));
+    return h('label', { class: 'check switch' }, input, h('span', {}, h('b', {}, label), hint ? h('small', { class: 'muted' }, hint) : null));
   };
+  const field = (label, control) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), control);
   const num = (key, label, attrs = {}) => {
-    const input = h('input', { type: 'number', min: 0, value: o[key] ?? '', disabled: !canEdit, ...attrs, oninput: () => { o[key] = Number(input.value || 0); } });
-    return h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), input);
+    const input = h('input', { type: 'number', min: 0, inputmode: 'numeric', value: o[key] ?? '', disabled: !canEdit, ...attrs, oninput: () => { o[key] = Number(input.value || 0); edited(); } });
+    return field(label, input);
   };
 
-  // Delivery by distance: where the venue is, then a fee per distance step ("up to 3 km: 1 000 F").
+  // ---------- delivery: a fee per area, or per distance step ("up to 3 km: 1 000 F") ----------
   const DEFAULT_TIERS = [{ km: 3, fee: 1000, minutes: 15 }, { km: 6, fee: 1500, minutes: 25 }, { km: 10, fee: 2500, minutes: 40 }];
   const sortedTiers = () => o.tiers.filter((x) => Number(x.km) > 0).map((x) => ({ ...x, km: Number(x.km) })).sort((a, b) => a.km - b.km);
   // Where the venue is: one map for the page, kept across redraws. Needed for directions
   // (takeaway, dine-in, riders) whatever the delivery settings, and for the price by distance.
   const ringsNow = () => (o.delivery && o.pricing === 'distance' ? sortedTiers() : []);
   const picker = venuePicker({ point: o.origin || null, editable: canEdit, rings: ringsNow(), onPick: (p) => { o.origin = p; draw(); } });
-  const venueMap = picker.map;
 
-  function pricingChoice() {
-    const choice = (key, label, hint) => h('label', { class: o.pricing === key ? 'on' : '' },
-      h('input', { type: 'radio', name: 'pricing', value: key, checked: o.pricing === key, disabled: !canEdit, onchange: () => {
-        o.pricing = key;
-        if (key === 'distance' && !o.tiers.length) o.tiers = structuredClone(DEFAULT_TIERS);
-        draw();
-      } }),
-      h('span', {}, h('b', {}, label), h('small', { class: 'muted' }, hint)));
-    return h('div', { class: 'pricing-choice', role: 'radiogroup', 'aria-label': t('Calcul des frais de livraison', 'Delivery fee') },
-      choice('distance', t('Selon la distance (recommandé)', 'By distance (recommended)'), t('Le client place son adresse sur la carte : les frais se calculent tout seuls.', 'The customer pins their address on the map: the fee is worked out by itself.')),
-      choice('zones', t('Par quartiers', 'By areas'), t('Vous nommez vos quartiers avec leur prix ; le client choisit le sien.', 'You name your areas and their price; the customer picks theirs.')));
+  /** One area or one distance step, in its own window. `item` null: a new one. */
+  function editPrice(item) {
+    const zones = o.pricing === 'zones';
+    const list = zones ? o.zones : o.tiers;
+    const last = sortedTiers().at(-1) || { km: 0, fee: 500, minutes: 5 };
+    const v = item || (zones ? { name: '', fee: 1000, minutes: 20 } : { km: Math.min(50, last.km + 3), fee: last.fee + 500, minutes: last.minutes + 10 });
+    const where = zones ? h('input', { type: 'text', maxlength: 60, value: v.name, placeholder: t('Ex. : Moungali', 'E.g. Moungali') }) : h('input', { type: 'number', min: 0.5, max: 50, step: 0.5, inputmode: 'decimal', value: v.km });
+    const fee = h('input', { type: 'number', min: 0, step: 100, inputmode: 'numeric', value: v.fee });
+    const minutes = h('input', { type: 'number', min: 0, max: 300, inputmode: 'numeric', value: v.minutes });
+    const ok = () => {
+      const next = zones ? { name: where.value.trim() } : { km: Number(where.value || 0) };
+      if (zones ? !next.name : !(next.km >= 0.5 && next.km <= 50)) { toast(zones ? t('Donnez un nom au quartier', 'Give the area a name') : t('Distance entre 0,5 et 50 km', 'Distance from 0.5 to 50 km'), 'err'); where.focus(); return; }
+      Object.assign(next, { fee: Number(fee.value || 0), minutes: Number(minutes.value || 0) });
+      if (item) Object.assign(item, next); else list.push(next);
+      modal.close(); draw();
+    };
+    const modal = openModal({ title: zones ? (item ? t('Modifier le quartier', 'Edit area') : t('Ajouter un quartier', 'Add an area')) : (item ? t('Modifier la distance', 'Edit distance') : t('Ajouter une distance', 'Add a distance')),
+      body: h('form', { onsubmit: (e) => { e.preventDefault(); ok(); } }, field(zones ? t('Quartier', 'Area') : t('Jusqu’à (km)', 'Up to (km)'), where),
+        h('div', { class: 'mg-pair' }, field(`${t('Frais', 'Fee')} (${company.currency === 'XAF' || company.currency === 'XOF' ? 'FCFA' : company.currency})`, fee), field(t('Trajet (minutes)', 'Travel (minutes)'), minutes)), h('button', { type: 'submit', hidden: true })),
+      actions: [item ? h('button', { class: 'btn btn-danger', type: 'button', onclick: () => { list.splice(list.indexOf(item), 1); modal.close(); draw(); } }, t('Supprimer', 'Delete')) : h('button', { class: 'btn', type: 'button', onclick: () => modal.close() }, t('Annuler', 'Cancel')),
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: ok }, item ? t('Valider', 'Done') : t('Ajouter', 'Add'))] });
   }
-
-  function distanceBlock() {
-    const tiers = h('div', { class: 'stack' }, ...o.tiers.map((x, i) => h('div', { class: 'tier-row' },
-      h('span', { class: 'muted small' }, t('Jusqu’à', 'Up to')),
-      h('input', { type: 'number', min: 0.5, max: 50, step: 0.5, value: x.km, 'aria-label': t('Distance maximale (km)', 'Maximum distance (km)'), disabled: !canEdit,
-        oninput: (e) => { x.km = Number(e.target.value || 0); venueMap.setRings(o.origin || null, sortedTiers()); } }),
-      h('span', { class: 'muted small tier-unit' }, 'km'),
-      h('input', { type: 'number', min: 0, step: 100, value: x.fee, 'aria-label': t('Frais', 'Fee'), disabled: !canEdit, oninput: (e) => { x.fee = Number(e.target.value || 0); } }),
-      h('input', { type: 'number', min: 0, max: 300, value: x.minutes, 'aria-label': t('Minutes de trajet', 'Travel minutes'), disabled: !canEdit, oninput: (e) => { x.minutes = Number(e.target.value || 0); } }),
-      canEdit ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', 'aria-label': t('Supprimer', 'Delete'), onclick: () => { o.tiers.splice(i, 1); venueMap.setRings(o.origin || null, sortedTiers()); draw(); } }, icon('trash')) : null)));
-    const last = sortedTiers().at(-1);
-    return [
-      o.origin ? null : h('div', { class: 'notice mt' }, icon('pin'), h('span', {}, t('Placez d’abord votre établissement sur la carte (plus haut) : les distances partent de ce point.', 'First place your venue on the map (above): distances start from that point.'))),
-      h('h4', { class: 'mt' }, t('Prix selon la distance', 'Price by distance')),
-      h('div', { class: 'tier-row muted small' }, h('span', { style: { visibility: 'hidden' } }, t('Jusqu’à', 'Up to')), h('span', {}, t('Distance (km)', 'Distance (km)')), h('span', { class: 'tier-unit' }), h('span', {}, t('Frais', 'Fee')), h('span', {}, t('Trajet (min)', 'Travel (min)')), h('span')),
-      tiers,
-      canEdit && o.tiers.length < 8 ? h('button', { class: 'btn btn-sm mt', type: 'button', onclick: () => {
-        const prev = sortedTiers().at(-1) || { km: 0, fee: 500, minutes: 5 };
-        o.tiers.push({ km: Math.min(50, prev.km + 3), fee: prev.fee + 500, minutes: prev.minutes + 10 });
-        venueMap.setRings(o.origin || null, sortedTiers());
-        draw();
-      } }, icon('plus'), t('Ajouter un palier', 'Add a step')) : null,
-      h('p', { class: 'muted small' }, last
-        ? t(`Au-delà de ${fmtKm(last.km)}, la livraison n’est pas proposée. Distance estimée par la route (environ ${String(ROAD_FACTOR).replace('.', ',')} fois la ligne droite).`,
-          `Beyond ${fmtKm(last.km)}, delivery is not offered. Distance estimated by road (about ${ROAD_FACTOR} times the straight line).`)
-        : t('Ajoutez au moins un palier.', 'Add at least one step.')),
-    ];
-  }
-
-  /** Where the venue is (also in "Mon établissement"): saved with the button at the bottom. */
-  function venueCard() {
-    return h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h3', {}, t('Position de votre établissement', 'Where your venue is')),
-        o.origin ? badge(t('Placé sur la carte', 'On the map'), 'ok') : badge(t('À placer', 'To place'), 'warn')),
-      o.origin ? h('p', { class: 'muted small' }, t('Le bouton « Itinéraire » de vos clients et de vos livreurs mène à ce point exact.', 'The “Directions” button of your customers and riders leads to this exact point.'))
-        : h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.'))),
-      picker.el);
+  function prices() {
+    const zones = o.pricing === 'zones';
+    const list = zones ? o.zones : [...o.tiers].sort((a, b) => a.km - b.km);
+    return h('div', { class: 'ol-prices' }, ...list.map((x) => h('button', { type: 'button', disabled: !canEdit, onclick: () => editPrice(x) },
+      h('b', {}, zones ? x.name : `${t('Jusqu’à', 'Up to')} ${fmtKm(x.km)}`), h('small', {}, `${fmtMoney(x.fee)} · ${x.minutes} min`))),
+    canEdit && list.length < (zones ? 40 : 8) ? h('button', { class: 'add', type: 'button', onclick: () => editPrice(null) }, icon('plus'), t('Ajouter', 'Add')) : null);
   }
 
   /** What still keeps delivery off the public page, in words. */
   function missing() {
     if (o.pricing === 'distance') {
-      if (!o.origin) return t('Placez votre établissement sur la carte puis enregistrez : sans cela, votre page affiche encore que vous ne livrez pas.', 'Place your venue on the map, then save: until then your page still says you do not deliver.');
-      if (!sortedTiers().length) return t('Ajoutez au moins un palier de prix puis enregistrez.', 'Add at least one price step, then save.');
-      return '';
+      if (!o.origin) return t('Placez votre établissement sur la carte (« Position »), puis enregistrez : sans cela, votre page affiche que vous ne livrez pas.', 'Place your venue on the map (“Location”), then save: until then your page says you do not deliver.');
+      return sortedTiers().length ? '' : t('Ajoutez au moins une distance, puis enregistrez.', 'Add at least one distance, then save.');
     }
-    return o.zones.length ? '' : t('Ajoutez au moins une zone puis enregistrez : sans zone, votre page affiche encore que vous ne livrez pas.', 'Add at least one area, then save: without an area your page still says you do not deliver.');
+    return o.zones.length ? '' : t('Ajoutez au moins un quartier, puis enregistrez : sans quartier, votre page affiche que vous ne livrez pas.', 'Add at least one area, then save: without an area your page says you do not deliver.');
   }
 
+  // ---------- one line per subject, the way an owner would say it ----------
+  const feeRange = () => {
+    const list = o.pricing === 'zones' ? o.zones : sortedTiers();
+    if (!list.length) return t('Tarifs à renseigner', 'Prices missing');
+    const fees = list.map((x) => x.fee);
+    const [lo, hi] = [Math.min(...fees), Math.max(...fees)];
+    const what = o.pricing === 'zones' ? t(`${list.length} quartier${list.length > 1 ? 's' : ''}`, `${list.length} area${list.length > 1 ? 's' : ''}`) : t(`Jusqu’à ${fmtKm(list.at(-1).km)}`, `Up to ${fmtKm(list.at(-1).km)}`);
+    return `${what}, ${lo === hi ? fmtMoney(lo) : t(`de ${fmtMoney(lo)} à ${fmtMoney(hi)}`, `from ${fmtMoney(lo)} to ${fmtMoney(hi)}`)}`;
+  };
+  const hoursText = () => {
+    const open = o.schedule.map((d, i) => ({ ...d, i })).filter((d) => !d.closed);
+    if (!open.length) return t('Fermé tous les jours', 'Closed every day');
+    const day = (i) => t(...WEEK[i]);
+    const days = open.length === 7 ? t('Tous les jours', 'Every day') : open.at(-1).i - open[0].i === open.length - 1 && open.length > 1 ? `${day(open[0].i)} – ${t(...WEEK[open.at(-1).i]).toLowerCase()}` : open.map((d) => day(d.i).slice(0, 3)).join(', ');
+    const same = open.every((d) => d.open === open[0].open && d.close === open[0].close);
+    return `${days}, ${same ? `${open[0].open} – ${open[0].close}` : t(`à partir de ${open.map((d) => d.open).sort()[0]}`, `from ${open.map((d) => d.open).sort()[0]}`)}`;
+  };
+  const SECTIONS = {
+    link: { icon: 'globe', title: t('Lien de la page', 'Page link'), sum: () => (o.enabled ? `${location.host}/r/${o.slug || '…'}` : t('Commande en ligne fermée', 'Online ordering is off')) },
+    takeaway: { icon: 'bag', title: t('À emporter', 'Takeaway'), sum: () => (o.takeaway ? `${t(`Prêt en ${o.prepMinutes} min`, `Ready in ${o.prepMinutes} min`)}${o.minOrder ? `, minimum ${fmtMoney(o.minOrder)}` : ''}` : t('Non proposé', 'Not offered')) },
+    delivery: { icon: 'scooter', title: t('Livraison', 'Delivery'), sum: () => (!deliveryPlan ? t('Comprise dans l’offre Pro', 'Part of the Pro plan') : o.delivery ? feeRange() : t('Non proposée', 'Not offered')) },
+    hours: { icon: 'clock', title: t('Horaires', 'Hours'), sum: hoursText },
+    place: { icon: 'pin', title: t('Position', 'Location'), sum: () => (o.origin ? company.address || t('Placé sur la carte', 'On the map') : t('À placer sur la carte', 'To place on the map')) },
+  };
+  const BODY = {
+    link: () => {
+      const slug = h('input', { value: o.slug || '', placeholder: 'le-mbongui', autocapitalize: 'none', spellcheck: 'false', disabled: !canEdit, oninput: () => { o.slug = slug.value.trim(); edited(); } });
+      return [toggle('enabled', t('Ouvrir la commande en ligne', 'Turn online ordering on')),
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Adresse de la page', 'Page address')), h('span', { class: 'ol-slug' }, h('span', {}, `${location.host}/r/`), slug)),
+        live() ? h('div', { class: 'gap' },
+          h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link()); toast(t('Lien copié', 'Link copied')); } catch { toast(link()); } } }, t('Copier le lien', 'Copy link')),
+          h('a', { class: 'btn', href: link(), target: '_blank', rel: 'noopener' }, icon('eye'), t('Voir ma page', 'See my page'))) : null];
+    },
+    takeaway: () => [toggle('takeaway', t('Proposer la vente à emporter', 'Offer takeaway')),
+      o.takeaway ? h('div', { class: 'mg-pair' }, num('prepMinutes', t('Préparation (minutes)', 'Preparation (minutes)'), { min: 5, max: 240 }), num('minOrder', t('Commande minimum (0 = aucune)', 'Minimum order (0 = none)'))) : null,
+      o.takeaway ? toggle('payOnPickup', t('Accepter le paiement au retrait', 'Accept payment on pickup'), t('Sinon, le client paie d’avance par Mobile Money.', 'Otherwise the customer pays in advance by mobile money.')) : null],
+    delivery: () => [toggle('delivery', t('Proposer la livraison à domicile', 'Offer home delivery'), t('Payée d’avance par Mobile Money.', 'Paid in advance by mobile money.')),
+      !deliveryPlan ? h('a', { class: 'btn', href: '#/admin/subscription' }, t('Voir les offres', 'See plans')) : null,
+      o.delivery && !momoOn ? h('a', { class: 'notice', href: '#/admin/settings' }, icon('wallet'), h('span', {}, t('Activez MTN ou Airtel Money dans « Mon établissement » : la livraison se paie d’avance.', 'Turn on MTN or Airtel Money in “My venue”: delivery is paid in advance.'))) : null,
+      ...(o.delivery ? [h('div', { class: 'mg-part' }, h('span', { class: 'ap-color-label' }, t('Calcul des frais', 'Delivery fee')),
+        segmented([['zones', t('Par quartier', 'By area')], ['distance', t('Selon la distance', 'By distance')]], o.pricing, (v) => {
+          if (!canEdit) return;
+          o.pricing = v;
+          if (v === 'distance' && !o.tiers.length) o.tiers = structuredClone(DEFAULT_TIERS);
+          draw();
+        }, t('Calcul des frais', 'Delivery fee'))),
+      prices(), missing() ? h('div', { class: 'notice' }, icon('bell'), h('span', {}, missing())) : null] : [])],
+    hours: () => [h('div', { class: 'ol-hours' }, ...o.schedule.map((d, i) => h('div', {},
+      h('label', { class: 'check switch' }, h('input', { type: 'checkbox', checked: !d.closed, disabled: !canEdit, onchange: (e) => { d.closed = !e.target.checked; draw(); } }), h('span', {}, t(...WEEK[i]))),
+      d.closed ? h('span', { class: 'muted' }, t('Fermé', 'Closed')) : h('span', { class: 'ol-times' },
+        h('input', { type: 'time', value: d.open, 'aria-label': `${t(...WEEK[i])} · ${t('ouverture', 'opening')}`, disabled: !canEdit, oninput: (e) => { d.open = e.target.value; edited(); } }), '–',
+        h('input', { type: 'time', value: d.close, 'aria-label': `${t(...WEEK[i])} · ${t('fermeture', 'closing')}`, disabled: !canEdit, oninput: (e) => { d.close = e.target.value; edited(); } })))))],
+    place: () => [picker.el],
+  };
+
+  // ---------- folding sections: one open at a time ----------
+  let open = live() ? 'delivery' : 'link';
+  const sections = Object.entries(SECTIONS).map(([key, x]) => {
+    const sum = h('small');
+    const body = h('div', { class: 'ol-body', id: `ol-${key}` });
+    const head = h('button', { class: 'ol-head', type: 'button', 'aria-controls': `ol-${key}`, onclick: () => { open = open === key ? '' : key; draw(); } },
+      h('span', { class: 'mg-tile' }, icon(x.icon)), h('span', {}, h('b', {}, x.title), sum), icon('next'));
+    return { key, sum, body, head, el: h('section', { class: 'card ol-section' }, head, body) };
+  });
+  const drawHeads = () => sections.forEach((s) => { s.sum.textContent = SECTIONS[s.key].sum(); });
   function draw() {
-    const link = o.slug ? `${origin}/r/${o.slug}` : '';
-    const slug = h('input', { value: o.slug || '', placeholder: 'le-mbongui', disabled: !canEdit, oninput: () => { o.slug = slug.value; } });
-    const zones = h('div', { class: 'stack' }, ...o.zones.map((z, i) => h('div', { class: 'gap zone-row' },
-      h('input', { value: z.name, placeholder: t('Quartier ou zone', 'Area'), disabled: !canEdit, oninput: (e) => { z.name = e.target.value; } }),
-      h('input', { type: 'number', min: 0, value: z.fee, style: { maxWidth: '120px' }, 'aria-label': t('Frais', 'Fee'), disabled: !canEdit, oninput: (e) => { z.fee = Number(e.target.value || 0); } }),
-      h('input', { type: 'number', min: 0, value: z.minutes, style: { maxWidth: '100px' }, 'aria-label': t('Minutes de trajet', 'Travel minutes'), disabled: !canEdit, oninput: (e) => { z.minutes = Number(e.target.value || 0); } }),
-      canEdit ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', 'aria-label': t('Supprimer', 'Delete'), onclick: () => { o.zones.splice(i, 1); draw(); } }, icon('trash')) : null)));
-    const sched = (o.schedule || Array.from({ length: 7 }, () => ({ closed: false, open: '11:00', close: '23:00' })));
-    o.schedule = sched;
-    const hours = h('div', { class: 'stack' }, ...sched.map((d, i) => h('div', { class: 'hours-row' },
-      h('b', {}, t(...WEEK[i])),
-      h('label', { class: 'gap small' }, h('input', { type: 'checkbox', checked: d.closed, disabled: !canEdit, onchange: (e) => { d.closed = e.target.checked; draw(); } }), t('Fermé', 'Closed')),
-      d.closed ? null : [
-        h('input', { type: 'time', value: d.open, 'aria-label': `${t(...WEEK[i])} · ${t('ouverture', 'opening')}`, disabled: !canEdit, oninput: (e) => { d.open = e.target.value; } }),
-        h('span', { class: 'muted' }, '→'),
-        h('input', { type: 'time', value: d.close, 'aria-label': `${t(...WEEK[i])} · ${t('fermeture', 'closing')}`, disabled: !canEdit, oninput: (e) => { d.close = e.target.value; } })])));
-    const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !canEdit, onclick: async () => {
-      save.disabled = true;
-      try {
-        const c = await put('/api/company', { online: { ...o, slug: (o.slug || '').trim() } });
-        Object.assign(o, c.online);
-        await refreshMeta?.();
-        toast(t('Commande en ligne enregistrée', 'Online ordering saved'));
-        draw();
-      } catch (err) { toastError(err); } finally { save.disabled = false; }
-    } }, t('Enregistrer', 'Save'));
-
-    venueMap.setRings(o.origin || null, ringsNow());
-    clear(out).append(
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h3', {}, t('Votre page en ligne', 'Your online page')), o.enabled ? badge(t('Ouverte', 'Live'), 'ok') : badge(t('Fermée', 'Off'), '')),
-        toggle('enabled', t('Ouvrir la commande en ligne', 'Turn online ordering on'), t('Sans cela, la page n’est pas accessible.', 'Without it, the page cannot be reached.')),
-        h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Adresse de la page', 'Page address')), h('div', { class: 'slug-row' }, h('span', { class: 'muted' }, `${origin}/r/`), slug)),
-        link && o.enabled ? h('div', { class: 'gap mt' },
-          h('a', { class: 'btn btn-soft', href: link, target: '_blank', rel: 'noopener' }, icon('eye'), t('Voir ma page', 'See my page')),
-          h('button', { class: 'btn btn-ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast(t('Lien copié', 'Link copied')); } catch { toast(link); } } }, t('Copier le lien', 'Copy link')),
-          h('a', { class: 'btn btn-ghost', href: `https://wa.me/?text=${encodeURIComponent(t(`Commandez chez ${company.name} : ${link}`, `Order from ${company.name}: ${link}`))}`, target: '_blank', rel: 'noopener' }, t('Partager sur WhatsApp', 'Share on WhatsApp'))) : null),
-      venueCard(),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h3', {}, t('À emporter', 'Takeaway'))),
-        toggle('takeaway', t('Proposer la vente à emporter', 'Offer takeaway')),
-        toggle('payOnPickup', t('Accepter le paiement au retrait', 'Accept payment on pickup'), t('Sinon, le client paie d’avance par Mobile Money.', 'Otherwise the customer pays in advance by mobile money.')),
-        h('div', { class: 'grid-2' }, num('prepMinutes', t('Temps de préparation (minutes)', 'Preparation time (minutes)'), { min: 5, max: 240 }), num('minOrder', t('Minimum de commande (0 = aucun)', 'Minimum order (0 = none)')))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h3', {}, t('Livraison par vos livreurs', 'Delivery by your riders'))),
-        !deliveryPlan ? h('p', { class: 'muted' }, t('La livraison fait partie de l’offre Pro.', 'Delivery is part of the Pro plan.')) : null,
-        !momoOn ? h('p', { class: 'muted' }, t('La livraison se paie d’avance : activez MTN ou Airtel Money dans « Mon établissement ».', 'Delivery is paid in advance: turn on MTN or Airtel Money in “My venue”.')) : null,
-        toggle('delivery', t('Proposer la livraison à domicile', 'Offer home delivery'), t('Payée d’avance par Mobile Money. Ajoutez vos livreurs dans l’équipe avec le rôle « Livreur ».', 'Paid in advance by mobile money. Add your riders to the team with the “Rider” role.')),
-        o.delivery ? [
-          pricingChoice(),
-          o.pricing === 'distance' ? distanceBlock() : [
-            h('div', { class: 'gap muted small' }, h('span', { style: { flex: 1 } }, t('Zone', 'Area')), h('span', { style: { width: '120px' } }, t('Frais', 'Fee')), h('span', { style: { width: '140px' } }, t('Trajet (min)', 'Travel (min)'))),
-            zones,
-            canEdit ? h('button', { class: 'btn btn-sm mt', type: 'button', onclick: () => { o.zones.push({ name: '', fee: 1000, minutes: 20 }); draw(); } }, icon('plus'), t('Ajouter une zone', 'Add an area')) : null,
-          ],
-          missing() ? h('div', { class: 'notice mt' }, icon('bell'), h('span', {}, missing())) : null,
-        ] : null),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h3', {}, t('Horaires de commande', 'Ordering hours')),
-          h('span', { class: 'muted small' }, t('Une fermeture avant l’ouverture passe minuit (ex. 18:00 → 02:00).', 'A closing time before opening runs past midnight (e.g. 18:00 → 02:00).'))),
-        hours),
-      h('div', { class: 'gap' }, save));
+    picker.map.setRings(o.origin || null, ringsNow());
+    for (const s of sections) {
+      const on = s.key === open;
+      s.el.classList.toggle('open', on);
+      s.head.setAttribute('aria-expanded', String(on));
+      s.body.hidden = !on;
+      if (s.key !== 'place') clear(s.body).append(...(on ? BODY[s.key]().filter(Boolean) : []));
+      else if (!s.body.firstChild) s.body.append(picker.el); // the map stays: it would load again
+    }
+    edited();
   }
-  draw();
+
+  // ---------- what the customer sees ----------
+  const preview = h('aside', { class: 'card mg-preview' });
+  const drawPreview = () => clear(preview).append(h('div', {}, h('b', {}, t('Ce que voit le client', 'What the customer sees')), live() ? badge(t('Ouverte', 'Live'), 'ok') : badge(t('Fermée', 'Off'), 'grey')),
+    live() ? phoneFrame(`/r/${encodeURIComponent(JSON.parse(saved).slug)}`, t('Aperçu de la page en ligne', 'Online page preview')).el
+      : phoneEmpty('globe', h('p', {}, t('Votre page s’affichera ici une fois la commande en ligne ouverte et enregistrée.', 'Your page shows here once online ordering is on and saved.'))));
+
+  const bar = saveBar({ button: saveBtn, onSave: save, onUndo: () => { adopt(JSON.parse(saved)); picker.map.setPoint(o.origin); draw(); } });
+  async function save() {
+    bar.busy(true);
+    try {
+      const c = await put('/api/company', { online: o });
+      adopt(c.online);
+      company.online = c.online;
+      saved = JSON.stringify(o);
+      await refreshMeta?.();
+      toast(t('Commande en ligne enregistrée', 'Online ordering saved'));
+      draw(); drawPreview();
+    } catch (err) { toastError(err); } finally { bar.busy(false); edited(); }
+  }
+  content.append(h('div', { class: 'ol-layout' }, h('div', { class: 'mg-stack' }, ...sections.map((s) => s.el)), preview), bar.el);
+  draw(); drawPreview();
 }

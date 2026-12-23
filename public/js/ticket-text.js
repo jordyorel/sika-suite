@@ -72,9 +72,13 @@ export function receiptLines(r, company, { width = '80', footer = '', logo = nul
   if (r.customer) rows(t('Client', 'Guest'), r.customer);
   if (r.lines?.length) {
     hr();
-    for (const l of r.lines) rows(`${l.qty} x ${l.name}`, money(l.total));
+    for (const l of r.lines) {
+      rows(`${l.qty} x ${l.name}`, money(l.total));
+      if (l.cut) rows(`  ${l.cut.label}`, `-${money(l.cut.amount)}`);
+    }
   }
   hr();
+  if (r.cut) rows(r.cut.label, `-${money(r.cut.amount)}`);
   if (r.subtotal !== undefined && r.tax) {
     rows(t('Sous-total HT', 'Subtotal'), money(r.subtotal));
     rows(`${t('TVA', 'Tax')} ${r.taxRate || 0} %`, money(r.tax));
@@ -99,7 +103,8 @@ export function receiptText(r, company, { footer = '', fmt }) {
   const out = [company.name, `${r.title} ${r.number}`, `${dateTime(r.date)} · ${r.place}`];
   if (r.offline) out.push(t('Hors ligne : facture émise au retour du réseau', 'Offline: invoice issued when back online'));
   out.push('');
-  if (r.lines.length) out.push(...r.lines.map((l) => `${l.qty} × ${l.name} : ${money(l.total)}`), '');
+  if (r.lines.length) out.push(...r.lines.map((l) => `${l.qty} × ${l.name} : ${money(l.total)}${l.cut ? ` (${l.cut.label} −${money(l.cut.amount)})` : ''}`), '');
+  if (r.cut) out.push(`${r.cut.label} : −${money(r.cut.amount)}`);
   if (r.tax) out.push(`${t('dont TVA', 'incl. VAT')} : ${money(r.tax)}`);
   out.push(`${r.remaining !== undefined ? t('Payé', 'Paid') : t('Total', 'Total')} : ${money(r.total)}`);
   for (const p of r.payments) out.push(`${p.label} : ${money(p.amount)}${p.reference ? ` (${t('réf.', 'ref.')} ${p.reference})` : ''}`);
@@ -120,12 +125,14 @@ export function whatsappNumber(phone) {
  * Kitchen ticket: what to cook, big and without prices.
  * k: { place, order, at, by, lines: [{ qty, name, note }], offline }
  */
+/** Which station a ticket is for, as written at its top. Taken without network, it may be for both. */
+export const stationTitle = (k, t) => (k.station === 'bar' ? t('BAR', 'BAR') : k.station === 'both' ? t('CUISINE / BAR', 'KITCHEN / BAR') : t('CUISINE', 'KITCHEN'));
 export function kitchenLines(k, { width = '80', fmt }) {
   const cols = columnsFor(width);
   const half = cols / 2;
   const { t, time } = fmt;
   const out = [];
-  out.push(L(t('CUISINE', 'KITCHEN'), { align: 'center', bold: true }));
+  out.push(L(stationTitle(k, t), { align: 'center', bold: true }));
   wrap(k.place, half).forEach((x) => out.push(L(x, { align: 'center', bold: true, big: true })));
   out.push(...row(k.order || '', time(k.at), cols).map((x) => L(x)));
   if (k.by) out.push(L(plain(`${t('Par', 'By')} ${k.by}`)));

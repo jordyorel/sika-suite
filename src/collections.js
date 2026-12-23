@@ -12,6 +12,7 @@ export function f(name, type, fr, en, extra = {}) {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Storage key of a module collection, e.g. restaurant + products -> restaurant_products. */
 export const storageKey = (mod, coll) => `${mod}_${coll}`;
@@ -74,6 +75,10 @@ export function validate(def, input, { partial = false, store, companyId, module
       }
       case 'date':
         if (!DATE.test(String(raw))) errors[field.name] = 'date';
+        else out[field.name] = String(raw);
+        break;
+      case 'time':
+        if (!TIME.test(String(raw))) errors[field.name] = 'time';
         else out[field.name] = String(raw);
         break;
       case 'ref': {

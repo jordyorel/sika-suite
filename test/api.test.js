@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
 const demoImg = new URL('../scripts/demo-img', import.meta.url).pathname;
-import { hashPassword } from '../src/security.js';
+import { hashPassword, sha256 } from '../src/security.js';
 import { createGeo, osmLabel } from '../src/geo.js';
 
 // Map providers are never called by the tests: this stands for OpenStreetMap (Nominatim + Photon).
@@ -45,6 +45,11 @@ let store;
 // links opened from elsewhere send `visit` themselves.
 const visitOf = async (api, table) => (await (await fetch(`${base}${api}/visit?table=${encodeURIComponent(table)}`)).json()).pass || '';
 // A guest order carries who orders, as the page requires it; `bare` sends the body as it is.
+/** Someone with one of the floor roles, as in the demo: these can no longer be created in the app. */
+const hire = async (token, { password, ...who }) => {
+  const u = store.insertUser({ ...who, companyId: store.getUser(store.getSession(sha256(token)).userId).companyId, passwordHash: hashPassword(password), active: true });
+  return { status: 201, body: u };
+};
 const call = async (method, path, { token, body, visit, bare } = {}) => {
   if (!bare && method === 'POST' && body && /^\/api\/public\/[^/]+\/[^/]+\/order$/.test(path)) {
     body = { customer: { name: body.customerName || 'Client', phone: '06 000 00 00' }, ...body };
@@ -96,17 +101,17 @@ before(async () => {
   other = reg2.body.token;
 
   // Staff accounts created by the owner
-  const w = await call('POST', '/api/members', { token: owner, body: { name: 'Waiter Joe', email: 'waiter@test.io', role: 'waiter', password: 'Password123' } });
+  const w = await hire(owner, { name: 'Waiter Joe', email: 'waiter@test.io', role: 'waiter', password: 'Password123' });
   assert.equal(w.status, 201);
-  const k = await call('POST', '/api/members', { token: owner, body: { name: 'Chef Ken', email: 'chef@test.io', role: 'kitchen', password: 'Password123' } });
+  const k = await hire(owner, { name: 'Chef Ken', email: 'chef@test.io', role: 'kitchen', password: 'Password123' });
   assert.equal(k.status, 201);
   waiter = (await call('POST', '/api/auth/login', { body: { email: 'waiter@test.io', password: 'Password123' } })).body.token;
   kitchen = (await call('POST', '/api/auth/login', { body: { email: 'chef@test.io', password: 'Password123' } })).body.token;
-  const cs = await call('POST', '/api/members', { token: owner, body: { name: 'Cash Cam', email: 'cash@test.io', role: 'cashier', password: 'Password123' } });
+  const cs = await hire(owner, { name: 'Cash Cam', email: 'cash@test.io', role: 'cashier', password: 'Password123' });
   assert.equal(cs.status, 201);
   cashier = (await call('POST', '/api/auth/login', { body: { email: 'cash@test.io', password: 'Password123' } })).body.token;
   // The drinks are made at the bar.
-  assert.equal((await call('POST', '/api/members', { token: owner, body: { name: 'Bar Bob', email: 'bar@test.io', role: 'barman', password: 'Password123' } })).status, 201);
+  assert.equal((await hire(owner, { name: 'Bar Bob', email: 'bar@test.io', role: 'barman', password: 'Password123' })).status, 201);
   barman = (await call('POST', '/api/auth/login', { body: { email: 'bar@test.io', password: 'Password123' } })).body.token;
 
   // Catalogue
@@ -223,7 +228,7 @@ test('following the stock from the product: created, linked, updated, and shown 
   await call('PUT', `${P}/${made.body.id}`, { token: owner, body: { stockQty: 20 } });
   assert.equal((await stockOf()).qty, 20);
   // Cancelled: the bottles come back.
-  assert.equal((await call('POST', `/api/m/restaurant/orders/${sold.body.id}/cancel`, { token: owner })).status, 200);
+  assert.equal((await call('POST', `/api/m/restaurant/orders/${sold.body.id}/cancel`, { token: owner, body: { reason: 'mistake' } })).status, 200);
   assert.equal((await stockOf()).qty, 24);
   // The stock item is deleted: the product stays on sale, no longer followed.
   assert.equal((await call('DELETE', `/api/m/restaurant/stock/${made.body.stockItemId}`, { token: owner })).status, 200);
@@ -286,7 +291,7 @@ test('offline orders: sent again with the same key, they are kept once', async (
   assert.equal(again.body.items.length, first.body.items.length, 'no dish added twice');
   const sameNumber = (await call('GET', '/api/m/restaurant/orders?status=open', { token: owner })).body.filter((o) => o.id === first.body.id);
   assert.equal(sameNumber.length, 1);
-  await call('POST', `/api/m/restaurant/orders/${first.body.id}/cancel`, { token: cashier });
+  await call('POST', `/api/m/restaurant/orders/${first.body.id}/cancel`, { token: cashier, body: { reason: 'mistake' } });
 });
 
 test('table shows as occupied while the order is open', async () => {
@@ -315,7 +320,7 @@ test('partial then full payment issues a numbered invoice and frees the table', 
   assert.equal(full.status, 200);
   assert.equal(full.body.order.status, 'paid');
   assert.equal(full.body.change, 20000 - (full.body.order.total - 5000));
-  assert.match(full.body.invoice.number, /^RES-\d{4}-\d{6}$/);
+  assert.match(full.body.invoice.number, /^[A-Z0-9]{2,6}-\d{4}-\d{6}$/);
   assert.equal(full.body.invoice.total, full.body.order.total);
 
   const plan = await call('GET', '/api/m/restaurant/plan', { token: waiter });
@@ -589,12 +594,12 @@ test('establishment types: one engine per type, no business module', async () =>
   assert.deepEqual(lounge.body.modules, ['bar']);
 });
 
-test('supervision: KPIs, presence and activity feed are visible to managers only', async () => {
+test('supervision: figures, team and latest moves are visible to managers only', async () => {
   const sup = await call('GET', '/api/supervision', { token: owner });
   assert.equal(sup.status, 200);
   assert.equal(sup.body.modules.length, 1);
-  assert.ok(sup.body.activity.length > 0);
-  assert.ok(sup.body.members.some((m) => m.name === 'Waiter Joe'));
+  assert.ok(sup.body.moves.length > 0);
+  assert.ok(sup.body.team.some((m) => m.name === 'Waiter Joe'));
   const denied = await call('GET', '/api/supervision', { token: waiter });
   assert.equal(denied.status, 403);
 });
@@ -702,8 +707,8 @@ test('each role only gets the screens and actions of its job', async () => {
   // Only the till cancels a whole order.
   const o = await call('POST', '/api/m/restaurant/orders', { token: waiter, body: { items: [{ productId: ids.prod2, qty: 1 }] } });
   assert.equal(o.status, 201);
-  assert.equal(await st(waiter, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 403);
-  assert.equal(await st(cashier, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`), 200);
+  assert.equal(await st(waiter, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { reason: 'mistake' }), 403);
+  assert.equal(await st(cashier, 'POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { reason: 'mistake' }), 200);
 });
 
 test('live alerts: each role only gets the events of its job', async () => {
@@ -1305,11 +1310,10 @@ test('interactive demo: each visitor gets a private copy to use freely; nothing 
   assert.equal(order.status, 201);
   const paid = await call('POST', `/api/m/restaurant/orders/${order.body.id}/pay`, { token: T, body: { payments: [{ method: 'cash', amount: order.body.total }] } });
   assert.equal(paid.status, 200);
-  // A team member gets a fictional address: no real address is invited or taken.
-  const m = await call('POST', '/api/members', { token: T, body: { name: 'Awa', email: 'awa@gmail.com', role: 'waiter', password: 'Password123' } });
+  // No real number is kept or taken by a demo account.
+  const m = await call('POST', '/api/members', { token: T, body: { name: 'Awa', phone: '+242 06 777 00 01', role: 'driver', password: 'Password123' } });
   assert.equal(m.status, 201);
-  assert.match(m.body.email, /^awa\.[a-z0-9]+@[a-z0-9]+\.demo\.sika$/);
-  assert.equal(store.getUserByEmail('awa@gmail.com'), null);
+  assert.equal(m.body.phone, '');
 
   // One tap to the waiter, kitchen, rider… screens.
   const status = await call('GET', '/api/demo/status', { token: T });
@@ -1483,15 +1487,15 @@ test('subscription: offers unlock features, checked by the server', async () => 
 
   // Essentiel: 3 staff accounts.
   for (let i = 1; i <= 3; i += 1) {
-    const m = await call('POST', '/api/members', { token, body: { name: `Staff ${i}`, email: `staff${i}@plans.io`, role: 'waiter', password: 'Password123' } });
+    const m = await call('POST', '/api/members', { token, body: { name: `Staff ${i}`, phone: `+242 06 800 00 0${i}`, role: 'manager', password: 'Password123' } });
     assert.equal(m.status, 201);
   }
-  const fourth = await call('POST', '/api/members', { token, body: { name: 'Staff 4', email: 'staff4@plans.io', role: 'waiter', password: 'Password123' } });
+  const fourth = await call('POST', '/api/members', { token, body: { name: 'Staff 4', phone: '+242 06 800 00 04', role: 'driver', password: 'Password123' } });
   assert.equal(fourth.status, 402);
   assert.equal(fourth.body.error.code, 'plan_limit');
 
   // Only the owner picks the offer.
-  const staffToken = (await call('POST', '/api/auth/login', { body: { email: 'staff1@plans.io', password: 'Password123' } })).body.token;
+  const staffToken = (await call('POST', '/api/auth/login', { body: { phone: '+242 068000001', password: 'Password123' } })).body.token;
   assert.equal((await call('PUT', '/api/subscription', { token: staffToken, body: { plan: 'premium' } })).status, 403);
 
   // Pro: stock, reports (with peak hours), unlimited staff.
@@ -1500,7 +1504,7 @@ test('subscription: offers unlock features, checked by the server', async () => 
   const rep = await call('GET', '/api/m/restaurant/reports', { token });
   assert.equal(rep.status, 200);
   assert.equal(rep.body.byHour.length, 24);
-  assert.equal((await call('POST', '/api/members', { token, body: { name: 'Staff 4', email: 'staff4@plans.io', role: 'waiter', password: 'Password123' } })).status, 201);
+  assert.equal((await call('POST', '/api/members', { token, body: { name: 'Staff 4', phone: '+242 06 800 00 04', role: 'driver', password: 'Password123' } })).status, 201);
   // Back to Essentiel is refused while the team is too big.
   const down = await call('PUT', '/api/subscription', { token, body: { plan: 'essentiel' } });
   assert.equal(down.status, 409);
@@ -1603,7 +1607,7 @@ test('security: a new password ends the other sessions; malformed addresses and 
   assert.equal((await call('GET', '/api/meta', { token: b })).status, 401);
 
   // A member whose password the boss resets is signed out.
-  const m = await call('POST', '/api/members', { token: a, body: { name: 'Wanda Waiter', email: 'wanda@test.io', password: 'Password123', role: 'waiter' } });
+  const m = await hire(a, { name: 'Wanda Waiter', email: 'wanda@test.io', password: 'Password123', role: 'waiter' });
   const w = (await call('POST', '/api/auth/login', { body: { email: 'wanda@test.io', password: 'Password123' } })).body.token;
   await call('PUT', `/api/members/${m.body.id}`, { token: a, body: { password: 'Reset123456' } });
   assert.equal((await call('GET', '/api/meta', { token: w })).status, 401);
@@ -1630,8 +1634,8 @@ test('online ordering: public page by address, takeaway, prepaid delivery held f
   assert.equal(set.status, 200);
   assert.equal(set.body.online.slug, 'chez-online');
   // The address is unique.
-  const other2 = await venueFor('autre@test.io', 'Autre');
-  assert.equal((await call('PUT', '/api/company', { token: other2.token, body: { online: { enabled: true, slug: 'chez-online' } } })).body.error.code, 'validation');
+  const zipped = await venueFor('autre@test.io', 'Autre');
+  assert.equal((await call('PUT', '/api/company', { token: zipped.token, body: { online: { enabled: true, slug: 'chez-online' } } })).body.error.code, 'validation');
 
   const venue = await call('GET', '/api/public/venue/chez-online');
   assert.deepEqual(venue.body, { module: 'restaurant', companyId: cid, slug: 'chez-online' });
@@ -1675,7 +1679,7 @@ test('online ordering: public page by address, takeaway, prepaid delivery held f
   for (const s of ['preparing', 'ready']) await call('PATCH', `/api/m/restaurant/orders/${oid}/items/${kitchenItems[0].id}`, { token: tk, body: { status: s } });
 
   // Rider: sees the free run, takes it, leaves, delivers. Nothing else is open to them.
-  assert.equal((await call('POST', '/api/members', { token: tk, body: { name: 'Junior Rider', email: 'rider@test.io', role: 'driver', password: 'Password123' } })).status, 201);
+  assert.equal((await hire(tk, { name: 'Junior Rider', email: 'rider@test.io', role: 'driver', password: 'Password123' })).status, 201);
   const rider = (await call('POST', '/api/auth/login', { body: { email: 'rider@test.io', password: 'Password123' } })).body.token;
   assert.equal((await call('GET', '/api/m/restaurant/orders', { token: rider })).status, 403);
   assert.deepEqual((await call('GET', '/api/m/restaurant/deliveries', { token: rider })).body.map((o) => o.id), [oid]);
@@ -1839,7 +1843,7 @@ test('riders: a ready run goes first to the nearest rider on duty, then to all; 
     online: { enabled: true, slug: 'chez-livreurs', delivery: true, pricing: 'distance', origin: venue, tiers: [{ km: 6, fee: 1000, minutes: 20 }], schedule: Array.from({ length: 7 }, () => ({ open: '00:00', close: '23:59' })) } } });
   const api = `/api/public/restaurant/${cid}`;
   const riderToken = async (name, email) => {
-    assert.equal((await call('POST', '/api/members', { token: tk, body: { name, email, role: 'driver', password: 'Password123' } })).status, 201);
+    assert.equal((await hire(tk, { name, email, role: 'driver', password: 'Password123' })).status, 201);
     return (await call('POST', '/api/auth/login', { body: { email, password: 'Password123' } })).body.token;
   };
   const near = await riderToken('Near Rider', 'near@test.io');
@@ -1931,7 +1935,7 @@ test('delivery end to end: priced by the server, one order per tap, paid once, o
   const api = `/api/public/restaurant/${cid}`;
   const stockQty = () => store.find('restaurant_stock', cid, stockId).qty;
   const member = async (name, email, role) => {
-    assert.equal((await call('POST', '/api/members', { token: tk, body: { name, email, role, password: 'Password123' } })).status, 201);
+    assert.equal((await hire(tk, { name, email, role, password: 'Password123' })).status, 201);
     return (await call('POST', '/api/auth/login', { body: { email, password: 'Password123' } })).body.token;
   };
   const cashier2 = await member('Caisse Deux', 'e2e-cash@test.io', 'cashier');
@@ -2036,6 +2040,11 @@ test('page files: sent again only when they changed, pictures kept by the phone'
   assert.deepEqual([again.status, (await again.text()).length], [304, 0]);
   const other = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': '"old"' } });
   assert.ok(other.status === 200 && (await other.text()).length > 0);
+  const zipped = await fetch(`${base}/js/app.js`);
+  assert.equal(first.headers.get('content-encoding'), 'gzip');
+  const plain = await fetch(`${base}/js/app.js`, { headers: { 'Accept-Encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal(await plain.text(), await zipped.text(), 'same file, compressed or not');
   const logo = await fetch(`${base}/img/pay/mtn.jpg`);
   await logo.arrayBuffer();
   assert.match(logo.headers.get('cache-control'), /max-age=86400/);
@@ -2090,7 +2099,7 @@ test('cancel and refund: a paid order not handed over is refunded by hand and re
   const api = `/api/public/restaurant/${cid}`;
   const stockQty = () => store.find('restaurant_stock', cid, stockId).qty;
   const member = async (name, email, role) => {
-    await call('POST', '/api/members', { token: tk, body: { name, email, role, password: 'Password123' } });
+    await hire(tk, { name, email, role, password: 'Password123' });
     return (await call('POST', '/api/auth/login', { body: { email, password: 'Password123' } })).body.token;
   };
   const rider = await member('Rider R', 'refund-rider@test.io', 'driver');
@@ -2366,40 +2375,43 @@ test('an open table order moves to a free table, never onto a busy one', async (
   assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: waiter, body: { tableId: free[1].id } })).status, 409);
   // The kitchen cannot move orders.
   assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: kitchen, body: { tableId: free[1].id } })).status, 403);
-  await call('POST', `/api/m/restaurant/orders/${other.body.id}/cancel`, { token: owner });
+  await call('POST', `/api/m/restaurant/orders/${other.body.id}/cancel`, { token: owner, body: { reason: 'mistake' } });
   const moved = await call('POST', `/api/m/restaurant/orders/${o.body.id}/move`, { token: waiter, body: { tableId: free[1].id } });
   assert.equal(moved.status, 200);
   assert.equal(moved.body.tableId, free[1].id);
   const after = (await call('GET', '/api/m/restaurant/plan', { token: owner })).body;
   assert.equal(after.find((x) => x.id === free[0].id).orderId, null);
   assert.equal(after.find((x) => x.id === free[1].id).orderId, o.body.id);
-  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
+  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner, body: { reason: 'mistake' } });
 });
 
 test('team: a manager adds and edits floor staff, never an account of their rank or above', async () => {
-  const add = (token, role, email) => call('POST', '/api/members', { token, body: { name: `Membre ${role}`, email, role, password: 'Password123' } });
-  const own = await add(owner, 'manager', 'mgr1@test.io');
+  const add = (token, role, phone) => call('POST', '/api/members', { token, body: { name: `Membre ${role}`, phone, role, password: 'Password123' } });
+  const own = await add(owner, 'manager', '+242 06 900 00 01');
   assert.equal(own.status, 201);
-  const peer = await add(owner, 'manager', 'mgr2@test.io');
+  const peer = await add(owner, 'manager', '+242 06 900 00 02');
   assert.equal(peer.status, 201);
-  const manager = (await call('POST', '/api/auth/login', { body: { email: 'mgr1@test.io', password: 'Password123' } })).body.token;
+  const manager = (await call('POST', '/api/auth/login', { body: { phone: '+242069000001', password: 'Password123' } })).body.token;
 
-  const hired = await add(manager, 'waiter', 'hired@test.io');
+  const hired = await add(manager, 'driver', '+242 06 900 00 03');
   assert.equal(hired.status, 201);
-  for (const role of ['owner', 'admin', 'manager']) assert.equal((await add(manager, role, `${role}x@test.io`)).status, 400, role);
+  for (const role of ['owner', 'admin', 'manager']) assert.equal((await add(manager, role, '+242 06 900 00 09')).status, 400, role);
+  for (const role of ['waiter', 'cashier', 'barman', 'kitchen']) assert.equal((await add(owner, role, '+242 06 900 00 09')).status, 400, `${role}: no account, a code`);
+  assert.equal((await add(owner, 'manager', '+242 6 900 00 01')).status, 409, 'same number written without its 0');
 
   const members = (await call('GET', '/api/members', { token: manager })).body;
   const boss = members.find((m) => m.role === 'owner');
   const put = (id, body) => call('PUT', `/api/members/${id}`, { token: manager, body });
-  assert.equal((await put(hired.body.id, { role: 'cashier' })).status, 200);
+  assert.equal((await put(hired.body.id, { role: 'cashier' })).status, 400);
   assert.equal((await put(hired.body.id, { active: false })).status, 200);
   // No way up: promoting someone, or taking over the account of a peer or of the owner.
-  for (const role of ['admin', 'manager']) assert.equal((await put(hired.body.id, { role })).status, 403, role);
+  assert.equal((await put(hired.body.id, { role: 'admin' })).status, 400);
+  assert.equal((await put(hired.body.id, { role: 'manager' })).status, 403);
   for (const id of [boss.id, peer.body.id]) assert.equal((await put(id, { password: 'Hacked12345' })).status, 403);
   assert.equal((await put(own.body.id, { role: 'waiter' })).status, 409);
   assert.equal((await put(own.body.id, { name: 'Grâce' })).status, 200);
   // The floor still has no access to the team.
-  assert.equal((await add(waiter, 'waiter', 'nope@test.io')).status, 403);
+  assert.equal((await add(waiter, 'driver', '+242 06 900 00 08')).status, 403);
 });
 
 test('restaurant barman: takes orders, but does not take payment', async () => {
@@ -2407,5 +2419,5 @@ test('restaurant barman: takes orders, but does not take payment', async () => {
   const o = await call('POST', '/api/m/restaurant/orders', { token: barman, body: { tableId: free.id, items: [{ productId: ids.prod2, qty: 1 }] } });
   assert.equal(o.status, 201);
   assert.equal((await call('POST', `/api/m/restaurant/orders/${o.body.id}/pay`, { token: barman, body: { payments: [{ method: 'cash', amount: o.body.total }] } })).status, 403);
-  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner });
+  await call('POST', `/api/m/restaurant/orders/${o.body.id}/cancel`, { token: owner, body: { reason: 'mistake' } });
 });

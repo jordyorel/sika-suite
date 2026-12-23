@@ -18,9 +18,9 @@ const PUSH_HOST = /^(fcm\.googleapis\.com|android\.googleapis\.com|([a-z0-9-]+\.
 
 // Events per role (the owner/manager follow the money and the venue, the staff their own job).
 const ROLE_EVENTS = {
-  owner: ['qr', 'momo', 'toCollect', 'lowStock', 'review'],
-  admin: ['qr', 'momo', 'toCollect', 'lowStock', 'review'],
-  manager: ['qr', 'momo', 'toCollect', 'lowStock', 'review'],
+  owner: ['qr', 'momo', 'toCollect', 'lowStock', 'review', 'unsigned', 'cancelled', 'late', 'report'],
+  admin: ['qr', 'momo', 'toCollect', 'lowStock', 'review', 'unsigned', 'cancelled', 'late', 'report'],
+  manager: ['qr', 'momo', 'toCollect', 'lowStock', 'review', 'unsigned', 'cancelled', 'late', 'report'],
   cashier: ['qr', 'momo', 'toCollect'],
   waiter: ['ready', 'qr'],
   kitchen: ['toCook'],
@@ -30,8 +30,12 @@ const ROLE_EVENTS = {
 // …and only for a module the user works in.
 const AREA = {
   toCook: ['kitchen', 'bar'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash'],
-  momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], review: ['read'], run: ['deliver'],
+  momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], unsigned: ['read'], review: ['read'], run: ['deliver'],
+  cancelled: ['read'], late: ['read'], report: ['read'],
 };
+// What each manager may turn on or off for themselves (the bell of the supervision), and whether it is on at first.
+export const ALERT_CHOICES = { cancelled: true, late: true, lowStock: true, report: false };
+export const wantsAlert = (user, type) => user.alerts?.[type] ?? ALERT_CHOICES[type] ?? true;
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const unb64u = (s) => Buffer.from(String(s), 'base64url');
@@ -81,6 +85,8 @@ export function unsubscribe(store, user, endpoint) {
   if (rec && rec.userId === user.id) store.remove(SUBS, user.companyId, id);
 }
 
+/** Does any phone of this venue receive notifications? */
+export const anySubscriber = (store, companyId) => store.list(SUBS, companyId).length > 0;
 export const subscriptionsOf = (store, user) => store.list(SUBS, user.companyId, (s) => s.userId === user.id);
 
 // Notifications on their way: a serverless host (Netlify) waits for them before freezing the function.
@@ -105,7 +111,7 @@ export function notify(store, event) {
       if (!users.has(s.userId)) users.set(s.userId, store.getUser(s.userId));
       const u = users.get(s.userId);
       if (!u || u.active === false || u.companyId !== event.companyId) return false;
-      if (!(ROLE_EVENTS[u.role] || []).includes(event.type)) return false;
+      if (!(ROLE_EVENTS[u.role] || []).includes(event.type) || !wantsAlert(u, event.type)) return false;
       // event.area narrows it (the dishes to the kitchen, the drinks to the bar).
       return can(permsFor(u.role), (event.area || AREA[event.type] || []).map((a) => `${event.module}.${a}`));
     });

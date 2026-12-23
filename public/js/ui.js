@@ -105,6 +105,7 @@ const ICONS = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>',
   receipt: '<path d="M5 3h14v18l-2.5-1.7L14 21l-2-1.7L10 21l-2.5-1.7L5 21z"/><path d="M9 8h6M9 12h6"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  download: '<path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -131,6 +132,7 @@ const ICONS = {
   dinein: '<path d="M7.2 10.2h9.6M12 10.2v9M9.4 19.2h5.2M3 5.2v14M3 13.4h3.6v5.8M21 5.2v14M21 13.4h-3.6v5.8"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   arrowLeft: '<path d="M21 12H4M11 4.5L3.5 12l7.5 7.5"/>',
+  erase: '<path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   flame: '<path d="M12 22c4 0 7-3 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4 3 7 7 7z"/>',
   locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
@@ -329,12 +331,12 @@ export function confirmDialog(message, { okLabel, danger = true } = {}) {
 }
 
 /* ---------- Layout helpers ---------- */
-export function pageHead(title, subtitle, ...actions) {
+export function pageHead(title, ...actions) {
   // Same words as the top bar: on a phone the top bar is enough (CSS hides this one).
   const same = typeof title === 'string' && document.querySelector('.topbar h1')?.textContent.trim() === title.trim();
   return h('div', { class: 'page-head' },
-    h('div', {}, h('h2', { class: same ? 'same-as-title' : null }, title), subtitle ? h('p', {}, subtitle) : null),
-    h('div', { class: 'gap' }, ...actions));
+    h('div', {}, h('h2', { class: same ? 'same-as-title' : null }, title)),
+    actions.some(Boolean) ? h('div', { class: 'gap' }, ...actions) : null);
 }
 
 /** KPI card; with href the whole card is a link to the screen behind the figure. */
@@ -386,7 +388,7 @@ export function table(columns, rows, { rowClass, rowKey, mobile = 'cards' } = {}
 }
 
 /* ---------- Forms ---------- */
-const TEXT_TYPES = { email: 'email', phone: 'tel', date: 'date' };
+const TEXT_TYPES = { email: 'email', phone: 'tel', date: 'date', time: 'time' };
 
 /** Build the control for one field definition. refOptions: [{id,name}] for ref fields. */
 export function fieldControl(field, value, refOptions) {
@@ -436,9 +438,10 @@ const sizeOf = (n) => (n > 1048576 ? `${(n / 1048576).toLocaleString(state.lang,
  * A file input dressed as a tile to tap: an empty frame with its drawing, then the picture chosen
  * (or the document's type and name). A file can also be dropped on it. Put it inside a <label>.
  *   image     pictures only, shown in the tile     current   address of the picture already there
+ *   hint      what is accepted, in place of the usual text
  *   name      name of the file already there       onRemove  adds a "Remove" button
  */
-export function filePick(input, { image = false, wide = false, current = '', name = '', onRemove = null } = {}) {
+export function filePick(input, { image = false, wide = false, current = '', name = '', hint: note = '', onRemove = null } = {}) {
   const tile = h('span', { class: 'fp-tile' });
   const title = h('b');
   const hint = h('small');
@@ -458,7 +461,7 @@ export function filePick(input, { image = false, wide = false, current = '', nam
     const ext = (/\.([a-z0-9]{2,5})$/i.exec(label)?.[1] || '').toUpperCase();
     clear(tile).append(src ? h('img', { src, alt: '' }) : icon(image ? 'image' : 'doc'), src ? '' : h('i', { class: 'fp-badge' }, ext || icon('plus')));
     title.textContent = label || (filled ? t('Photo actuelle', 'Current picture') : image ? t('Ajouter une photo', 'Add a picture') : t('Ajouter un fichier', 'Add a file'));
-    hint.textContent = f ? sizeOf(f.size) : image ? t('JPG, PNG ou WebP', 'JPG, PNG or WebP') : t('PDF, Word, Excel, photo', 'PDF, Word, Excel, picture');
+    hint.textContent = f ? sizeOf(f.size) : note || (image ? t('JPG, PNG ou WebP', 'JPG, PNG or WebP') : t('PDF, Word, Excel, photo', 'PDF, Word, Excel, picture'));
     clear(cta).append(icon('upload'), filled ? t('Changer', 'Change') : image ? t('Choisir une photo', 'Choose a picture') : t('Choisir un fichier', 'Choose a file'));
     if (remove) remove.hidden = !filled;
   }

@@ -127,7 +127,7 @@ export function createSandboxes({ store, ensureTemplate }) {
     const c = store.getCompany(cid);
     if (!isSandbox(c)) return false;
     store.transaction(() => {
-      for (const u of store.listUsers(cid)) store.deleteUserSessions(u.id);
+      for (const u of [...store.listUsers(cid), ...store.list('screens', cid)]) store.deleteUserSessions(u.id);
       store.run('DELETE FROM docs WHERE company_id = ?', [cid]);
       // A note that this copy existed: its QR codes then say "this demo is over", not "not found".
       store._put('record', 'demo_ended', { id: cid, kind: c.sandbox.kind || 'restaurant', endedAt: new Date().toISOString() }, cid);

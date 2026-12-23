@@ -35,11 +35,12 @@ const SQL = {
   listByCompany: 'SELECT data FROM docs WHERE kind = ? AND collection = ? AND company_id = ?',
   listAll: 'SELECT data FROM docs WHERE kind = ? AND collection = ?',
   userByEmail: "SELECT data FROM docs WHERE kind = 'user' AND collection = '' AND json_extract(data, '$.email') = ?",
+  userByPhone: "SELECT data FROM docs WHERE kind = 'user' AND collection = '' AND json_extract(data, '$.phoneKey') = ?",
   expireSessions: "DELETE FROM docs WHERE kind = 'session' AND json_extract(data, '$.expiresAt') < ?",
   userSessions: "DELETE FROM docs WHERE kind = 'session' AND collection = '' AND company_id = ?",
   otherSessions: "DELETE FROM docs WHERE kind = 'session' AND collection = '' AND company_id = ? AND id <> ?",
-  trimAudit: `DELETE FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? AND id NOT IN (
-    SELECT id FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? ORDER BY json_extract(data, '$.at') DESC LIMIT ${AUDIT_KEEP})`,
+  trimAudit: `DELETE FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? AND json_extract(data, '$.keep') IS NULL AND id NOT IN (
+    SELECT id FROM docs WHERE kind = 'audit' AND collection = '' AND company_id IS ? AND json_extract(data, '$.keep') IS NULL ORDER BY json_extract(data, '$.at') DESC LIMIT ${AUDIT_KEEP})`,
 };
 
 /** Local SQLite file through node:sqlite (loaded only when used). */
@@ -155,6 +156,10 @@ export class Store extends EventEmitter {
     const row = this.backend.get(SQL.userByEmail, [String(email).toLowerCase()]);
     return row ? JSON.parse(row.data) : null;
   }
+  getUserByPhone(key) {
+    const row = this.backend.get(SQL.userByPhone, [String(key)]);
+    return row ? JSON.parse(row.data) : null;
+  }
   listUsers(companyId) { return this._list('user', '', companyId); }
   insertUser(u) { u.id ??= newId(); u.createdAt ??= now(); u.updatedAt = now(); return this._put('user', '', u, u.companyId); }
   saveUser(u) { u.updatedAt = now(); return this._put('user', '', u, u.companyId); }
@@ -188,7 +193,10 @@ export class Store extends EventEmitter {
   }
 
   // ---- audit trail (used by the remote supervision view) -------------------
-  /** Records an action and keeps the newest 500 entries of the company (one round trip). */
+  /**
+   * Records an action and keeps the newest 500 entries of the company (one round trip). Those marked
+   * `keep` (signed by a manager: discounts, cancellations, refunds…) are never trimmed.
+   */
   audit(entry) {
     const doc = { id: newId(), at: now(), ...entry };
     const cid = doc.companyId ?? null;
@@ -196,6 +204,9 @@ export class Store extends EventEmitter {
     if (this._batch) this._batch.statements.push(...statements);
     else this.backend.many(statements);
     return doc;
+  }
+  keptAudit(companyId) {
+    return this._list('audit', '', companyId).filter((a) => a.keep).sort((a, b) => b.at.localeCompare(a.at));
   }
   recentAudit(companyId, limit = 50) {
     return this._list('audit', '', companyId).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);

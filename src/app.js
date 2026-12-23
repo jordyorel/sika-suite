@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { onlineOf, parseOnline } from './online.js';
 import { createGeo } from './geo.js';
 import { venueProfile, venueType } from './venue.js';
@@ -11,15 +11,35 @@ import { registerAdRoutes } from './ads.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { HttpError, Reply, RawReply, StreamReply, Router, readJson, sendError, sendJson, sendRaw, decodeImage } from './http.js';
 import { hashPassword, verifyPassword, newToken, sha256, newId, rateLimiter, SECURITY_HEADERS } from './security.js';
 import { ROLES, permsFor, can } from './roles.js';
-import { vapidKeys, subscribe, unsubscribe, subscriptionsOf, notify } from './push.js';
+import { vapidKeys, subscribe, unsubscribe, subscriptionsOf, anySubscriber, notify } from './push.js';
+import { alertChoices, saveAlertChoices, createWatch, guestLateOf } from './supervision.js';
 import { validate, storageKey, summarise, newestFirst } from './collections.js';
+import {
+  SCREENS, SCREEN_MODES, screenUser, screenView, screenIdleOf, installScreen, removeScreen, checkSign,
+} from './screens.js';
+import { PREFIX, invoicePrefixOf } from './invoice-number.js';
+import { accountPhone, phoneKey, findAccount, isRetired, ACCOUNT_ROLES } from './accounts.js';
 import { restaurant } from './modules/restaurant.js';
 import { bar } from './modules/bar.js';
 
 export const MODULES = { restaurant, bar };
+
+/** Changes whenever the code of the management pages does. */
+function pageVersion(publicDir) {
+  const hash = createHash('sha256');
+  const add = (rel) => {
+    const file = path.join(publicDir, rel);
+    if (!fs.existsSync(file)) return;
+    if (fs.statSync(file).isDirectory()) for (const name of fs.readdirSync(file).sort()) add(path.join(rel, name));
+    else hash.update(rel).update(fs.readFileSync(file));
+  };
+  ['index.html', 'css', 'js'].forEach(add);
+  return hash.digest('hex').slice(0, 12);
+}
 
 // SIKA SUITE is for places people go out to. The owner picks the kind of establishment when
 // signing up; it decides which engine runs it (restaurants have a kitchen, the others have
@@ -55,14 +75,14 @@ function sandboxBlocked(method, pathname) {
 }
 
 export const publicUser = (u) => ({
-  id: u.id, name: u.name, email: u.email, role: u.role, companyId: u.companyId,
+  id: u.id, name: u.name, phone: u.phone || '', email: u.email || '', role: u.role, companyId: u.companyId,
   active: u.active !== false, lastSeenAt: u.lastSeenAt || null, mustChangePassword: !!u.mustChangePassword,
 });
 
 export const publicCompany = (c) => ({
   id: c.id, name: c.name, currency: c.currency, taxRate: c.taxRate || 0, language: c.language || 'fr',
   modules: enabledModules(c).map((m) => m.id), establishmentType: establishmentType(c),
-  address: c.address || '', phone: c.phone || '',
+  address: c.address || '', phone: c.phone || '', invoicePrefix: invoicePrefixOf(c),
   plan: c.plan || 'trial', trialEndsAt: c.trialEndsAt || null, trialExpired: trialExpired(c),
   subscription: subscriptionOf(c),
   // Guest page (QR ordering): ordering from the table is on unless explicitly turned off.
@@ -76,6 +96,8 @@ export const publicCompany = (c) => ({
   online: onlineOf(c),
   // What this kind of venue does (src/venue.js): kitchen, delivery, online orders.
   profile: venueProfile(c),
+  screenIdle: screenIdleOf(c),
+  guestLate: guestLateOf(c),
   demo: !!c.demo,
   // Interactive demo: this visitor's private copy of the demo venue (src/sandbox.js).
   sandbox: !!c.sandbox,
@@ -163,6 +185,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
+  const version = pageVersion(publicDir);
   const router = new Router();
   const limits = {
     login: rateLimiter({ max: 10, windowMs: 15 * 60e3 }),
@@ -190,6 +213,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // =========================================================================
   // Auth
   // =========================================================================
+  /** The number of an account, free or already of `self`. */
+  const phoneFor = (value, self = null) => {
+    const phone = accountPhone(value);
+    if (!phone) throw new HttpError(400, 'validation', 'Numéro de téléphone invalide / Invalid phone number', { fields: { phone: 'phone' } });
+    const other = store.getUserByPhone(phoneKey(phone));
+    if (other && other.id !== self?.id) throw new HttpError(409, 'phone_taken', 'Ce numéro a déjà un compte / This number already has an account', { fields: { phone: 'duplicate' } });
+    return { phone, phoneKey: phoneKey(phone) };
+  };
   /** Creates a venue and its owner account (sign-up, or the Sika team creating a client). */
   const createVenue = (b) => {
     const errors = {};
@@ -200,11 +231,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const type = String(b.establishmentType || '');
     if (companyName.length < 2 || companyName.length > 120) errors.companyName = 'required';
     if (name.length < 2 || name.length > 120) errors.name = 'required';
-    if (!EMAIL.test(email)) errors.email = 'email';
+    // Accounts open with a phone number; an e-mail alone is still accepted from our own scripts.
+    if (email ? !EMAIL.test(email) : !accountPhone(b.phone)) errors[email ? 'email' : 'phone'] = email ? 'email' : 'phone';
     if (password.length < 8 || password.length > 200) errors.password = 'min:8';
     if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
-    if (store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    if (email && store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
+    const login = { ...(email ? { email } : {}), ...(!email || accountPhone(b.phone) ? phoneFor(b.phone) : {}) };
     const trialDays = Math.min(90, Math.max(1, Math.round(Number(b.trialDays) || TRIAL_DAYS)));
     const company = store.insertCompany({
       name: companyName,
@@ -218,7 +251,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       counters: {},
     });
     const user = store.insertUser({
-      companyId: company.id, name, email, role: 'owner', passwordHash: hashPassword(password), active: true,
+      companyId: company.id, name, ...login, role: 'owner', passwordHash: hashPassword(password), active: true,
       lastSeenAt: new Date().toISOString(),
     });
     store.audit({ companyId: company.id, userId: user.id, userName: user.name, action: 'company.created', detail: company.name });
@@ -367,11 +400,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }, { public: true });
 
   router.add('POST', '/api/auth/login', (ctx) => {
-    const email = String(ctx.body?.email || '').trim().toLowerCase();
-    if (!limits.login(`${ctx.ip}:${email}`)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives, réessayez plus tard / Too many attempts, try later');
-    const user = store.getUserByEmail(email);
-    const ok = user && user.active !== false && verifyPassword(String(ctx.body?.password || ''), user.passwordHash);
-    if (!ok) throw new HttpError(401, 'invalid_credentials', 'E-mail ou mot de passe incorrect / Wrong email or password');
+    const login = String(ctx.body?.phone || ctx.body?.email || '').trim().toLowerCase();
+    if (!limits.login(`${ctx.ip}:${phoneKey(login) || login}`)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives, réessayez plus tard / Too many attempts, try later');
+    const user = findAccount(store, login);
+    const known = user && verifyPassword(String(ctx.body?.password || ''), user.passwordHash);
+    if (known && user.active === false && isRetired(user)) {
+      throw new HttpError(403, 'account_closed', 'Votre fonction n’a plus de compte : utilisez l’écran de service avec votre nom et votre code / Your job no longer has an account: use the service screen with your name and code');
+    }
+    if (!known || user.active === false) throw new HttpError(401, 'invalid_credentials', 'Identifiant ou mot de passe incorrect / Wrong login or password');
     const company = store.getCompany(user.companyId);
     user.lastSeenAt = new Date().toISOString();
     store.saveUser(user);
@@ -380,6 +416,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }, { public: true });
 
   router.add('POST', '/api/auth/logout', (ctx) => {
+    if (ctx.screen) throw new HttpError(403, 'sign_required', 'Code du gérant demandé / Manager code required');
     // The phone stops receiving this account's notifications.
     if (ctx.body?.pushEndpoint) unsubscribe(store, ctx.user, ctx.body.pushEndpoint);
     store.deleteSession(ctx.tokenHash);
@@ -460,16 +497,19 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('GET', '/api/meta', (ctx) => {
     const company = requireCompany(ctx.company);
     const perms = permsFor(ctx.user.role);
+    // Sika team account: its venue only holds the account, so it opens the platform space alone.
+    const teamOnly = !!company.sikaTeam && isSuperAdmin(ctx.user);
     return {
       company: publicCompany(company),
       // Base URL printed in the QR codes when the company has not set its own (env PUBLIC_URL).
       publicUrl: (typeof publicUrl === 'function' ? publicUrl() : publicUrl) || '',
-      user: { ...publicUser(ctx.user), perms, superAdmin: isSuperAdmin(ctx.user) },
+      user: { ...publicUser(ctx.user), perms, superAdmin: isSuperAdmin(ctx.user), teamOnly },
+      screen: ctx.screen ? screenView(ctx.screen) : null,
       roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, assignable: r.assignable })),
       establishmentTypes: Object.entries(ESTABLISHMENT_TYPES).map(([id, x]) => ({ id, label: x.label })),
       planFor: Object.fromEntries(Object.keys(FEATURES).map((k) => [k, planFor(k)])),
       sites: ctx.user.role === 'owner' ? sitesOf(ctx.user).map((c) => siteView(c, company.id)) : [],
-      modules: enabledModules(company).map((m) => ({
+      modules: (teamOnly ? [] : enabledModules(company)).map((m) => ({
         id: m.id, name: ESTABLISHMENT_TYPES[establishmentType(company)].label, icon: m.icon, color: m.color,
         collections: Object.fromEntries(Object.entries(m.collections).map(([key, def]) => {
           const read = Array.isArray(def.read) ? def.read : [def.read];
@@ -494,10 +534,18 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     // Fresh copy: the company may have changed (e.g. invoice counters) since authentication.
     const company = store.getCompany(ctx.company.id);
     ctx.company = company;
+    const shown = invoicePrefixOf(company);
     if (b.name !== undefined) {
       const name = String(b.name).trim();
       if (name.length < 2 || name.length > 120) throw new HttpError(400, 'validation', 'Nom invalide / Invalid name', { fields: { name: 'required' } });
+      // Once invoices are out, a new name does not change their letters.
+      if (!company.invoicePrefix && name !== company.name && Object.entries(company.counters || {}).some(([k, n]) => k.endsWith('_invoice') && n)) company.invoicePrefix = shown;
       company.name = name;
+    }
+    if (b.invoicePrefix !== undefined) {
+      const own = String(b.invoicePrefix).trim().toUpperCase();
+      if (own && !PREFIX.test(own)) throw new HttpError(400, 'validation', 'Initiales des factures : 2 à 6 lettres ou chiffres, sans accent / Invoice initials: 2 to 6 letters or digits', { fields: { invoicePrefix: 'option' } });
+      if (own !== shown) company.invoicePrefix = own; // left as it was: it still follows the name
     }
     if (b.currency !== undefined) {
       if (!CURRENCIES.includes(b.currency)) throw new HttpError(400, 'validation', 'Devise invalide / Invalid currency', { fields: { currency: 'option' } });
@@ -584,6 +632,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       company.online = parseOnline(b.online, company, store.listCompanies());
       if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
     }
+    if (b.screenIdle !== undefined) company.screenIdle = screenIdleOf({ screenIdle: b.screenIdle });
+    if (b.guestLate !== undefined) company.guestLate = guestLateOf({ guestLate: b.guestLate });
     // Lounge or bar: does it have a kitchen?
     if (b.kitchen !== undefined) company.kitchen = !!b.kitchen;
     for (const key of ['logo', 'cover']) {
@@ -644,7 +694,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const lastSeen = users.map((u) => u.lastSeenAt || '').sort().pop() || null;
       return {
         id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null,
-        owner: owner ? { name: owner.name, email: owner.email } : null, phone: c.phone || '',
+        owner: owner ? { name: owner.name, phone: owner.phone || '', email: owner.email || '' } : null, phone: c.phone || '',
         subscription: subscriptionOf(c), reference: paymentReference(c), staff: users.length, lastSeenAt: lastSeen,
         pendingPayments: payments.filter((p) => p.companyId === c.id && p.status === 'reported').length,
       };
@@ -831,7 +881,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
   // A manager runs the floor team, never the people of their rank or above: otherwise they could
   // give themselves an administrator account, or take over the owner's by changing its password.
-  const ABOVE_MANAGER = ['owner', 'admin', 'manager'];
+  const ABOVE_MANAGER = ['owner', 'admin', 'manager', 'accountant'];
   const outOfReach = (ctx, role) => !ctx.can('*') && ABOVE_MANAGER.includes(role);
 
   router.add('GET', '/api/members', (ctx) => {
@@ -842,25 +892,21 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('POST', '/api/members', (ctx) => {
     ctx.need('core.users');
     const b = ctx.body || {};
-    const email = String(b.email || '').trim().toLowerCase();
     const name = String(b.name || '').trim();
     const errors = {};
     if (name.length < 2) errors.name = 'required';
-    if (!EMAIL.test(email)) errors.email = 'email';
+    if (!accountPhone(b.phone)) errors.phone = 'phone';
     if (String(b.password || '').length < 8) errors.password = 'min:8';
-    if (!ROLES[b.role] || !ROLES[b.role].assignable) errors.role = 'option';
-    if (b.role === 'admin' && ctx.user.role !== 'owner') errors.role = 'option';
-    if (outOfReach(ctx, b.role)) errors.role = 'option';
+    if (!ACCOUNT_ROLES.includes(b.role) || outOfReach(ctx, b.role)) errors.role = 'option';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
-    if (!isSandbox(ctx.company) && store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
-    // Demo: the account is made with a fictional address (nobody is invited, no real address is taken).
-    const stored = isSandbox(ctx.company) ? `${email.split('@')[0].replace(/[^a-z0-9._-]/g, '').slice(0, 30) || 'equipe'}.${newToken().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6)}@${ctx.company.sandbox.tag}.demo.sika` : email;
+    // Demo: no real number is kept or taken.
+    const login = isSandbox(ctx.company) ? {} : phoneFor(b.phone);
     const limit = subscriptionOf(ctx.company).staffLimit;
     if (limit != null && store.listUsers(ctx.company.id).filter((u) => u.role !== 'owner' && u.active !== false).length >= limit) {
       throw new HttpError(402, 'plan_limit', `L’offre Essentiel comprend ${limit} comptes personnel. Passez à Pro pour une équipe illimitée. / The Essentiel plan includes ${limit} staff accounts: upgrade to Pro for an unlimited team.`, { feature: 'unlimited_staff', plan: 'pro', limit });
     }
     const u = store.insertUser({
-      companyId: ctx.company.id, name, email: stored, role: b.role, passwordHash: hashPassword(String(b.password)), active: true,
+      companyId: ctx.company.id, name, ...login, role: b.role, passwordHash: hashPassword(String(b.password)), active: true, mustChangePassword: true,
     });
     ctx.log = { action: 'member.created', detail: `${u.name} (${b.role})` };
     return new Reply(201, memberView(u));
@@ -876,13 +922,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!self && outOfReach(ctx, target.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire ou un administrateur peut modifier ce compte / Only the owner or an administrator can change this account');
     if (b.role !== undefined) {
       if (self) throw new HttpError(409, 'self_role', 'Vous ne pouvez pas changer votre propre rôle / You cannot change your own role');
-      if (!ROLES[b.role] || (!ROLES[b.role].assignable)) throw new HttpError(400, 'validation', 'Rôle invalide / Invalid role', { fields: { role: 'option' } });
-      if (b.role === 'admin' && ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Seul le propriétaire peut nommer un administrateur / Only the owner can appoint administrators');
+      if (!ACCOUNT_ROLES.includes(b.role)) throw new HttpError(400, 'validation', 'Rôle invalide / Invalid role', { fields: { role: 'option' } });
       if (outOfReach(ctx, b.role)) throw new HttpError(403, 'forbidden', 'Seul le propriétaire ou un administrateur peut donner ce rôle / Only the owner or an administrator can give this role');
       target.role = b.role;
     }
     if (b.active !== undefined) {
       if (self || target.role === 'owner') throw new HttpError(409, 'protected', 'Action non autorisée / Not allowed');
+      if (b.active && isRetired(target)) throw new HttpError(409, 'account_closed', 'Cette fonction n’a plus de compte : elle utilise les écrans de service / This job no longer has an account: it uses the service screens');
       if (b.active && target.active === false && target.role !== 'owner') {
         const limit = subscriptionOf(ctx.company).staffLimit;
         if (limit != null && store.listUsers(ctx.company.id).filter((u) => u.role !== 'owner' && u.active !== false).length >= limit) {
@@ -893,11 +939,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       if (!target.active) store.deleteUserSessions(target.id);
     }
     if (b.name !== undefined) target.name = String(b.name).trim().slice(0, 120) || target.name;
+    if (b.phone !== undefined && !isSandbox(ctx.company)) Object.assign(target, phoneFor(b.phone, target));
     if (b.password) {
       if (String(b.password).length < 8 || String(b.password).length > 200) throw new HttpError(400, 'validation', 'Mot de passe trop court / Password too short', { fields: { password: 'min:8' } });
       target.passwordHash = hashPassword(String(b.password));
       // A new password set by the boss signs the person out everywhere (lost phone, someone else knew it).
-      if (!self) store.deleteUserSessions(target.id);
+      if (!self) { store.deleteUserSessions(target.id); target.mustChangePassword = true; }
     }
     store.saveUser(target);
     ctx.log = { action: 'member.updated', detail: `${target.name} → ${target.role}${target.active ? '' : ' (désactivé)'}` };
@@ -905,7 +952,85 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   });
 
   // =========================================================================
-  // Remote supervision: live KPIs of every module, presence and activity feed
+  // Shared screens of the venue (src/screens.js)
+  // =========================================================================
+  const SCREEN_NAMES = { floor: 'POS serveurs', bar: 'Bar / caisse', kitchen: 'Cuisine' };
+  /** Modes that make sense here: no kitchen screen in a venue without a kitchen. */
+  const modesOf = (company) => Object.keys(SCREEN_MODES).filter((m) => m !== 'kitchen' || venueProfile(company).kitchen);
+  const screenMode = (company, mode) => {
+    if (!modesOf(company).includes(mode)) throw new HttpError(400, 'validation', 'Mode d’écran invalide / Invalid screen mode', { fields: { mode: 'option' } });
+    return mode;
+  };
+  const managed = (ctx) => {
+    ctx.need('core.settings');
+    if (!ctx.params.sid) return null;
+    const s = store.find(SCREENS, ctx.company.id, ctx.params.sid);
+    if (!s) throw new HttpError(404, 'not_found', 'Écran introuvable / Screen not found');
+    return s;
+  };
+  const screenLabel = (s) => `${s.name} (${SCREEN_MODES[s.mode].label.fr})`;
+
+  router.add('GET', '/api/screens', (ctx) => {
+    managed(ctx);
+    return {
+      modes: modesOf(ctx.company).map((id) => ({ id, label: SCREEN_MODES[id].label })),
+      screens: store.list(SCREENS, ctx.company.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(screenView),
+    };
+  });
+  // On the device itself, signed in with the manager's account: it becomes a screen, locked by the
+  // manager's code, and the account is signed out of it.
+  router.add('POST', '/api/screens', (ctx) => {
+    managed(ctx);
+    const mode = screenMode(ctx.company, ctx.body?.mode);
+    if (store.list(SCREENS, ctx.company.id).length >= 50) throw new HttpError(409, 'too_many_screens', 'Trop d’écrans : retirez ceux qui ne servent plus / Too many screens: remove unused ones');
+    ctx.staff = checkSign(ctx, enabledModules(ctx.company)[0].id, ctx.body?.sign, 'manager');
+    const { token, screen } = installScreen(store, ctx.company.id, String(ctx.body?.name || '').trim().slice(0, 60) || SCREEN_NAMES[mode], mode);
+    if (ctx.body?.pushEndpoint) unsubscribe(store, ctx.user, ctx.body.pushEndpoint);
+    store.deleteSession(ctx.tokenHash);
+    ctx.log = { action: 'screen.created', detail: screenLabel(screen) };
+    return new Reply(201, { token, screen: screenView(screen) });
+  });
+  router.add('PUT', '/api/screens/:sid', (ctx) => {
+    const s = managed(ctx);
+    if (ctx.body?.mode !== undefined) s.mode = screenMode(ctx.company, ctx.body.mode);
+    if (ctx.body?.name !== undefined) s.name = String(ctx.body.name).trim().slice(0, 60) || s.name;
+    store.save(SCREENS, s);
+    ctx.log = { action: 'screen.updated', detail: screenLabel(s) };
+    return screenView(s);
+  });
+  router.add('DELETE', '/api/screens/:sid', (ctx) => {
+    const s = managed(ctx);
+    removeScreen(store, s);
+    ctx.log = { action: 'screen.removed', detail: screenLabel(s) };
+    return { ok: true };
+  });
+
+  // On the device itself.
+  const onScreen = (ctx) => {
+    if (!ctx.screen) throw new HttpError(404, 'not_a_screen', 'Cet appareil n’est pas un écran partagé / This device is not a shared screen');
+    return ctx.screen;
+  };
+  // Asked now and then by the device: the manager may have changed its mode from their own.
+  router.add('GET', '/api/screen', (ctx) => screenView(onScreen(ctx)));
+  router.add('POST', '/api/screen/mode', (ctx) => {
+    const s = onScreen(ctx);
+    const mode = screenMode(ctx.company, ctx.body?.mode);
+    ctx.staff = checkSign(ctx, enabledModules(ctx.company)[0].id, ctx.body?.sign, 'manager');
+    s.mode = mode;
+    store.save(SCREENS, s);
+    ctx.log = { action: 'screen.updated', detail: screenLabel(s) };
+    return screenView(s);
+  });
+  router.add('POST', '/api/screen/leave', (ctx) => {
+    const s = onScreen(ctx);
+    ctx.staff = checkSign(ctx, enabledModules(ctx.company)[0].id, ctx.body?.sign, 'manager');
+    removeScreen(store, s);
+    ctx.log = { action: 'screen.removed', detail: screenLabel(s) };
+    return { ok: true };
+  });
+
+  // =========================================================================
+  // Remote supervision: the venue seen from afar (src/supervision.js)
   // =========================================================================
   router.add('GET', '/api/supervision', (ctx) => {
     ctx.need('core.supervise');
@@ -915,14 +1040,19 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       id: m.id, name: company.name, type: ESTABLISHMENT_TYPES[establishmentType(company)].label, color: m.color, icon: m.icon,
       ...(({ kpis, occupiedTables }) => ({ kpis, occupiedTables }))(m.summary(store, company)),
     }));
-    const members = store.listUsers(company.id).sort((a, b) => a.name.localeCompare(b.name)).map(memberView);
     return {
       generatedAt: new Date().toISOString(),
       modules,
-      members,
-      onlineCount: members.filter((m) => m.online && m.active).length,
-      activity: store.recentAudit(company.id, 40),
+      ...enabledModules(company)[0].live(store, company),
+      alerts: alertChoices(ctx.user),
     };
+  });
+  router.add('PUT', '/api/supervision/alerts', (ctx) => {
+    ctx.need('core.supervise');
+    ctx.feature('supervision');
+    const alerts = saveAlertChoices(store, ctx.user, ctx.body);
+    ctx.log = { action: 'supervision.alerts', detail: '' };
+    return alerts;
   });
 
   // Module-specific routes (orders, kitchen, reports, ...) and public QR ordering.
@@ -1017,10 +1147,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!session || new Date(session.expiresAt) < new Date()) {
       throw new HttpError(401, 'unauthenticated', 'Session expirée / Session expired');
     }
-    const user = store.getUser(session.userId);
+    // A shared screen: no person behind it, only the rights of its mode (read each time: it can change).
+    const screen = session.screenId ? store.find(SCREENS, session.companyId, session.screenId) : null;
+    if (session.screenId && !screen) throw new HttpError(401, 'screen_removed', 'Cet écran a été retiré par le gérant / This screen was removed by the manager');
+    const user = screen ? screenUser(screen) : store.getUser(session.userId);
     if (!user || user.active === false) throw new HttpError(401, 'unauthenticated', 'Compte désactivé / Account disabled');
     ctx.tokenHash = hash;
     ctx.user = user;
+    ctx.screen = screen;
     ctx.company = store.getCompany(user.companyId);
     if (!ctx.company) throw new HttpError(401, 'unauthenticated', 'Établissement introuvable / Venue not found');
     const pathname = new URL(req.url, 'http://local').pathname;
@@ -1039,10 +1173,29 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       if (st === 'suspended') throw new HttpError(402, 'subscription_suspended', 'Votre abonnement est suspendu : contactez l’équipe Sika ou réglez-le dans « Mon abonnement ». / Your subscription is suspended.');
       throw new HttpError(402, 'trial_expired', 'Votre essai ou votre abonnement est terminé. Choisissez ou réglez une offre dans « Mon abonnement » pour continuer. / Your trial or subscription has ended: choose or pay a plan in “My subscription” to continue.');
     }
-    if (!user.lastSeenAt || Date.now() - new Date(user.lastSeenAt) > 60e3) {
+    if (screen) {
+      if (!screen.lastSeenAt || Date.now() - new Date(screen.lastSeenAt) > 60e3) {
+        screen.lastSeenAt = new Date().toISOString();
+        store.save(SCREENS, screen);
+      }
+    } else if (!user.lastSeenAt || Date.now() - new Date(user.lastSeenAt) > 60e3) {
       user.lastSeenAt = new Date().toISOString();
       store.saveUser(user);
     }
+  }
+
+  // One compressed copy of each file, made again when the file changes.
+  const zipped = new Map();
+  function gzipped(file, etag, done) {
+    const kept = zipped.get(file);
+    if (kept?.etag === etag) return done(null, kept.body);
+    fs.readFile(file, (err, data) => {
+      if (err) return done(err);
+      zlib.gzip(data, (failed, body) => {
+        if (!failed) zipped.set(file, { etag, body });
+        done(failed, body);
+      });
+    });
   }
 
   function serveStatic(req, res, pathname) {
@@ -1065,17 +1218,27 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         res.writeHead(304, { ...cache, ...SECURITY_HEADERS });
         return res.end();
       }
-      res.writeHead(200, {
-        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-        'Content-Length': stat.size,
-        ...cache,
-        ...SECURITY_HEADERS,
-      });
+      const head = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ...cache, ...SECURITY_HEADERS };
+      // Pages and code travel compressed (four times smaller): it counts on a slow connection.
+      if (/\.(html|js|css|svg|json|webmanifest)$/.test(file) && stat.size > 1024) {
+        head.Vary = 'Accept-Encoding';
+        if (/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+          return gzipped(file, etag, (error, body) => {
+            if (error) return sendError(res, error);
+            res.writeHead(200, { ...head, 'Content-Encoding': 'gzip', 'Content-Length': body.length });
+            res.end(body);
+          });
+        }
+      }
+      res.writeHead(200, { ...head, 'Content-Length': stat.size });
       fs.createReadStream(file).pipe(res);
     });
   }
 
-  return async function handle(req, res) {
+  // Late orders and the day's report, on the managers' phones: server.js calls it every half minute.
+  handle.watch = createWatch({ store, modulesOf: enabledModules, allowed: (c) => hasFeature(c, 'supervision'), subscribed: (cid) => anySubscriber(store, cid) });
+  return handle;
+  async function handle(req, res) {
     try {
       const url = new URL(req.url, 'http://localhost');
       const pathname = url.pathname;
@@ -1101,6 +1264,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         return serveStatic(req, res, pathname);
       }
 
+      // A page left open during an update sees that it is an old one, and loads the new one (core.js).
+      res.setHeader('X-Sika-Version', version);
       // Copies of the demo are deleted once over (src/sandbox.js): checked every few minutes.
       sandboxes?.sweep();
       // Guests cannot order, pay or review in the shared demo venue; a visitor's copy takes orders.
@@ -1119,7 +1284,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const ctx = {
         req, params, query: Object.fromEntries(url.searchParams), store,
         ip: clientIp(req),
-        user: null, company: null, tokenHash: null, log: null, body: null,
+        user: null, company: null, screen: null, staff: null, tokenHash: null, log: null, body: null,
         can(p) { return !!this.user && can(permsFor(this.user.role), p); },
         need(p) { if (!this.can(p)) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied'); },
         // Offer check: the feature must be part of the venue's subscription.
@@ -1147,8 +1312,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
       if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public) {
         store.audit({
-          companyId: ctx.user.companyId, userId: ctx.user.id, userName: ctx.user.name, role: ctx.user.role,
-          action: ctx.log?.action || `${req.method} ${pathname}`, detail: ctx.log?.detail || '', module: params.mod || null,
+          companyId: ctx.user.companyId, userId: (ctx.staff || ctx.user).id, userName: (ctx.staff || ctx.user).name, role: (ctx.staff || ctx.user).role,
+          ...(ctx.staff ? { screen: ctx.user.name } : {}),
+          action: ctx.log?.action || `${req.method} ${pathname}`, detail: ctx.log?.detail || '', module: params.mod || routeMod || null, ...(ctx.log?.extra || {}),
         });
       }
       return sendJson(res, status, body);
@@ -1158,6 +1324,6 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       console.error('[sika-suite] unexpected error:', err);
       return sendError(res, new HttpError(500, 'internal_error', 'Erreur interne'));
     }
-  };
+  }
 }
 

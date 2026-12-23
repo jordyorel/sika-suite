@@ -2,10 +2,23 @@
 // checked by the Sika team) and the lock shown on features the offer does not include.
 import { state, get, put, post, t, lbl, fmtDate, fmtDateTime, fmtMoney } from '../core.js';
 import { canUse } from './nav.js';
-import { h, icon, pageHead, badge, loading, clear, toast, toastError, confirmDialog, table } from '../ui.js';
+import { h, icon, pageHead, badge, loading, clear, toast, toastError, confirmDialog, openModal, table } from '../ui.js';
 import { invoicesTable } from './platform.js';
 
 const PLAN_LABEL = { essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
+// The features in a few words, for the cards and the comparison (full wording: src/plans.js).
+const SHORT = {
+  qr_ordering: ['Menu QR et commande à table', 'QR menu and table ordering'], mobile_money: ['MTN MoMo, Airtel ou comptoir', 'MTN MoMo, Airtel or counter'],
+  floor: ['Tables, cuisine, caisse et factures', 'Tables, kitchen, till and invoices'], daily_sales: ['Ventes du jour et clôture', 'Daily sales and closing'],
+  unlimited_staff: ['Comptes personnel illimités', 'Unlimited staff accounts'], stock: ['Stock et alertes de rupture', 'Stock and low-stock alerts'],
+  reports: ['Rapports par période', 'Period reports'], supervision: ['Supervision à distance', 'Remote supervision'],
+  reservations: ['Réservations et événements', 'Bookings and events'], margins: ['Marges par produit', 'Margins per product'],
+  delivery: ['Livraisons', 'Deliveries'], customers: ['Base clients et promos SMS', 'Customer list and SMS promos'],
+  multi_site: ['Plusieurs établissements', 'Several venues'], advanced_charts: ['Graphiques et comparaisons', 'Charts and comparisons'],
+  forecasts: ['Prévisions des ventes', 'Sales forecasts'], monthly_review: ['Bilan du mois', 'Monthly review'],
+  accounting: ['Espace comptable et export Excel', 'Accounting space and Excel export'], loyalty: ['Fidélité et campagnes ciblées', 'Loyalty and targeted campaigns'],
+  priority_support: ['Accompagnement prioritaire', 'Priority support'],
+};
 let plansCache = null;
 const loadPlans = async () => (plansCache ||= await get('/api/plans'));
 
@@ -111,54 +124,62 @@ function payCard(data, s, onDone) {
 
 /** "Mon abonnement": current offer, the three offers side by side, and the choice. */
 export async function subscriptionPage({ content, refreshMeta, rerender }) {
-  const host = h('div', {}, loading());
-  content.append(pageHead(t('Mon abonnement', 'My subscription'), t('Votre offre, ce qu’elle comprend et ce que débloque l’offre supérieure.', 'Your plan, what it includes and what the next one unlocks.')), host);
+  const host = h('div', { class: 'mg-stack' }, loading());
+  content.append(pageHead(t('Mon abonnement', 'My subscription')), host);
   let data;
   try { data = await loadPlans(); } catch (err) { clear(host).append(h('p', {}, err.message)); return; }
   const s = subscription();
   const current = s.plan;
   const refreshAfterReport = () => { plansCache = null; rerender(); };
 
-  const status = (() => {
-    if (s.status === 'trial') return h('div', { class: 'card plan-status' }, badge(t('Essai gratuit', 'Free trial'), 'ok'),
-      h('p', {}, t(`Toutes les fonctions sont ouvertes jusqu’au ${fmtDate(s.trialEndsAt)} (${s.daysLeft} jour${s.daysLeft > 1 ? 's' : ''}). Choisissez votre offre quand vous voulez : vous ne perdez rien.`,
-        `Every feature is open until ${fmtDate(s.trialEndsAt)} (${s.daysLeft} day${s.daysLeft > 1 ? 's' : ''}). Pick your plan whenever you like: nothing is lost.`)));
-    if (s.status === 'expired' && current === 'trial') return h('div', { class: 'card plan-status expired' }, badge(t('Essai terminé', 'Trial ended'), 'danger'),
-      h('p', {}, t('Votre compte est en lecture seule. Choisissez une offre ci-dessous puis réglez-la : vos données sont intactes.',
-        'Your account is read-only. Choose a plan below then pay it: your data is intact.')));
-    if (s.status === 'expired') return h('div', { class: 'card plan-status expired' }, badge(t(`${planLabel(current)} : échu`, `${planLabel(current)}: ended`), 'danger'),
-      h('p', {}, t('Votre compte est en lecture seule. Réglez votre abonnement ci-dessous et signalez le paiement : l’équipe Sika le réactive dès vérification.',
-        'Your account is read-only. Pay your subscription below and report it: the Sika team reactivates it once checked.')));
-    if (s.status === 'suspended') return h('div', { class: 'card plan-status expired' }, badge(t('Suspendu', 'Suspended'), 'danger'),
-      h('p', {}, t('Votre abonnement est suspendu par l’équipe Sika. Réglez-le ci-dessous ou contactez-la.', 'Your subscription was suspended by the Sika team. Pay it below or contact them.')));
-    return h('div', { class: 'card plan-status' }, badge(`${t('Offre', 'Plan')} ${planLabel(current)}`, 'ok'),
-      h('p', {}, s.status === 'payment_pending'
-        ? t(`Offre ouverte en attendant votre paiement, jusqu’au ${fmtDate(s.graceUntil)}. Réglez-la ci-dessous puis cliquez sur « J’ai payé ».`, `Plan open while we wait for your payment, until ${fmtDate(s.graceUntil)}. Pay below then click “I have paid”.`)
-        : s.paidUntil ? t(`Offre payée jusqu’au ${fmtDate(s.paidUntil)}.`, `Plan paid until ${fmtDate(s.paidUntil)}.`) : t('Offre active.', 'Plan active.')));
+  // Where the venue stands: a title, one line, and the days left when they are counted.
+  const [tone, title, text] = (() => {
+    if (s.status === 'trial') return ['', t('Essai gratuit', 'Free trial'), t(`Toutes les fonctions sont ouvertes${s.trialEndsAt ? ` jusqu’au ${fmtDate(s.trialEndsAt)}` : ''}.`, `Every feature is open${s.trialEndsAt ? ` until ${fmtDate(s.trialEndsAt)}` : ''}.`)];
+    if (s.status === 'expired' && current === 'trial') return ['expired', t('Essai terminé', 'Trial ended'),
+      t('Votre compte est en lecture seule. Choisissez une offre ci-dessous puis réglez-la : vos données sont intactes.', 'Your account is read-only. Choose a plan below then pay it: your data is intact.')];
+    if (s.status === 'expired') return ['expired', t(`${planLabel(current)} : échu`, `${planLabel(current)}: ended`),
+      t('Votre compte est en lecture seule. Réglez votre abonnement ci-dessous et signalez le paiement : l’équipe Sika le réactive dès vérification.', 'Your account is read-only. Pay your subscription below and report it: the Sika team reactivates it once checked.')];
+    if (s.status === 'suspended') return ['expired', t('Suspendu', 'Suspended'), t('Votre abonnement est suspendu par l’équipe Sika. Réglez-le ci-dessous ou contactez-la.', 'Your subscription was suspended by the Sika team. Pay it below or contact them.')];
+    return ['', `${t('Offre', 'Plan')} ${planLabel(current)}`, s.status === 'payment_pending'
+      ? t(`Offre ouverte en attendant votre paiement, jusqu’au ${fmtDate(s.graceUntil)}. Réglez-la ci-dessous puis cliquez sur « J’ai payé ».`, `Plan open while we wait for your payment, until ${fmtDate(s.graceUntil)}. Pay below then click “I have paid”.`)
+      : s.paidUntil ? t(`Offre payée jusqu’au ${fmtDate(s.paidUntil)}.`, `Plan paid until ${fmtDate(s.paidUntil)}.`) : t('Offre active.', 'Plan active.')];
   })();
+  const counted = !tone && s.daysLeft != null;
+  const status = h('section', { class: `card sub-now ${tone}` },
+    h('span', { class: 'mg-tile' }, icon(tone ? 'lock' : current === 'trial' ? 'sparkle' : 'badgeCheck')),
+    h('div', {}, h('b', {}, title), h('p', {}, text)),
+    counted ? h('div', { class: 'sub-days' }, h('b', {}, t(`${s.daysLeft} jour${s.daysLeft > 1 ? 's' : ''}`, `${s.daysLeft} day${s.daysLeft > 1 ? 's' : ''}`)), h('small', {}, t(s.daysLeft > 1 ? 'restants' : 'restant', 'left'))) : null,
+    s.status === 'trial' && counted ? h('i', { class: 'sub-bar' }, h('span', { style: { width: `${Math.min(100, (s.daysLeft / 7) * 100)}%` } })) : null);
 
   const order = data.plans.map((p) => p.id);
+  const short = (f) => (SHORT[f] ? t(...SHORT[f]) : lbl(data.features[f]));
+  const soon = (f) => (data.features[f]?.soon ? h('span', { class: 'soon-tag' }, t('bientôt', 'soon')) : null);
+  const price = (p) => (p.price != null ? `${fmtMoney(p.price)} ${t('/ mois', '/ month')}` : t('Tarif à venir', 'Price to come'));
+  const chooseBtn = (p, cls = '') => {
+    if (p.id === current) return h('div', { class: `btn btn-block sub-yours ${cls}` }, icon('check'), t('Votre offre', 'Your plan'));
+    if (!canChoose()) return null;
+    const lower = order.indexOf(current) > order.indexOf(p.id);
+    return h('button', { class: `btn btn-block ${cls}`, type: 'button', onclick: () => pick(p) }, lower ? t(`Passer à ${p.label}`, `Switch to ${p.label}`) : t(`Choisir ${p.label}`, `Choose ${p.label}`));
+  };
   const cards = data.plans.map((p, idx) => {
-    const isCurrent = p.id === current;
     const prev = idx > 0 ? data.plans[idx - 1] : null;
     const added = prev ? p.features.filter((f) => !prev.features.includes(f)) : p.features;
-    const featureLine = (f) => h('li', { class: data.features[f]?.soon ? 'soon' : '' }, icon('check'), h('span', {}, lbl(data.features[f])),
-      data.features[f]?.soon ? h('span', { class: 'soon-tag' }, t('bientôt', 'soon')) : null);
-    const lower = order.indexOf(current) > idx;
-    const choose = canChoose() && !isCurrent
-      ? h('button', { class: `btn ${p.id === 'pro' ? 'btn-primary' : ''} btn-block`, type: 'button', onclick: () => pick(p) },
-        lower ? t(`Passer à ${p.label}`, `Switch to ${p.label}`) : t(`Choisir ${p.label}`, `Choose ${p.label}`))
-      : (isCurrent ? h('div', { class: 'btn btn-block', 'aria-disabled': 'true' }, icon('check'), t('Votre offre', 'Your plan')) : null);
-    return h('div', { class: `card plan-card${isCurrent ? ' current' : ''}${p.id === 'pro' ? ' featured' : ''}` },
-      p.id === 'pro' ? h('span', { class: 'plan-ribbon' }, t('Recommandé', 'Recommended')) : null,
-      h('h3', {}, p.label),
-      h('p', { class: 'muted small' }, lbl(p.tagline)),
-      h('div', { class: 'plan-price' }, p.price != null ? `${fmtMoney(p.price)} ${t('/ mois', '/ month')}` : t('Tarif à venir', 'Price to come')),
-      p.staffLimit ? h('p', { class: 'small' }, t(`Jusqu’à ${p.staffLimit} comptes personnel`, `Up to ${p.staffLimit} staff accounts`)) : null,
-      prev ? h('p', { class: 'small plan-plus' }, t(`Tout ${prev.label}, plus :`, `Everything in ${prev.label}, plus:`)) : null,
-      h('ul', { class: 'plan-features' }, ...added.map(featureLine)),
-      choose);
+    const feature = (text, extra) => h('li', {}, icon('check'), h('span', {}, text, extra ? ' ' : null, extra));
+    return h('section', { class: `card sub-plan${p.id === 'pro' ? ' featured' : ''}` },
+      h('div', { class: 'sub-plan-head' }, h('h3', {}, p.label), p.id === 'pro' ? h('span', { class: 'badge' }, t('Recommandé', 'Recommended')) : null),
+      h('p', {}, lbl(p.tagline)),
+      h('div', { class: 'sub-price' }, price(p)),
+      h('ul', {}, prev ? feature(t(`Tout ${prev.label}`, `Everything in ${prev.label}`)) : null, ...added.map((f) => feature(short(f), soon(f))),
+        p.staffLimit ? feature(t(`${p.staffLimit} comptes personnel`, `${p.staffLimit} staff accounts`)) : null),
+      chooseBtn(p));
   });
+
+  /** Every feature, offer by offer. */
+  const compare = () => openModal({ title: t('Comparer les offres', 'Compare plans'), wide: true, body: h('div', { class: 'sub-compare' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('td'), ...data.plans.map((p) => h('th', { scope: 'col' }, p.label)))),
+    h('tbody', {}, ...data.plans.at(-1).features.map((f) => h('tr', {}, h('th', { scope: 'row' }, short(f), ' ', soon(f)),
+      ...data.plans.map((p) => h('td', {}, p.features.includes(f) ? h('span', { role: 'img', 'aria-label': t('Compris', 'Included') }, icon('check')) : '—')))),
+    h('tr', {}, h('th', { scope: 'row' }, t('Comptes personnel', 'Staff accounts')), ...data.plans.map((p) => h('td', {}, p.staffLimit ? String(p.staffLimit) : t('Illimités', 'Unlimited'))))))) });
 
   async function pick(p) {
     const ok = await confirmDialog(t(`Passer à l’offre ${p.label} ? Elle s’ouvre tout de suite ; réglez-la ensuite avec les moyens de paiement indiqués plus bas.`,
@@ -176,9 +197,9 @@ export async function subscriptionPage({ content, refreshMeta, rerender }) {
     } catch (err) { toastError(err); }
   }
 
-  clear(host).append(status, h('div', { class: 'plan-grid' }, ...cards),
-    current !== 'trial' || s.status === 'expired' ? payCard(data, s, refreshAfterReport) : null,
-    h('p', { class: 'muted small' }, t('Les fonctions marquées « bientôt » sont en cours de construction ; elles seront incluses dans l’offre indiquée.', 'Features marked “soon” are being built; they will be part of the plan shown.')));
+  clear(host).append(...[status, h('div', { class: 'sub-plans' }, ...cards),
+    h('div', { class: 'center' }, h('button', { class: 'btn', type: 'button', onclick: compare }, t('Comparer toutes les fonctions', 'Compare every feature'))),
+    current !== 'trial' || s.status === 'expired' ? payCard(data, s, refreshAfterReport) : null].filter(Boolean));
   // The venue's own subscription invoices, issued by the Sika team once a payment is received.
   if (canChoose()) {
     get('/api/subscription/invoices').then((list) => {

@@ -6,12 +6,18 @@ import { Store } from '../src/db.js';
 import { createApp, themeOf } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
+import { hashPassword, sha256 } from '../src/security.js';
 import { nightOf, stationFor } from '../src/venue.js';
 
 const demoImg = new URL('../scripts/demo-img', import.meta.url).pathname;
 let server;
 let base;
 let store;
+/** Someone with one of the floor roles, as in the demo: these can no longer be created in the app. */
+const hire = async (token, { password, ...who }) => {
+  const u = store.insertUser({ ...who, companyId: store.getUser(store.getSession(sha256(token)).userId).companyId, passwordHash: hashPassword(password), active: true });
+  return { status: 201, body: u };
+};
 const call = async (method, path, { token, body, ip } = {}) => {
   const res = await fetch(base + path, {
     method,
@@ -29,7 +35,7 @@ async function venue(type) {
   const owner = reg.body.token;
   const member = async (role) => {
     const email = `${role}${n}@test.io`;
-    assert.equal((await call('POST', '/api/members', { token: owner, body: { name: role, email, role, password: 'Password123' } })).status, 201);
+    assert.equal((await hire(owner, { name: role, email, role, password: 'Password123' })).status, 201);
     return (await call('POST', '/api/auth/login', { body: { email, password: 'Password123' } })).body.token;
   };
   return { owner, member, company: reg.body.company };
@@ -201,4 +207,32 @@ test('Sika app directory: only real venues that sell online (no demo, no interna
   const store = { listCompanies: () => companies };
   const listed = listedVenues(store, { enabledModules: () => [{ id: 'restaurant' }], blocked: (c) => c.id === 'e' });
   assert.deepEqual(listed.map((c) => c.id), ['a']);
+});
+
+test('guest page: the nights to come, not the past, finished or cancelled ones', async () => {
+  const { owner, company } = await venue('lounge');
+  const day = (d) => nightOf(new Date(Date.now() + d * 864e5).toISOString());
+  const add = async (body) => {
+    const r = await call('POST', '/api/m/bar/events', { token: owner, body: { status: 'planned', ...body } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body;
+  };
+  const poster = { name: 'a.png', type: 'image/png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' };
+  await add({ name: 'Plus tard', date: day(9), ticketPrice: 5000, vipOnly: true });
+  await add({ name: 'Ce soir', date: day(0), time: '22:00', ticketPrice: 0, description: 'DJ', photo: poster });
+  await add({ name: 'Hier', date: day(-1) });
+  await add({ name: 'Annulée', date: day(3), status: 'cancelled' });
+  await add({ name: 'Finie', date: day(0), status: 'finished' });
+  const bad = await call('POST', '/api/m/bar/events', { token: owner, body: { name: 'X', date: day(1), time: '25:00', status: 'planned' } });
+  assert.equal(bad.body.error.details.fields.time, 'time');
+  const { nights } = (await call('GET', `/api/public/bar/${company.id}/menu`)).body;
+  assert.deepEqual(nights.map((x) => x.name), ['Ce soir', 'Plus tard']);
+  assert.deepEqual([nights[0].tonight, nights[0].time, nights[0].price, nights[1].price, nights[1].vipOnly], [true, '22:00', 0, 5000, true]);
+  assert.equal(nights[1].photo, null);
+  const img = await fetch(base + nights[0].photo);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  // A restaurant has no nights.
+  const resto = await venue('restaurant');
+  assert.deepEqual((await call('GET', `/api/public/restaurant/${resto.company.id}/menu`)).body.nights, []);
 });

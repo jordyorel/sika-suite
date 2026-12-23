@@ -7,6 +7,7 @@ import { h, icon, toast, openModal } from './ui.js';
 const DISMISS_KEY = 'sika_push_prompt_off';
 
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMacSafari = () => /Macintosh/.test(navigator.userAgent) && !isIOS() && /^((?!chrome|chromium|crios|android|edg|firefox).)*safari/i.test(navigator.userAgent);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const hasApi = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -36,10 +37,20 @@ export async function pushStatus() {
 
 const toBytes = (b64u) => Uint8Array.from(atob(b64u.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
-/** Must run from a tap (the phone only asks for permission after a user action). */
-export async function enablePush() {
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error(t('Notifications refusées sur ce téléphone.', 'Notifications refused on this phone.'));
+/**
+ * Must run from a tap, with nothing awaited before it: Safari only shows its question straight
+ * after the tap. Refused at once, without a question: a private window.
+ */
+async function askPermission() {
+  if (Notification.permission !== 'default') return;
+  const asked = Date.now();
+  // Old Safari answers through a callback instead of a promise.
+  const answer = await new Promise((done, fail) => { Notification.requestPermission(done)?.then?.(done, fail); });
+  if (answer === 'granted') return;
+  throw new Error(Date.now() - asked < 400 ? REASON.silent() : REASON.denied());
+}
+
+async function enablePush() {
   const reg = await registerWorker();
   if (!reg) throw new Error(t('Ce navigateur ne permet pas les notifications.', 'This browser does not allow notifications.'));
   await navigator.serviceWorker.ready;
@@ -50,9 +61,12 @@ export async function enablePush() {
     await sub.unsubscribe();
     sub = null;
   }
-  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) });
+  try {
+    sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) });
+  } catch { throw new Error(REASON.silent()); }
   await post('/api/push/subscribe', { ...sub.toJSON(), lang: state.lang });
-  await post('/api/push/test');
+  // The welcome notification is only a check: the device is already subscribed.
+  await post('/api/push/test').catch(() => {});
 }
 
 export async function disablePush() {
@@ -96,32 +110,40 @@ export function iosInstallHelp(title) {
 const REASON = {
   insecure: () => t('Les notifications demandent une adresse sécurisée (https://…). Ouvrez l’appli avec son adresse en ligne ou celle du tunnel Cloudflare.',
     'Notifications need a secure address (https://…). Open the app with its online or Cloudflare tunnel address.'),
-  denied: () => t('Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (cadenas à côté de l’adresse), puis réessayez.',
-    'Notifications are blocked for this site. Allow them in the browser settings (padlock next to the address), then try again.'),
+  denied: () => (isMacSafari()
+    ? t('Safari bloque les notifications de ce site. Ouvrez Safari → Réglages → Sites web → Notifications, choisissez « Autoriser », puis réessayez.',
+      'Safari blocks notifications from this site. Open Safari → Settings → Websites → Notifications, choose “Allow”, then try again.')
+    : t('Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (cadenas à côté de l’adresse), puis réessayez.',
+      'Notifications are blocked for this site. Allow them in the browser settings (padlock next to the address), then try again.')),
+  silent: () => t('Le navigateur a refusé sans poser la question. En navigation privée, les notifications ne marchent pas : ouvrez Sika Suite dans une fenêtre normale, puis réessayez.',
+    'The browser refused without asking. Notifications do not work in private browsing: open Sika Suite in a normal window, then try again.'),
   unsupported: () => t('Ce navigateur ne permet pas les notifications. Essayez Chrome (Android) ou Safari (iPhone).', 'This browser does not support notifications. Try Chrome (Android) or Safari (iPhone).'),
 };
 
 /** Turns notifications on or off from a tap; explains what to do when the phone cannot. */
 export async function togglePush(wantOn) {
-  const status = await pushStatus();
   if (wantOn) {
+    let refused = null;
+    if (window.isSecureContext && hasApi()) await askPermission().catch((err) => { refused = err; });
+    if (refused) { toast(refused.message, 'err'); return false; }
+    const status = await pushStatus();
     if (status === 'ios-install') { iosInstallHelp(); return false; }
     if (REASON[status]) { toast(REASON[status](), 'err'); return false; }
     try {
       await enablePush();
-      toast(t('Notifications activées sur ce téléphone.', 'Notifications on for this phone.'));
+      toast(t('Notifications activées sur cet appareil.', 'Notifications on for this device.'));
       return true;
     } catch (err) { toast(err.message, 'err'); return false; }
   }
   await disablePush();
-  toast(t('Notifications désactivées sur ce téléphone.', 'Notifications off for this phone.'));
+  toast(t('Notifications désactivées sur cet appareil.', 'Notifications off for this device.'));
   return false;
 }
 
 /** The switch in the side menu. */
 export function pushSwitch() {
   const input = h('input', { type: 'checkbox', disabled: true });
-  const el = h('label', { class: 'check side-sound' }, input, icon('mobile'), t('Notifications du téléphone', 'Phone notifications'));
+  const el = h('label', { class: 'check side-sound' }, input, icon('mobile'), t('Notifications', 'Notifications'));
   const refresh = () => pushStatus().then((s) => { input.checked = s === 'on'; input.disabled = false; });
   input.onchange = async () => {
     input.disabled = true;
@@ -140,8 +162,8 @@ export function pushPrompt() {
     if (s !== 'off' && s !== 'ios-install') return;
     const close = () => { localStorage.setItem(DISMISS_KEY, '1'); box.remove(); };
     box.append(h('div', { class: 'notice push-prompt' }, icon('bell'),
-      h('span', {}, h('b', {}, t('Soyez prévenu même téléphone verrouillé. ', 'Get alerts even with the phone locked. ')),
-        t('Nouvelles commandes, plats prêts, paiements à vérifier…', 'New orders, dishes ready, payments to check…')),
+      h('div', { class: 'push-prompt-text' }, h('b', {}, t('Activer les notifications', 'Turn on notifications')),
+        h('span', {}, t('Nouvelles commandes, plats prêts, paiements à vérifier.', 'New orders, dishes ready, payments to check.'))),
       h('div', { class: 'push-prompt-actions' },
         h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async () => { if (await togglePush(true)) close(); } }, t('Activer', 'Turn on')),
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: close }, t('Plus tard', 'Later')))));

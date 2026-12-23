@@ -58,6 +58,8 @@ export const fmtDate = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : 
 export const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—');
 export const fmtDateTime = (d) => (d ? `${fmtDate(d)} · ${fmtTime(d)}` : '—');
 export const isoDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 864e5).toISOString().slice(0, 10);
+/** Day of service: until 6 a.m. it is still the evening before (server: nightOf in src/venue.js). */
+export const serviceDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 864e5 - 5 * 3600e3).toISOString().slice(0, 10);
 export const elapsed = (iso) => {
   if (!iso) return '';
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -74,11 +76,14 @@ export const METHOD_LABEL = {
 
 export const ROLE_LABEL = {
   owner: { fr: 'Propriétaire', en: 'Owner' }, admin: { fr: 'Administrateur', en: 'Administrator' },
-  manager: { fr: 'Manager', en: 'Manager' }, cashier: { fr: 'Caissier', en: 'Cashier' },
+  manager: { fr: 'Gérant', en: 'Manager' }, cashier: { fr: 'Caissier', en: 'Cashier' },
   waiter: { fr: 'Serveur', en: 'Waiter' }, kitchen: { fr: 'Cuisinier', en: 'Cook' },
   barman: { fr: 'Barman', en: 'Bartender' }, driver: { fr: 'Livreur', en: 'Rider' }, accountant: { fr: 'Comptable', en: 'Accountant' },
+  screen_floor: { fr: 'Écran serveurs', en: 'Waiters’ screen' }, screen_bar: { fr: 'Écran bar / caisse', en: 'Bar / till screen' }, screen_kitchen: { fr: 'Écran cuisine', en: 'Kitchen screen' },
   hr: { fr: 'Responsable RH', en: 'HR manager' }, employee: { fr: 'Employé', en: 'Employee' },
 };
+
+let pageVersion = null; // the version of the server when this page was loaded; app.js reloads when it changes
 
 /** Authenticated (or public) JSON request. Throws Error with .code, .status, .details. */
 export async function api(method, path, body) {
@@ -93,6 +98,11 @@ export async function api(method, path, body) {
     throw Object.assign(new Error(navigator.onLine
       ? t('Connexion au serveur impossible', 'Cannot reach the server')
       : t('Pas de réseau : réessayez quand la connexion revient.', 'No network: try again when the connection is back.')), { code: 'network' });
+  }
+  const version = res.headers.get('X-Sika-Offline') ? null : res.headers.get('X-Sika-Version');
+  if (version) {
+    pageVersion ||= version;
+    state.outdated = version !== pageVersion;
   }
   // Answer from the copy kept on the phone (offline mode, see sw.js), or fresh from the server.
   window.dispatchEvent(new CustomEvent('sika:network', { detail: res.headers.get('X-Sika-Offline')
@@ -112,7 +122,8 @@ export async function api(method, path, body) {
     if (res.status === 401 && state.token && !path.startsWith('/api/auth/')) {
       setToken(null);
       state.meta = null;
-      location.hash = '#/login';
+      // A shared screen the manager removed goes back to its setup page (screen.js).
+      location.hash = localStorage.getItem('sika_screen') ? '#/ecran' : '#/login';
     }
     throw err;
   }
@@ -128,8 +139,8 @@ export const del = (p) => api('DELETE', p);
 /** Convert a validation error's field codes into readable text. */
 export function fieldErrorText(err) {
   const map = {
-    required: t('obligatoire', 'required'), email: t('e-mail invalide', 'invalid email'),
-    number: t('nombre attendu', 'number expected'), date: t('date AAAA-MM-JJ', 'date YYYY-MM-DD'),
+    required: t('obligatoire', 'required'), email: t('e-mail invalide', 'invalid email'), phone: t('numéro invalide', 'invalid number'), duplicate: t('déjà utilisé', 'already used'),
+    number: t('nombre attendu', 'number expected'), date: t('date AAAA-MM-JJ', 'date YYYY-MM-DD'), time: t('heure invalide', 'invalid time'),
     option: t('choix invalide', 'invalid choice'), reference: t('élément introuvable', 'not found'),
     file: t('fichier invalide', 'invalid file'), file_size: t('fichier trop lourd (max 1,5 Mo)', 'file too large (max 1.5 MB)'),
   };
@@ -137,4 +148,12 @@ export function fieldErrorText(err) {
     const text = String(v).startsWith('min:') ? `${t('minimum', 'min')} ${String(v).slice(4)}` : (map[v] || v);
     return [k, text];
   }));
+}
+
+/** Where an order goes: its table, or delivery, or takeaway with who it is for (the guest's table, or a name). */
+export function placeOf(o) {
+  if (o.tableName) return o.tableName;
+  if (o.type === 'delivery') return t('Livraison', 'Delivery');
+  const from = o.fromTable ? `${/^\d/.test(o.fromTable) ? 'table ' : ''}${o.fromTable}` : o.type === 'takeaway' ? o.customerName : '';
+  return [t('À emporter', 'Takeaway'), from].filter(Boolean).join(' · ');
 }

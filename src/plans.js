@@ -22,13 +22,14 @@ export const FEATURES = {
   advanced_charts: { fr: 'Graphiques détaillés, comparaison de périodes et de sites', en: 'Detailed charts, period and site comparison' },
   forecasts: { fr: 'Prévisions (affluence, ventes, achats) calculées sur votre historique', en: 'Forecasts (traffic, sales, purchasing) from your history' },
   monthly_review: { fr: 'Bilan mensuel automatique avec conseils', en: 'Automatic monthly review with advice' },
+  accounting: { fr: 'Espace comptable : ventes, encaissements, clôtures, dépenses, export Excel', en: 'Accounting space: sales, payments, closings, expenses, Excel export' },
   loyalty: { fr: 'Fidélité et campagnes ciblées', en: 'Loyalty and targeted campaigns', soon: true },
   priority_support: { fr: 'Accompagnement prioritaire', en: 'Priority support' },
 };
 
 const ESSENTIEL = ['qr_ordering', 'mobile_money', 'floor', 'daily_sales'];
 const PRO = [...ESSENTIEL, 'unlimited_staff', 'stock', 'reports', 'supervision', 'reservations', 'margins', 'delivery', 'customers'];
-const PREMIUM = [...PRO, 'multi_site', 'advanced_charts', 'forecasts', 'monthly_review', 'loyalty', 'priority_support'];
+const PREMIUM = [...PRO, 'multi_site', 'advanced_charts', 'forecasts', 'monthly_review', 'accounting', 'loyalty', 'priority_support'];
 
 export const PLANS = {
   essentiel: { label: 'Essentiel', tagline: { fr: 'Pour commencer : la salle, le QR et la caisse.', en: 'To start: floor, QR and till.' }, price: null, staffLimit: 3, features: ESSENTIEL },

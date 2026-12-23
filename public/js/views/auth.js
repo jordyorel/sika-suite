@@ -1,5 +1,6 @@
 // Sign in and account creation (establishment + owner). The owner picks the kind of place first.
 import { state, post, setToken, setLang, t, fieldErrorText } from '../core.js';
+import { phoneInput, loginInput } from '../phone.js';
 import { h, icon, clear, langSwitch, toast, sikaBrand } from '../ui.js';
 
 // Kinds of places (mirrors ESTABLISHMENT_TYPES in src/app.js).
@@ -26,6 +27,8 @@ export function renderAuth(root, mode, { go, rerender }) {
 
   const form = h('form', { class: 'stack', novalidate: true });
   let typeChoice = null;
+  const phone = isRegister ? phoneInput('', { autocomplete: 'tel' }) : null;
+  const login = isRegister ? null : loginInput();
 
   if (isRegister) {
     const pick = h('div', { class: 'module-pick type-pick', role: 'radiogroup' }, ...TYPES.map((m) => {
@@ -42,14 +45,14 @@ export function renderAuth(root, mode, { go, rerender }) {
       h('div', { class: 'form-grid' },
         text('companyName', 'text', t('Nom de l’établissement', 'Name of your place'), { wide: true, autocomplete: 'organization' }),
         text('name', 'text', t('Votre nom complet', 'Your full name'), { autocomplete: 'name' }),
-        text('email', 'email', t('E-mail professionnel', 'Work email'), { autocomplete: 'email' }),
+        h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Votre téléphone', 'Your phone')), phone.node),
         text('password', 'password', t('Mot de passe (8 caractères min.)', 'Password (8 characters min.)'), { autocomplete: 'new-password', wide: true }),
         fieldRow(t('Devise', 'Currency'), currency),
         fieldRow(t('Langue par défaut', 'Default language'), h('select', { name: 'language' }, h('option', { value: 'fr' }, 'Français'), h('option', { value: 'en' }, 'English')))));
     inputs.language = form.querySelector('select[name="language"]');
   } else {
     form.append(
-      text('email', 'email', t('E-mail', 'Email'), { autocomplete: 'email' }),
+      login.node,
       text('password', 'password', t('Mot de passe', 'Password'), { autocomplete: 'current-password' }));
   }
   form.append(alert, submit);
@@ -67,7 +70,7 @@ export function renderAuth(root, mode, { go, rerender }) {
         res = await post('/api/auth/register', {
           companyName: inputs.companyName.value.trim(),
           name: inputs.name.value.trim(),
-          email: inputs.email.value.trim(),
+          phone: phone.value(),
           password: inputs.password.value,
           currency: inputs.currency.value,
           language: inputs.language.value,
@@ -76,7 +79,7 @@ export function renderAuth(root, mode, { go, rerender }) {
         setLang(inputs.language.value);
         toast(t('Bienvenue sur SIKA SUITE !', 'Welcome to SIKA SUITE!'));
       } else {
-        res = await post('/api/auth/login', { email: inputs.email.value.trim(), password: inputs.password.value });
+        res = await post('/api/auth/login', { phone: login.value(), password: inputs.password.value });
       }
       setToken(res.token);
       state.meta = null;
@@ -104,7 +107,8 @@ export function renderAuth(root, mode, { go, rerender }) {
 
   const switcher = h('p', { class: 'auth-switch' },
     isRegister ? t('Vous avez déjà un compte ? ', 'Already have an account? ') : t('Pas encore de compte ? ', 'No account yet? '),
-    h('a', { href: isRegister ? '#/login' : '#/register', style: { fontWeight: '700' } }, isRegister ? t('Se connecter', 'Sign in') : t('Créer un compte', 'Create an account')));
+    h('a', { href: isRegister ? '#/login' : '#/register', style: { fontWeight: '700' } }, isRegister ? t('Se connecter', 'Sign in') : t('Créer un compte', 'Create an account')),
+    isRegister ? null : h('a', { class: 'auth-screen', href: '#/ecran' }, icon('mobile'), h('span', {}, h('b', {}, t('Installer un écran de service', 'Set up a service screen')), h('small', {}, t('Sur le POS des serveurs, du bar ou de la cuisine', 'On the POS of the waiters, the bar or the kitchen')))));
 
   const box = h('div', { class: 'auth-box' },
     h('div', { class: 'gap', style: { justifyContent: 'space-between', marginBottom: '1.2rem' } },

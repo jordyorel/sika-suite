@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { newId, newToken, hashPassword } from './security.js';
+import { invoicePrefixOf } from './invoice-number.js';
 
 export const DEMO_EMAIL = 'visite@demo.sika';
 const MOD = 'restaurant';
@@ -231,7 +232,7 @@ export function buildDemo(store, { imgDir }) {
         if (!cancelled && closed > recentFrom) {
           invoiceSeq += 1;
           const inv = ins('invoices', {
-            number: `RES-${closed.getFullYear()}-${String(invoiceSeq).padStart(6, '0')}`, orderId: null, orderNumber: order.number, tableName: order.tableName,
+            number: `${invoicePrefixOf(company)}-${closed.getFullYear()}-${String(invoiceSeq).padStart(6, '0')}`, orderId: null, orderNumber: order.number, tableName: order.tableName,
             customName: order.customerName, customer: { name: order.customerName, email: '', phone: '' },
             lines: items.map((i) => ({ name: i.name, qty: i.qty, unitPrice: i.unitPrice, total: i.qty * i.unitPrice })).concat(fee ? [{ name: 'Frais de livraison / Delivery fee', qty: 1, unitPrice: fee, total: fee }] : []),
             subtotal, taxRate: 0, tax: 0, total, payments: order.paid, change: 0, issuedAt: closed.toISOString(),

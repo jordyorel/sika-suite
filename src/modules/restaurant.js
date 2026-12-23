@@ -5,5 +5,4 @@ export const restaurant = hospitalityModule({
   name: { fr: 'Restaurant', en: 'Restaurant' },
   icon: 'restaurant',
   color: '#7C3AED',
-  invoicePrefix: 'RES',
 });

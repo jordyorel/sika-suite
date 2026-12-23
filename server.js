@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './src/db.js';
 import { createApp } from './src/app.js';
+import { closeRetiredAccounts } from './src/accounts.js';
 import { buildDemo } from './src/demo.js';
 import { buildNightDemo } from './src/demo-night.js';
 
@@ -43,7 +44,10 @@ const demoImg = path.join(root, 'scripts', 'demo-img');
 // Three demos: the restaurant (src/demo.js), the lounge bar and the nightclub (src/demo-night.js).
 const ensureDemo = (kind = 'restaurant') => (kind === 'restaurant' ? buildDemo(store, { imgDir: demoImg }) : buildNightDemo(store, { imgDir: demoImg, kind }));
 if (demoOn) { for (const kind of ['restaurant', 'lounge', 'nightclub']) { try { ensureDemo(kind); } catch (err) { console.error(`Démo ${kind} non créée :`, err.message); } } }
+const closed = closeRetiredAccounts(store);
+if (closed) console.log(`${closed} ancien(s) compte(s) de salle fermé(s) : ces métiers utilisent les écrans de service.`);
 const handler = createApp({ store, publicDir: path.join(root, 'public'), publicUrl, superAdmins, demo: demoOn ? { ensure: ensureDemo } : null });
+setInterval(() => { try { handler.watch(); } catch (err) { console.error('[sika-suite] alertes:', err.message); } }, 30_000).unref();
 const server = http.createServer((req, res) => { handler(req, res); });
 server.requestTimeout = 30_000;
 server.headersTimeout = 35_000;

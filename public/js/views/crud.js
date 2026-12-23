@@ -102,7 +102,7 @@ export async function crudPage({ content, mod, page, ctl }) {
   const exportBtn = h('button', { class: 'btn', type: 'button', onclick: exportCsv }, icon('doc'), t('Exporter CSV', 'Export CSV'));
 
   content.append(
-    pageHead(lbl(def.label), '', exportBtn, addButton),
+    pageHead(lbl(def.label), exportBtn, addButton),
     h('div', { class: 'card' },
       h('div', { class: 'card-head' },
         h('div', { class: 'search' }, icon('search'), searchInput),
@@ -193,7 +193,7 @@ export async function crudPage({ content, mod, page, ctl }) {
     if (canStock) await loadRefs().catch(() => {}); // quantities as they are now
     const fileField = def.fields.find((f) => f.type === 'file');
     // A picture already there is shown in the tile where it is changed.
-    const kept = fileField?.image && existing?.[fileField.name]?.hasData ? `/api/public/${mod.id}/${state.meta.company.id}/image/product/${existing.id}?v=${encodeURIComponent(existing.updatedAt || '')}` : '';
+    const kept = fileField?.image && existing?.[fileField.name]?.hasData ? `/api/public/${mod.id}/${state.meta.company.id}/image/${page === 'events' ? 'event' : 'product'}/${existing.id}?v=${encodeURIComponent(existing.updatedAt || '')}` : '';
     const form = formFor(def.fields.filter((f) => !hasStock || canStock || !STOCK_FIELDS.includes(f.name)).map((f) => (f === fileField ? { ...f, current: kept } : f)), existing || {}, refOptions);
     const readStock = canStock ? stockBlock(form, existing) : null;
     const fileInput = fileField ? form.controls[fileField.name] : null;

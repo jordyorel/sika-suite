@@ -31,5 +31,8 @@ export function stationFor(company, product) {
   return DRINK_KINDS.has(product?.kind) ? 'bar' : 'kitchen';
 }
 
-/** The night an instant belongs to: until 6 a.m. it is still the evening before. */
+/**
+ * The day of service an instant belongs to: until 6 a.m. it is still the evening before. The till, the
+ * reports and the accounts all count this way, so that a night is never cut in two.
+ */
 export const nightOf = (iso = new Date().toISOString()) => new Date(Date.parse(iso) - 6 * 3600e3 + 3600e3).toISOString().slice(0, 10);

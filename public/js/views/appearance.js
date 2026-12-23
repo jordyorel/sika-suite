@@ -1,7 +1,8 @@
 // "Apparence": how the venue looks to its guests — guest page theme and printed QR codes,
-// with a live preview (the real guest page in a phone frame, and the real QR card).
+// each theme drawn on the venue's own page, the real guest page in "Voir ma page", and the real QR card.
 import { get, put, state, t } from '../core.js';
-import { h, icon, pageHead, clear, toast, toastError } from '../ui.js';
+import { h, icon, pageHead, badge, openModal, clear, toast, toastError } from '../ui.js';
+import { saveBar, phoneFrame } from './manage-parts.js';
 import { PRESETS, FONTS, RADII, PATTERNS, themeVars, patternSample, isDark } from '../theme.js';
 import { QR_DOTS, QR_CORNERS, QR_TEMPLATES, DEFAULT_QR_STYLE, QR_SCREEN, renderQrCard, loadImage, ensureFont } from '../qr-card.js';
 
@@ -67,7 +68,7 @@ export function qrStyleEditor(style, { hasLogo, onChange }) {
       : t('Logo au centre (ajoutez d’abord un logo dans Mon établissement)', 'Logo in the middle (add a logo in My venue first)'))));
 }
 
-export async function appearancePage({ content, company, refreshMeta }) {
+export async function appearancePage({ content, company, refreshMeta, query }) {
   const mod = company.modules?.[0] || 'restaurant';
   const theme = { ...company.theme };
   const qrStyle = { ...DEFAULT_QR_STYLE, ...company.qrStyle };
@@ -76,34 +77,40 @@ export async function appearancePage({ content, company, refreshMeta }) {
   let table = null;
   let logoImg = null;
 
-  content.append(pageHead(t('Apparence', 'Appearance'),
-    t('Les couleurs, la police et le style de votre page client et de vos QR codes. L’aperçu change en direct.',
-      'Colours, font and style of your guest page and QR codes. The preview updates live.')));
+  const viewBtn = h('button', { class: 'btn', type: 'button', onclick: () => viewPage() }, icon('eye'), t('Voir ma page', 'See my page'));
+  const saveBtn = h('button', { class: 'btn btn-primary mg-save', type: 'button', onclick: save }, t('Enregistrer', 'Save'));
+  content.append(pageHead(t('Apparence', 'Appearance'), viewBtn, saveBtn));
 
   try {
     const tables = await get(`/api/m/${mod}/qr-codes`);
     table = tables[0] || null;
   } catch { table = null; }
-  if (company.hasLogo) logoImg = await loadImage(`/api/public/${mod}/${company.id}/image/brand/logo?v=${Date.now()}`).catch(() => null);
+  const brand = (key) => `/api/public/${mod}/${company.id}/image/brand/${key}?v=${Date.now()}`;
+  if (company.hasLogo) logoImg = await loadImage(brand('logo')).catch(() => null);
+  if (!content.isConnected) return;
 
-  // ---------- preview ----------
-  const frame = table ? h('iframe', { class: 'ap-phone-screen', title: t('Aperçu de la page client', 'Guest page preview'),
-    src: `/t/${mod}/${company.id}/${table.key}` }) : null;
-  const sendTheme = () => frame?.contentWindow?.postMessage({ type: 'sika-theme', theme }, location.origin);
-  // The guest page says when it listens; `isConnected` is false once this screen is left.
-  const onReady = (e) => {
-    if (!content.isConnected) return window.removeEventListener('message', onReady);
-    if (e.origin === location.origin && e.source === frame?.contentWindow && e.data?.type === 'sika-preview-ready') sendTheme();
-  };
-  if (frame) window.addEventListener('message', onReady);
-  const phone = h('div', { class: 'ap-phone' }, h('div', { class: 'ap-phone-notch' }),
-    frame || h('div', { class: 'ap-phone-empty' }, icon('table'), h('p', {}, t('Créez au moins une table pour voir l’aperçu de la page client.', 'Create at least one table to preview the guest page.'))));
+  // ---------- the real guest page, with the look being tried ----------
+  function viewPage() {
+    if (!table) return toast(t('Créez au moins une table pour voir la page client.', 'Create at least one table to see the guest page.'), 'err');
+    const src = `/t/${mod}/${company.id}/${table.key}`;
+    const { el, frame } = phoneFrame(src, t('Aperçu de la page client', 'Guest page preview'));
+    const onReady = (e) => {
+      if (e.origin === location.origin && e.source === frame.contentWindow && e.data?.type === 'sika-preview-ready') frame.contentWindow.postMessage({ type: 'sika-theme', theme }, location.origin);
+    };
+    window.addEventListener('message', onReady);
+    openModal({ title: t('Votre page client', 'Your guest page'), body: h('div', { class: 'mg-view' }, el),
+      actions: [h('a', { class: 'btn', href: src, target: '_blank', rel: 'noopener' }, icon('eye'), t('Ouvrir en grand', 'Open full size'))],
+      onClose: () => window.removeEventListener('message', onReady) });
+  }
+
+  // ---------- printed QR ----------
   const qrImg = h('img', { class: 'ap-qr-img', alt: t('Aperçu du QR code', 'QR code preview') });
   const qrNote = h('p', { class: 'small muted ap-qr-note' });
-  const qrPreview = h('div', { class: 'ap-qr-preview' }, qrImg, qrNote);
+  const qrPreview = h('aside', { class: 'ap-preview' }, h('div', { class: 'ap-qr-preview' }, qrImg, qrNote));
   let qrTimer = null;
   const drawQr = () => {
     clearTimeout(qrTimer);
+    if (tab !== 'qr') return;
     qrTimer = setTimeout(async () => {
       const fontCss = await ensureFont(theme.font);
       const origin = (company.publicUrl || state.meta.publicUrl || location.origin).replace(/\/+$/, '');
@@ -113,135 +120,146 @@ export async function appearancePage({ content, company, refreshMeta }) {
       qrNote.textContent = `${pick(QR_TEMPLATES[qrStyle.template].name)} · ${t('impression', 'print')} ${QR_TEMPLATES[qrStyle.template].printWidth}`;
     }, 60);
   };
-  const previewBox = h('aside', { class: 'ap-preview' });
-  // Both previews stay in the page: taken out and put back, the guest page would load all over again.
-  const previewHead = h('div', { class: 'ap-preview-head' });
-  previewBox.append(previewHead, phone, qrPreview);
-  const drawPreview = () => {
-    clear(previewHead).append(...[h('b', {}, tab === 'page' ? t('Aperçu sur téléphone', 'Phone preview') : t('Aperçu du QR', 'QR preview')),
-      tab === 'page' && table ? h('a', { class: 'btn btn-sm btn-ghost', href: frame.src, target: '_blank', rel: 'noopener' }, icon('eye'), t('Ouvrir', 'Open')) : null].filter(Boolean));
-    phone.hidden = tab !== 'page';
-    qrPreview.hidden = tab === 'page';
+
+  // ---------- themes, each one drawn on the venue's own page ----------
+  const cover = company.hasCover ? brand('cover') : '/img/slide-salle.jpg';
+  const onlinePreset = () => JSON.parse(lastSaved).theme.preset;
+  // The theme being adjusted keeps its place: its phone shows the changes as they are made.
+  let base = PRESETS.some((p) => p.id === theme.preset) ? theme.preset : 'custom';
+  let allThemes = false;
+  const mini = (th) => {
+    const { vars } = themeVars(th);
+    const r = RADII[th.radius] || RADII.soft;
+    return h('span', { class: 'mg-mini', style: { background: th.background, backgroundImage: vars['--qr-pattern'] } },
+      h('img', { src: cover, alt: '' }),
+      h('b', { style: { color: vars['--ink'], fontFamily: vars['--qr-title-font'] } }, company.name),
+      h('small', { style: { color: vars['--muted'] } }, company.hours || company.address || t('Votre établissement', 'Your venue')),
+      h('span', {},
+        h('i', { style: { background: vars['--accent'], color: vars['--on-accent'], borderRadius: r.btn } }, t('Commander', 'Order')),
+        h('i', { style: { color: vars['--ink'], border: `1px solid ${vars['--line']}`, background: vars['--qr-surface'], borderRadius: r.btn } }, t('La carte', 'Menu'))));
   };
+  const grid = h('div', { class: 'mg-themes' });
+  const moreBtn = h('button', { class: 'btn', type: 'button', onclick: () => { allThemes = true; drawThemes(); } }, t(`Voir les ${PRESETS.length} thèmes`, `See all ${PRESETS.length} themes`));
+  const drawThemes = () => {
+    const mine = { id: 'custom', name: ['Votre thème', 'Your theme'], ...(base === 'custom' ? theme : JSON.parse(lastSaved).theme) };
+    const list = [...(base === 'custom' || onlinePreset() === 'custom' ? [mine] : []), ...PRESETS];
+    let shown = allThemes ? list : list.slice(0, 6);
+    if (!allThemes && !shown.some((p) => p.id === base)) shown = [...shown.slice(0, 5), list.find((p) => p.id === base)];
+    clear(grid).append(...shown.map((p) => {
+      const on = p.id === base;
+      const live = on && !themeDirty();
+      const choose = () => {
+        base = p.id;
+        Object.assign(theme, { preset: p.id, primary: p.primary, secondary: p.secondary, background: p.background, font: p.font, radius: p.radius, pattern: p.pattern });
+        drawControls(); changed();
+      };
+      return h('div', { class: `mg-theme${on ? ' on' : ''}` },
+        h('button', { class: 'mg-theme-view', type: 'button', 'aria-pressed': String(on), 'aria-label': pick(p.name), onclick: () => { if (!on) choose(); } }, mini(on ? theme : p)),
+        h('div', { class: 'mg-theme-foot' }, h('b', {}, pick(p.name)),
+          live ? badge(t('En ligne', 'Live'), 'ok') : on ? badge(t('À enregistrer', 'To save'), 'warn')
+            : h('button', { class: 'btn', type: 'button', onclick: choose }, t('Essayer', 'Try'))));
+    }));
+    moreBtn.hidden = allThemes;
+    adjustTitle.textContent = t(`Ajuster « ${pick((list.find((p) => p.id === base) || mine).name)} »`, `Adjust “${pick((list.find((p) => p.id === base) || mine).name)}”`);
+  };
+  const themeDirty = () => JSON.stringify(theme) !== JSON.stringify(JSON.parse(lastSaved).theme);
 
-  // ---------- guest page controls ----------
-  const changed = () => { markDirty(); sendTheme(); drawQr(); };
-  const presetGrid = h('div', { class: 'ap-presets' });
-  const drawPresets = () => clear(presetGrid).append(...PRESETS.map((p) => {
-    const { vars } = themeVars(p);
-    const on = theme.preset === p.id;
-    return h('button', { class: `ap-preset${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on), onclick: () => {
-      Object.assign(theme, { preset: p.id, primary: p.primary, secondary: p.secondary, background: p.background, font: p.font, radius: p.radius, pattern: p.pattern });
-      drawControls(); changed();
-    } },
-    h('span', { class: 'ap-preset-mock', style: { background: p.background, backgroundImage: vars['--qr-pattern'] } },
-      h('i', { class: 'ap-mock-hero', style: { background: `linear-gradient(135deg, ${p.primary}, ${vars['--hero-end']})` } }),
-      h('i', { class: 'ap-mock-card', style: { background: vars['--qr-surface'], borderRadius: RADII[p.radius].btn === '999px' ? '10px' : RADII[p.radius].btn === '8px' ? '3px' : '7px' } },
-        h('em', { style: { fontFamily: FONTS[p.font].css, color: vars['--ink'] } }, 'Aa'),
-        h('u', { style: { background: p.primary } }), h('u', { style: { background: p.secondary, width: '30%' } }))),
-    h('span', { class: 'ap-preset-name' }, pick(p.name)));
-  }));
-
+  // ---------- fine tuning ----------
+  const adjustTitle = h('h3');
+  const changed = () => { drawThemes(); markDirty(); };
+  const adjusted = () => { theme.preset = 'custom'; changed(); };
   const colors = {};
-  const setColor = (k) => (v) => { theme[k] = v; theme.preset = 'custom'; drawPresets(); drawShapes(); modeSeg.refresh(); changed(); };
-  colors.primary = colorField(t('Couleur principale', 'Main colour'), theme.primary, setColor('primary'));
+  const setColor = (k) => (v) => { theme[k] = v; drawSwatches(); drawShapes(); modeSeg.refresh(); adjusted(); };
+  colors.primary = colorField(t('Autre couleur', 'Other colour'), theme.primary, setColor('primary'));
   colors.secondary = colorField(t('Couleur secondaire', 'Secondary colour'), theme.secondary, setColor('secondary'));
   colors.background = colorField(t('Fond de page', 'Page background'), theme.background, setColor('background'));
+
+  const SWATCHES = [['#1F4A3C', t('vert', 'green')], ['#b45309', t('orange', 'orange')], ['#6d28d9', t('violet', 'violet')], ['#a87a22', t('or', 'gold')], ['#0369a1', t('bleu', 'blue')], ['#171717', t('noir', 'black')]];
+  const swatches = h('div', { class: 'mg-swatches' });
+  const drawSwatches = () => clear(swatches).append(...SWATCHES.map(([c, name]) => h('button', { type: 'button', style: { background: c, outlineColor: c },
+    class: theme.primary.toLowerCase() === c.toLowerCase() ? 'on' : '', 'aria-pressed': String(theme.primary.toLowerCase() === c.toLowerCase()), 'aria-label': `${t('Couleur', 'Colour')} ${name}`,
+    onclick: () => { colors.primary.set(c); setColor('primary')(c); } })));
 
   const modeSeg = h('div');
   modeSeg.refresh = () => clear(modeSeg).append(segmented([['light', t('Clair', 'Light')], ['dark', t('Sombre', 'Dark')]],
     isDark(theme.background) ? 'dark' : 'light', (v) => {
       theme.background = v === 'dark' ? '#121212' : '#f6f5f9';
-      colors.background.set(theme.background); theme.preset = 'custom'; drawPresets(); drawShapes(); changed();
+      colors.background.set(theme.background); drawShapes(); adjusted();
     }, t('Mode', 'Mode')));
-  modeSeg.refresh();
 
-  const fontGrid = h('div', { class: 'ap-fonts' });
+  const fontGrid = h('div', { class: 'mg-fonts' });
   const drawFonts = () => clear(fontGrid).append(...Object.entries(FONTS).map(([id, f]) =>
-    h('button', { class: `ap-font${theme.font === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(theme.font === id),
-      onclick: () => { theme.font = id; theme.preset = 'custom'; drawFonts(); drawPresets(); changed(); } },
-    h('span', { style: { fontFamily: f.css } }, company.name || 'Aa'), h('small', {}, f.label))));
+    h('button', { class: theme.font === id ? 'on' : '', type: 'button', 'aria-pressed': String(theme.font === id),
+      onclick: () => { theme.font = id; drawFonts(); adjusted(); } },
+    h('span', { style: { fontFamily: f.css } }, 'Aa'), h('small', {}, f.label.replace(' Display', '').replace('Sika (Inter)', 'Sika')))));
 
   const radiusSeg = h('div');
   const patternGrid = h('div', { class: 'ap-patterns' });
   const drawShapes = () => {
     clear(radiusSeg).append(segmented(Object.entries(RADII).map(([v, r]) => [v, pick(r.label)]), theme.radius,
-      (v) => { theme.radius = v; theme.preset = 'custom'; drawPresets(); changed(); }, t('Arrondi', 'Corners')));
+      (v) => { theme.radius = v; adjusted(); }, t('Boutons', 'Buttons')));
     clear(patternGrid).append(...Object.entries(PATTERNS).map(([id, label]) => {
       return h('button', { class: `ap-pattern${theme.pattern === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(theme.pattern === id),
-        onclick: () => { theme.pattern = id; theme.preset = 'custom'; drawShapes(); drawPresets(); changed(); } },
+        onclick: () => { theme.pattern = id; drawShapes(); adjusted(); } },
       h('i', { style: { backgroundColor: theme.background, backgroundImage: patternSample(theme, id) } }), h('small', {}, pick(label)));
     }));
   };
 
   function drawControls() {
-    drawPresets(); drawFonts(); drawShapes(); modeSeg.refresh();
+    drawSwatches(); drawFonts(); drawShapes(); modeSeg.refresh();
     for (const k of ['primary', 'secondary', 'background']) colors[k].set(theme[k]);
   }
-  drawControls();
 
-  const pagePanel = h('div', { class: 'stack' },
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Thèmes prêts', 'Ready-made themes'))),
-      h('p', { class: 'small muted ap-lead' }, t('Un clic pour essayer. Vous pouvez ensuite tout ajuster.', 'One click to try. You can fine-tune everything afterwards.')),
-      presetGrid),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Couleurs', 'Colours')), modeSeg),
-      h('div', { class: 'ap-colors' }, colors.primary, colors.secondary, colors.background),
-      h('p', { class: 'small muted ap-lead' }, t('La couleur principale sert aux boutons, aux prix et au bandeau. Sur un fond sombre, les textes passent en clair automatiquement.',
-        'The main colour is used for buttons, prices and the header. On a dark background, text turns light automatically.'))),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Police des titres', 'Heading font'))), fontGrid),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Formes et fond', 'Shapes and background'))),
-      h('div', { class: 'ap-block' }, h('span', { class: 'ap-color-label' }, t('Boutons et cartes', 'Buttons and cards')), radiusSeg),
-      h('div', { class: 'ap-block' }, h('span', { class: 'ap-color-label' }, t('Motif de fond', 'Background pattern')), patternGrid)));
+  const part = (label, ...body) => h('div', { class: 'mg-part' }, h('span', { class: 'ap-color-label' }, label), ...body);
+  const pagePanel = h('div', { class: 'mg-stack' }, grid, h('div', { class: 'center' }, moreBtn),
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, adjustTitle),
+      h('div', { class: 'mg-adjust' },
+        part(t('Couleur', 'Colour'), swatches),
+        part(t('Police des titres', 'Heading font'), fontGrid),
+        part(t('Boutons', 'Buttons'), radiusSeg)),
+      h('details', { class: 'mg-more' }, h('summary', {}, icon('next'), t('Plus de réglages', 'More settings')),
+        h('div', { class: 'mg-adjust' },
+          part(t('Mode', 'Mode'), modeSeg),
+          h('div', { class: 'ap-colors' }, colors.primary, colors.secondary, colors.background),
+          part(t('Motif de fond', 'Background pattern'), patternGrid)))));
 
-  const qrPanel = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('QR codes des tables', 'Table QR codes')),
-    h('a', { class: 'btn btn-sm btn-ghost', href: `#/app/${mod}/qr` }, icon('print'), t('Imprimer', 'Print'))),
-  qrStyleEditor(qrStyle, { hasLogo: !!logoImg, onChange: () => { markDirty(); drawQr(); } }));
-
-  // ---------- save bar ----------
-  const saveBtn = h('button', { class: 'btn btn-primary ap-save', type: 'button', onclick: save }, icon('check'), t('Enregistrer', 'Save'));
-  const undoBtn = h('button', { class: 'btn ap-undo', type: 'button', onclick: () => {
-    Object.assign(theme, JSON.parse(lastSaved).theme); Object.assign(qrStyle, JSON.parse(lastSaved).qrStyle);
-    render(); sendTheme(); drawQr(); markDirty();
-  } }, t('Annuler', 'Discard'));
-  const status = h('div', { class: 'ap-save-text', role: 'status' });
-  const bar = h('div', { class: 'ap-savebar' }, status, h('div', { class: 'ap-save-actions' }, undoBtn, saveBtn));
+  // ---------- saving ----------
   let lastSaved = saved;
-  function markDirty() {
-    const dirty = JSON.stringify({ theme, qrStyle }) !== lastSaved;
-    bar.classList.toggle('dirty', dirty);
-    if (status.dataset.dirty === String(dirty)) return;
-    status.dataset.dirty = String(dirty);
-    clear(status).append(icon(dirty ? 'edit' : 'check'), h('span', {},
-      h('b', {}, dirty ? t('Modifications non enregistrées', 'Unsaved changes') : t('Tout est enregistré', 'All changes saved')),
-      h('small', {}, dirty ? t('Vos clients ne les voient pas encore.', 'Your guests don’t see them yet.') : t('C’est ce que vos clients voient.', 'This is what your guests see.'))));
-  }
+  const bar = saveBar({ button: saveBtn, onSave: save, onUndo: () => {
+    Object.assign(theme, JSON.parse(lastSaved).theme); Object.assign(qrStyle, JSON.parse(lastSaved).qrStyle);
+    base = PRESETS.some((p) => p.id === theme.preset) ? theme.preset : 'custom';
+    render(); markDirty();
+  } });
+  function markDirty() { bar.set(JSON.stringify({ theme, qrStyle }) !== lastSaved); }
   async function save() {
-    saveBtn.disabled = true;
+    bar.busy(true);
     try {
-      const updated = await put('/api/company', { theme, qrStyle });
+      const sent = JSON.stringify({ theme, qrStyle });
+      const updated = await put('/api/company', JSON.parse(sent));
       Object.assign(company, { theme: updated.theme, qrStyle: updated.qrStyle, accentColor: updated.accentColor });
-      lastSaved = JSON.stringify({ theme, qrStyle });
-      markDirty();
+      lastSaved = sent;
+      if (theme.preset === 'custom') base = 'custom';
+      drawThemes();
       toast(t('Apparence enregistrée : vos clients la voient dès maintenant.', 'Appearance saved: guests see it right away.'));
       refreshMeta?.().catch(() => {});
-    } catch (err) { toastError(err); } finally { saveBtn.disabled = false; }
+    } catch (err) { toastError(err); } finally { bar.busy(false); markDirty(); }
   }
 
   // ---------- layout ----------
   const tabs = h('div');
-  const left = h('div', { class: 'stack ap-controls' });
+  const panel = h('div');
   function render() {
     clear(tabs).append(segmented([['page', t('Page client', 'Guest page')], ['qr', t('QR codes', 'QR codes')]], tab,
       (v) => { tab = v; render(); }, t('Section', 'Section')));
-    if (tab === 'page') drawControls();
-    clear(left).append(tab === 'page' ? pagePanel : qrPanel);
-    if (tab === 'qr') { clear(qrPanel).append(h('div', { class: 'card-head' }, h('h3', {}, t('QR codes des tables', 'Table QR codes')),
-      h('a', { class: 'btn btn-sm btn-ghost', href: `#/app/${mod}/qr` }, icon('print'), t('Imprimer', 'Print'))),
-    qrStyleEditor(qrStyle, { hasLogo: !!logoImg, onChange: () => { markDirty(); drawQr(); } })); }
-    drawPreview();
+    drawControls(); drawThemes();
+    clear(panel).append(tab === 'page' ? pagePanel : h('div', { class: 'ap-layout' },
+      h('section', { class: 'card ap-controls' }, h('div', { class: 'card-head' }, h('h3', {}, t('QR codes des tables', 'Table QR codes')),
+        h('a', { class: 'btn btn-sm btn-ghost', href: `#/app/${mod}/qr` }, icon('print'), t('Imprimer', 'Print'))),
+      qrStyleEditor(qrStyle, { hasLogo: !!logoImg, onChange: () => { markDirty(); drawQr(); } })), qrPreview));
     drawQr();
   }
-  content.append(h('div', { class: 'ap-tabs' }, tabs), h('div', { class: 'ap-layout' }, left, previewBox), bar);
+  content.append(tabs, panel, bar.el);
   render();
   markDirty();
+  if (query?.voir) { history.replaceState(null, '', '#/admin/appearance'); viewPage(); }
 }

@@ -14,10 +14,13 @@ const ROLE_EVENTS = {
   barman: ['toCook', 'ready', 'qr', 'momo', 'toLeave'],
   waiter: ['ready', 'qr', 'toLeave'],
   driver: ['toLeave'],
+  screen_floor: ['ready', 'qr'],
+  screen_bar: ['toCook', 'momo'],
+  screen_kitchen: ['toCook'],
   cashier: ['qr', 'momo', 'toLeave'],
-  manager: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
-  admin: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
-  owner: ['qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  manager: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  admin: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  owner: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
 const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'] };
@@ -66,7 +69,7 @@ async function poll() {
   if (busy || document.hidden || !modId || !state.token) return;
   busy = true;
   try {
-    const now = await get(`/api/m/${modId}/alerts`);
+    const now = await get(`/api/m/${modId}/alerts?lang=${state.lang}`);
     // Each preparation screen its own badge (older servers: everything on the kitchen).
     counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.tables ?? now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0 };
     applyBadges();
@@ -94,7 +97,7 @@ function diff(before, now) {
   }
   for (const i of newOnes('ready')) {
     events.push({ type: 'ready', urgent: true, page: 'plan', icon: 'check',
-      title: L ? 'Ready to serve' : 'Prêt à servir', text: `${i.place} · ${i.qty} × ${i.name}` });
+      title: L ? 'Ready to serve' : 'Prêt à servir', text: [i.place, i.server, `${i.qty} × ${i.name}`].filter(Boolean).join(' · ') });
   }
   for (const o of newOnes('toLeave')) {
     events.push({ type: 'toLeave', urgent: true, page: 'deliveries', icon: 'scooter',
@@ -104,7 +107,12 @@ function diff(before, now) {
   for (const b of newOnes('qr')) {
     events.push({ type: 'qr', urgent: true, page: 'plan', icon: 'qr',
       title: L ? 'New QR order' : 'Nouvelle commande QR',
-      text: `${b.place}${b.name ? ` · ${b.name}` : ''} · ${b.count} ${L ? 'item(s)' : 'article(s)'}` });
+      text: [b.place, b.server || (b.nobody ? (L ? 'No waiter' : 'Sans serveur') : ''), `${b.count} ${L ? 'item' : 'article'}${b.count > 1 ? 's' : ''}`].filter(Boolean).join(' · ') });
+  }
+  for (const o of newOnes('late')) {
+    const min = Math.max(1, Math.floor((Date.parse(now.at) - Date.parse(o.since)) / 60e3));
+    events.push({ type: 'late', urgent: true, page: 'plan', icon: 'clock',
+      title: L ? 'QR order not started' : 'Commande QR pas commencée', text: [o.place, L ? `waiting for ${min} min` : `attend depuis ${min} min`, o.server].filter(Boolean).join(' · ') });
   }
   for (const p of newOnes('momo')) {
     events.push({ type: 'momo', urgent: true, page: 'cashier', icon: 'cash',
@@ -149,7 +157,7 @@ function banner(e) {
 export function applyBadges() {
   if (!modId) return;
   const set = (page, n) => {
-    for (const a of document.querySelectorAll(`.tabbar a[href$="/${page}"], .sidebar a[href$="/${page}"]`)) {
+    for (const a of document.querySelectorAll(`.tabbar a[href$="/${page}"], .screen-tabs a[href$="/${page}"], .sidebar a[href$="/${page}"]`)) {
       let b = a.querySelector('.count-badge');
       if (!n) { b?.remove(); continue; }
       if (!b) { b = h('span', { class: 'count-badge' }); a.append(b); }
@@ -161,6 +169,14 @@ export function applyBadges() {
   set('plan', counts.ready);
   set('cashier', counts.momo);
   set('deliveries', counts.toLeave);
+  // A folded category of the menu still says that something waits inside.
+  for (const head of document.querySelectorAll('.side-group > button.side-section')) {
+    const n = [...head.parentNode.querySelectorAll('.side-link .count-badge')].reduce((s, b) => s + (parseInt(b.textContent, 10) || 0), 0);
+    let b = head.querySelector('.count-badge');
+    if (!n) { b?.remove(); continue; }
+    if (!b) { b = h('span', { class: 'count-badge' }); head.querySelector('.side-title').after(b); }
+    b.textContent = n > 99 ? '99+' : String(n);
+  }
 }
 
 // ---- sound: a short two-note chime made with Web Audio (no file to download) ----------------

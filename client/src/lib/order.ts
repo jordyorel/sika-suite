@@ -1,6 +1,6 @@
 // Words of the follow-up, by way of ordering and by place of preparation (kitchen, bar or both).
 import { t, type Pair } from './core';
-import type { ItemStatus, Menu, Mode, Order, OrderItem, Product } from './types';
+import type { Discount, ItemStatus, Menu, Mode, Order, OrderItem, Product } from './types';
 
 export const STEPS: Record<Mode, Pair[]> = {
   table: [['Reçue', 'Received'], ['En cuisine', 'Cooking'], ['Prête', 'Ready'], ['Servie', 'Served']],
@@ -85,3 +85,10 @@ export function tableLabel(name?: string | null) {
   return PLACE_WORD.test(n) ? n : `${t('Table', 'Table')} ${n}`;
 }
 export const placeLabel = (o: { mode?: Mode; tableName?: string | null }) => (o.mode === 'delivery' ? t('Livraison', 'Delivery') : o.mode === 'takeaway' ? t('À emporter', 'Takeaway') : tableLabel(o.tableName));
+
+/** "Offert", "1 offert", "Remise 10 %", "Remise" (same words as public/js/discount.js). */
+export function cutLabel(d: Discount | undefined, qty = 0): string {
+  if (!d) return '';
+  if (d.kind === 'offer') return (d.qty ?? qty) < qty ? t(`${d.qty} offert${d.qty! > 1 ? 's' : ''}`, `${d.qty} free`) : t('Offert', 'Free');
+  return d.kind === 'percent' ? t(`Remise ${d.value} %`, `${d.value}% off`) : t('Remise', 'Discount');
+}

@@ -9,8 +9,7 @@ export async function sitesPage({ content, go, refreshMeta }) {
   const listCard = h('div', { class: 'card' }, loading());
   const compareCard = h('div', { class: 'stack' });
   const types = state.meta.establishmentTypes || [];
-  content.append(pageHead(t('Mes établissements', 'My venues'),
-    t('Gérez plusieurs restaurants, bars ou lounges avec un seul compte et une seule offre.', 'Run several restaurants, bars or lounges with one account and one plan.')),
+  content.append(pageHead(t('Mes établissements', 'My venues')),
   listCard, compareCard);
 
   async function switchTo(id) {

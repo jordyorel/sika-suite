@@ -45,6 +45,8 @@ test('offline receipt says the invoice comes later; kitchen ticket has no prices
   assert.ok(k.some((l) => l.text.includes('> sans piment')));
   assert.ok(!k.some((l) => /FCFA/.test(l.text)));
   for (const l of k) assert.ok(l.text.length <= (l.big ? 16 : 32));
+  const top = (station) => texts(kitchenLines({ station, place: 'T1', at: '', lines: [] }, { width: '80', fmt }))[0].text;
+  assert.deepEqual([top('bar'), top('kitchen'), top()], ['BAR', 'CUISINE', 'CUISINE']);
 });
 
 test('the receipt as a message: lines, total, change, and a WhatsApp number with its country code', () => {

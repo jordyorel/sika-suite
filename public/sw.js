@@ -4,7 +4,7 @@
 // on the phone each time it loads. The network always comes first; without network the app opens
 // from this copy and shows the latest data seen, marked "X-Sika-Offline" so the app can say so.
 // Orders taken offline are not handled here: the app keeps them and sends them back (offline.js).
-const SHELL = 'sika-shell-v4';
+const SHELL = 'sika-shell-v19';
 const DATA = 'sika-api-v1';
 const NETWORK_WAIT = 6000; // a very slow network counts as none for the page files
 
@@ -31,7 +31,8 @@ self.addEventListener('fetch', (event) => {
   if (/^\/docs(\/|$)/.test(url.pathname)) return;
   if (url.pathname.startsWith('/api/')) {
     // Live streams, sign-in and guest (QR) pages always go to the server.
-    if (url.pathname.endsWith('/events') || url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/public/') || url.pathname.startsWith('/api/push')) return;
+    if (url.pathname.endsWith('/events') || url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/public/') || url.pathname.startsWith('/api/push')
+      || /\/accounting\/(export$|expenses\/.+\/proof$)/.test(url.pathname)) return;
     event.respondWith(dataFirstFromNetwork(req));
     return;
   }

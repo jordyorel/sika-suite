@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorText, lostText, request } from '../lib/api';
 import { enc, fmtMoney, fmtTime, t, telHref, type Pair } from '../lib/core';
 import { fmtKm, markerEl, newMap, type GlMap, type GlMarker } from '../lib/maps';
-import { ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stationsOf, stepIndex, tableLabel, drinksOnly } from '../lib/order';
+import { cutLabel, ITEM_STATUS, STATUS_TEXT, STEPS, forPrep, isDrink, placeLabel, stationsOf, stepIndex, tableLabel, drinksOnly } from '../lib/order';
 import type { Order, OrderDelivery, PayId, Refund } from '../lib/types';
 import { TopBar, VenueLogo, useGuest } from '../guest';
 import { Ideas } from './Ideas';
@@ -337,9 +337,10 @@ export function Track({ orderKey }: { orderKey: string }) {
             const prod = productById.get(i.productId || '');
             return <div key={n} className="ui"><span className="ph">{prod?.photo ? <img src={prod.photo} alt="" loading="lazy" /> : <Icon name={isDrink(prod) ? 'bar' : 'dish'} />}</span>
               <div className="grow"><b>{i.qty} × {i.name}</b>{i.note ? <small>{i.note}</small> : null}{!cancelled && !o.awaitingPayment && !done ? <span className={`tag s-${i.status}`}>{itemStatus(i.status, isDrink(prod))}</span> : null}</div>
-              <span className="price">{fmtMoney(i.qty * i.unitPrice)}</span></div>;
+              <span className="price">{fmtMoney(i.qty * i.unitPrice)}{i.off ? <small className="cut">{cutLabel(i.discount, i.qty)} − {fmtMoney(i.off)}</small> : null}</span></div>;
           })}
           {d ? row([t('Livraison', 'Delivery'), d.zone || (d.distanceKm ? `~${fmtKm(d.distanceKm)}` : '')].filter(Boolean).join(' · '), d.fee ? fmtMoney(d.fee) : t('Offerte', 'Free')) : null}
+          {o.discount?.amount ? row(cutLabel(o.discount), `− ${fmtMoney(o.discount.amount)}`) : null}
           <div className="line total"><span>Total</span><span>{fmtMoney(o.total)}</span></div></section>
 
         {cancelled ? null : <section className="card"><h3>{t('Paiement', 'Payment')}</h3>

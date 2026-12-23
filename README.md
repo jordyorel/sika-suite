@@ -114,8 +114,9 @@ Mêmes mécanismes que le restaurant, plus :
 ### 4. Exigences transverses
 - **Espace sécurisé par établissement** : toutes les données sont filtrées par établissement côté serveur.
 - **Rôles et autorisations** (voir ci-dessous), appliqués côté serveur **et** dans l’interface.
-- **Supervision à distance** : indicateurs de chaque module, présence des membres de l’équipe,
-  journal d’activité, actualisation automatique.
+- **Supervision à distance** (téléphone et ordinateur) : encaissé du jour comparé à la semaine passée, ce qui est à
+  surveiller, toutes les tables en couleurs, équipe, derniers mouvements ; chaque gérant choisit ses alertes
+  (`src/supervision.js`).
 - **Français et anglais** (bascule à tout moment, sur toutes les pages).
 - **Architecture évolutive** : un module = un fichier serveur (et une entrée de navigation côté client).
 
@@ -226,6 +227,7 @@ test/api.test.js          tests d’API de bout en bout
 | `GET/PUT /api/company` | Paramètres et modules |
 | `GET/POST /api/members` · `PUT /api/members/:id` | Équipe et rôles |
 | `GET /api/supervision` | Supervision à distance |
+| `PUT /api/supervision/alerts` | Alertes choisies par le gérant |
 | `GET/POST /api/m/:module/:collection` · `GET/PUT/DELETE …/:id` | CRUD générique |
 | `GET /api/m/:module/summary` · `plan` · `kitchen` · `orders` · `reports` · `closing` | Restaurant & bar |
 | `POST /api/m/:module/orders` · `…/:id/items` · `…/:id/pay` · `…/:id/cancel` | Commandes et paiements |

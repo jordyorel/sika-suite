@@ -44,13 +44,15 @@ export interface OrderDelivery {
   rider: string; location: Point | null; riderAt: Point | null;
 }
 export type ItemStatus = 'new' | 'preparing' | 'ready' | 'served' | 'cancelled';
-export interface OrderItem { productId: string | null; name: string; qty: number; unitPrice: number; note: string; status: ItemStatus }
+/** A discount as the guest sees it: an offered item, a percentage or an amount. */
+export interface Discount { kind: 'offer' | 'percent' | 'amount'; qty?: number; value?: number }
+export interface OrderItem { productId: string | null; name: string; qty: number; unitPrice: number; note: string; status: ItemStatus; off?: number; discount?: Discount }
 export type OrderStatus = 'received' | 'preparing' | 'ready' | 'on_the_way' | 'delivered' | 'served' | 'cancelled';
 export interface Order {
   number: string; prep: 'kitchen' | 'bar' | 'both'; tableName: string | null; mode?: Mode; awaitingPayment: boolean; fromTable: string | null;
   delivery: OrderDelivery | null; createdAt: string; customerName: string; payment: Payment; status: OrderStatus;
   cancellable: boolean; canReview: boolean; review: { rating: number; comment: string } | null;
-  cancelledByGuest: boolean; expiredUnpaid: boolean; refund: Refund | null; items: OrderItem[]; total: number;
+  cancelledByGuest: boolean; expiredUnpaid: boolean; refund: Refund | null; items: OrderItem[]; discount?: Discount & { amount: number }; total: number;
 }
 export interface SentOrder { key: string; number: string; tableName: string | null; mode?: Mode; at: string; total: number }
 export interface Review { name: string; rating: number; comment: string; createdAt: string; reply?: { text: string } | null }

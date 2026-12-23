@@ -43,11 +43,11 @@ export function keepOrder(modId, body, place, lines = [], total = 0) {
  * Keeps a payment taken without network. `ref` is { orderId } (order known by the server) or
  * { orderKey } (order taken offline too). `applied` is what it settles on the order (change left out).
  */
-export function keepPayment(modId, ref, payments, customer, { place, number, applied }) {
+export function keepPayment(modId, ref, payments, customer, { place, number, applied, sign }) {
   const key = newKey();
   write([...read(), {
     kind: 'pay', key, modId, orderId: ref.orderId || null, orderKey: ref.orderKey || null,
-    body: { payments, customer, takenAt: new Date().toISOString() }, place, number, applied,
+    body: { payments, customer, takenAt: new Date().toISOString(), ...(sign ? { sign } : {}) }, place, number, applied,
     userId: state.meta?.user?.id, companyId: state.meta?.company?.id, at: new Date().toISOString(),
   }]);
   return key;

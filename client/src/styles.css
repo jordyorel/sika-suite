@@ -81,6 +81,8 @@ small { font-size: 13px; color: var(--sub); }
 .tag.s-ready, .tag.s-served, .tag.s-delivered { background: var(--oks); color: var(--ok); }
 .chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 13px; white-space: nowrap; flex: none; }
 .price { font-weight: 460; white-space: nowrap; }
+.price:has(.cut) { text-align: right; }
+.price .cut { color: var(--ok, #0b7a55); }
 .b3 { min-height: 52px; border-radius: 26px; padding: 0 22px; font-weight: 520; color: #fff; background: var(--v); display: inline-flex; align-items: center; justify-content: center; gap: 8px; letter-spacing: 0; transition: transform .08s; }
 .b3:active:not(:disabled) { transform: scale(.98); }
 .b3.w { width: 100%; }

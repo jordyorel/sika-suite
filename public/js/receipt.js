@@ -6,9 +6,10 @@
 // there the till offers to print, to send the receipt by WhatsApp or SMS, or to go without.
 // With the print window, the receipt is laid out in a hidden frame sized to the paper roll, then
 // printed; the main page is never disturbed.
-import { t, lbl, fmtMoney, fmtDateTime, fmtTime, METHOD_LABEL } from './core.js';
+import { t, lbl, fmtMoney, fmtDateTime, fmtTime, placeOf, METHOD_LABEL } from './core.js';
 import { hasDevice, hasPrinter, printLines, openDrawer, logoForPrinter } from './printer.js';
-import { receiptLines, kitchenLines, receiptText, whatsappNumber } from './ticket-text.js';
+import { receiptLines, kitchenLines, stationTitle, receiptText, whatsappNumber } from './ticket-text.js';
+import { cutLabel, ticketLines, ticketCut } from './discount.js';
 import { h, icon, openModal, toast } from './ui.js';
 import { isIOS } from './platform.js';
 
@@ -31,10 +32,10 @@ export function invoiceReceipt(inv) {
     title: t('Ticket de caisse', 'Receipt'),
     number: inv.number,
     date: inv.issuedAt,
-    place: inv.tableName || t('À emporter', 'Takeaway'),
+    place: placeOf(inv),
     order: inv.orderNumber,
     customer: inv.customer?.name || inv.customName || '',
-    lines: (inv.lines || []).map((l) => ({ name: l.name, qty: l.qty, total: l.total })),
+    lines: ticketLines(inv.lines || []), ...ticketCut(inv),
     subtotal: inv.subtotal, tax: inv.tax, taxRate: inv.taxRate, total: inv.total,
     payments: (inv.payments || []).map((p) => ({ label: payLabel(p), amount: p.amount, reference: p.reference })),
     change: inv.change || 0,
@@ -48,10 +49,10 @@ export function momoReceipt(order, batch) {
     title: t('Reçu de paiement', 'Payment receipt'),
     number: batch.momo.reference,
     date: new Date().toISOString(),
-    place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
+    place: placeOf(order),
     order: order.number,
     customer: batch.customerName || '',
-    lines: items.map((i) => ({ name: i.name, qty: i.qty, total: i.qty * i.unitPrice })),
+    lines: ticketLines(items),
     total: batch.momo.amount,
     payments: [{ label: PROVIDER[batch.momo.provider] || batch.momo.provider, amount: batch.momo.amount, reference: batch.momo.reference }],
     change: 0,
@@ -66,7 +67,7 @@ export function refundReceipt(order) {
     title: t('Remboursement', 'Refund'),
     number: r.reference || order.number,
     date: r.at,
-    place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
+    place: placeOf(order),
     order: order.number,
     customer: order.customerName || '',
     lines: why ? [{ name: `${t('Motif', 'Reason')} : ${why}`, qty: 1, total: -r.amount }] : [],
@@ -82,7 +83,7 @@ export function partialReceipt(order, payments, remaining) {
     title: remaining > 0 ? t('Reçu d’acompte', 'Deposit receipt') : t('Reçu de paiement', 'Payment receipt'),
     number: order.number,
     date: new Date().toISOString(),
-    place: order.tableName || (order.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway')),
+    place: placeOf(order),
     order: order.number,
     lines: [],
     total: payments.reduce((s, p) => s + (Number(p.amount) || 0), 0),
@@ -106,12 +107,13 @@ export function sampleReceipt() {
  * Ticket printed for a payment taken without network. The numbered invoice is issued by the
  * server when the payment is sent; this ticket says so.
  */
-export function offlineReceipt({ key, place, order, lines, total }, payments, change, remaining) {
+export function offlineReceipt({ key, place, order, lines, total, discount }, payments, change, remaining) {
   return {
     title: t('Ticket de caisse', 'Receipt'), offline: true,
     number: `HL-${String(key).slice(0, 6).toUpperCase()}`,
     date: new Date().toISOString(), place, order: order || '',
-    lines: (lines || []).map((l) => ({ name: l.name, qty: l.qty, total: l.total ?? l.qty * (l.price ?? l.unitPrice ?? 0) })),
+    lines: (lines || []).map((l) => ({ name: l.name, qty: l.qty, total: l.total ?? l.qty * (l.price ?? l.unitPrice ?? 0), ...(l.off ? { cut: { label: cutLabel(l.discount, l.qty), amount: l.off } } : {}) })),
+    ...ticketCut({ discount }),
     total: remaining > 0 ? payments.reduce((s, p) => s + p.amount, 0) : total,
     payments: payments.map((p) => ({ label: lbl(METHOD_LABEL[p.method]) || p.method, amount: p.amount })),
     change: change || 0,
@@ -123,6 +125,7 @@ export function receiptHtml(r, company, { logoUrl } = {}) {
   const { width, footer } = receiptSettings(company);
   const mm = Number(width);
   const row = (a, b, cls = '') => `<div class="row ${cls}"><span>${a}</span><span>${b}</span></div>`;
+  const cut = (x) => (x.cut ? row(esc(x.cut.label), `- ${esc(fmtMoney(x.cut.amount))}`, 'small') : '');
   return `<!DOCTYPE html><html lang="${t('fr', 'en')}"><head><meta charset="utf-8"><title>${esc(r.title)}</title><style>
 @page { size: ${mm}mm auto; margin: 0; }
 * { box-sizing: border-box; }
@@ -154,9 +157,9 @@ ${row(t('Date', 'Date'), esc(fmtDateTime(r.date)), 'small')}
 ${row(t('Table', 'Table'), esc(r.place), 'small')}
 ${r.order && r.order !== r.number ? row(t('Commande', 'Order'), esc(r.order), 'small') : ''}
 ${r.customer ? row(t('Client', 'Guest'), esc(r.customer), 'small') : ''}
-${r.lines.length ? `<hr>${r.lines.map((l) => `<div class="row line"><span><span class="q">${esc(l.qty)}×</span>${esc(l.name)}</span><span>${esc(fmtMoney(l.total))}</span></div>`).join('')}` : ''}
+${r.lines.length ? `<hr>${r.lines.map((l) => `<div class="row line"><span><span class="q">${esc(l.qty)}×</span>${esc(l.name)}</span><span>${esc(fmtMoney(l.total))}</span></div>${cut(l)}`).join('')}` : ''}
 <hr>
-${r.subtotal !== undefined && r.tax ? row(t('Sous-total HT', 'Subtotal'), esc(fmtMoney(r.subtotal)), 'small') + row(`${t('TVA', 'Tax')} ${esc(r.taxRate || 0)} %`, esc(fmtMoney(r.tax)), 'small') : ''}
+${cut(r)}${r.subtotal !== undefined && r.tax ? row(t('Sous-total HT', 'Subtotal'), esc(fmtMoney(r.subtotal)), 'small') + row(`${t('TVA', 'Tax')} ${esc(r.taxRate || 0)} %`, esc(fmtMoney(r.tax)), 'small') : ''}
 ${row(r.remaining !== undefined ? t('Payé', 'Paid') : t('TOTAL', 'TOTAL'), esc(fmtMoney(r.total)), 'total')}
 ${r.payments.map((p) => row(esc(p.label), esc(fmtMoney(p.amount)), 'small') + (p.reference ? row(t('Réf.', 'Ref.'), `<span class="ref">${esc(p.reference)}</span>`, 'small') : '')).join('')}
 ${r.change > 0 ? row(t('Rendu monnaie', 'Change'), esc(fmtMoney(r.change)), 'small') : ''}
@@ -216,17 +219,18 @@ export async function giveReceipt(r, company, { title, always = false, ...opts }
 }
 
 /**
- * Kitchen ticket for dishes just sent (or kept on the till without network), when the venue
- * asked for one in "My venue". k: { place, order, at, by, lines: [{ qty, name, note }], offline }
+ * Ticket of the bar or the kitchen, without prices. Without `force`, only when the venue asked for
+ * them in "My venue" and this device has a printer. Says whether it came out.
+ * k: { station, place, order, at, by, lines: [{ qty, name, note }], offline }
  */
 export async function printKitchen(k, company, { force = false } = {}) {
   const { width, kitchen } = receiptSettings(company);
-  if (!force && (!kitchen || !(await hasPrinter()))) return;
+  if (!force && (!kitchen || !(await hasPrinter()))) return false;
   if (hasDevice()) {
-    try { await printLines(kitchenLines(k, { width, fmt })); } catch (err) { printerTrouble(err); }
-    return;
+    try { await printLines(kitchenLines(k, { width, fmt })); return true; } catch (err) { printerTrouble(err); return false; }
   }
-  printInFrame(kitchenHtml(k, width));
+  await printInFrame(kitchenHtml(k, width));
+  return true;
 }
 
 /** Opens the cash drawer after a cash payment (Sika Caisse app only; setting in "My venue"). */
@@ -249,21 +253,21 @@ function printerTrouble(err, drawer = false) {
 
 function kitchenHtml(k, width) {
   const mm = Number(width);
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${t('Bon cuisine', 'Kitchen ticket')}</title><style>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${stationTitle(k, t)}</title><style>
 @page { size: ${mm}mm auto; margin: 0; }
 html, body { margin: 0; background: #fff; color: #000; }
 body { width: ${mm}mm; padding: 3mm ${mm === 58 ? 2 : 4}mm 6mm; box-sizing: border-box; font: ${mm === 58 ? 12 : 14}px/1.35 Arial, sans-serif; }
 .c { text-align: center; } h1 { font-size: 1.7em; margin: 1mm 0; } hr { border: 0; border-top: 2px solid #000; margin: 2mm 0; }
 .row { display: flex; justify-content: space-between; } .it { font-size: 1.35em; font-weight: 800; margin: 1.5mm 0; } .note { font-style: italic; margin-left: 4mm; }
 </style></head><body>
-<div class="c"><b>${t('CUISINE', 'KITCHEN')}</b><h1>${esc(k.place)}</h1></div>
+<div class="c"><b>${stationTitle(k, t)}</b><h1>${esc(k.place)}</h1></div>
 <div class="row"><span>${esc(k.order || '')}</span><span>${esc(fmtTime(k.at))}</span></div>
 ${k.by ? `<div>${t('Par', 'By')} ${esc(k.by)}</div>` : ''}${k.offline ? `<b>${t('Prise hors ligne', 'Taken offline')}</b>` : ''}
 <hr>${k.lines.map((l) => `<div class="it">${esc(l.qty)} × ${esc(l.name)}</div>${l.note ? `<div class="note">&gt; ${esc(l.note)}</div>` : ''}`).join('')}<hr>
 </body></html>`;
 }
 
-/** Print a page through a hidden frame sized to the paper roll. */
+/** Print a page through a hidden frame sized to the paper roll; done once the print window has it. */
 function printInFrame(html) {
   // iPhone / iPad Safari ignores print() in a hidden frame: open the ticket in its own tab and
   // print from there (the guest can also share it as a PDF from that tab).
@@ -277,15 +281,17 @@ function printInFrame(html) {
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
   frame.srcdoc = html;
-  frame.onload = () => {
+  const printed = new Promise((resolve) => { frame.onload = () => {
     try {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } finally {
       setTimeout(() => frame.remove(), 60000);
+      resolve();
     }
-  };
+  }; });
   document.body.append(frame);
+  return printed;
 }
 
 /** Logo URL of the venue for the receipt header (public image route), or null. */

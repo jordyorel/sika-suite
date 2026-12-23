@@ -8,7 +8,6 @@ export const bar = hospitalityModule({
   name: { fr: 'Bar & lounge', en: 'Bar & lounge' },
   icon: 'bar',
   color: '#A855F7',
-  invoicePrefix: 'BAR',
   extraCollections: {
     glasses: {
       label: { fr: 'Verres & équipements', en: 'Glassware & equipment' }, read: 'bar.read', write: 'bar.manage',
@@ -31,10 +30,11 @@ export const bar = hospitalityModule({
     },
     events: {
       label: { fr: 'Événements', en: 'Events' }, read: 'bar.read', write: 'bar.manage', feature: 'reservations',
-      list: ['name', 'date', 'status', 'ticketPrice'],
+      list: ['name', 'date', 'time', 'status', 'ticketPrice'],
       fields: [
         f('name', 'text', 'Intitulé', 'Title', { required: true }),
         f('date', 'date', 'Date', 'Date', { required: true }),
+        f('time', 'time', 'Heure de début', 'Start time'),
         f('status', 'select', 'Statut', 'Status', {
           required: true,
           options: [
@@ -42,10 +42,11 @@ export const bar = hospitalityModule({
             { v: 'finished', fr: 'Terminé', en: 'Finished' }, { v: 'cancelled', fr: 'Annulé', en: 'Cancelled' },
           ],
         }),
-        f('ticketPrice', 'number', 'Prix d’entrée', 'Entry price', { min: 0 }),
+        f('ticketPrice', 'number', 'Prix d’entrée (0 = entrée libre)', 'Entry price (0 = free entry)', { min: 0 }),
         f('capacity', 'number', 'Capacité', 'Capacity', { min: 0 }),
         f('vipOnly', 'bool', 'Accès VIP uniquement', 'VIP access only'),
-        f('description', 'textarea', 'Description', 'Description'),
+        f('description', 'textarea', 'Description (affichée aux clients)', 'Description (shown to guests)'),
+        f('photo', 'file', 'Affiche (affichée aux clients)', 'Poster (shown to guests)', { image: true, accept: 'image/png,image/jpeg,image/webp' }),
       ],
     },
   },

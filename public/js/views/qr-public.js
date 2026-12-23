@@ -5,6 +5,7 @@
 // Screens: (home) venue page + menu · /panier cart and payment · /suivi/<key> live follow-up ·
 // /commandes orders sent from this phone · /avis guest reviews.
 // The journey is closed: no link ever leads to the SIKA SUITE home page, sign-in or the Sika app.
+import { cutLabel } from '../discount.js';
 import { state, t, fmtMoney, fmtTime, setLang, pickMsg } from '../core.js';
 import { h, icon, clear, keepImages, loading, langSwitch, toast } from '../ui.js';
 import { backLayer } from '../back.js';
@@ -439,6 +440,43 @@ async function renderGuest(root, route, query, ctl) {
     ctl.onLeave(close);
   }
 
+  /** "Ce soir · 22:00", "Demain · 22:00", "sam. 26 déc. · 22:00". */
+  function nightWhen(e, long = false) {
+    const d = new Date(`${e.date}T12:00:00`);
+    const day = d.toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' });
+    const text = e.tonight && !long ? t('Ce soir', 'Tonight') : day.charAt(0).toUpperCase() + day.slice(1);
+    return [text, e.time ? hhmm(e.time) : ''].filter(Boolean).join(' · ');
+  }
+  /** Free entry only when the venue wrote 0: no price filled in, nothing is said. */
+  function nightPrice(e) {
+    if (e.price == null) return '';
+    return e.price > 0 ? t(`Entrée ${fmtMoney(e.price)}`, `Entry ${fmtMoney(e.price)}`) : t('Entrée libre', 'Free entry');
+  }
+
+  /** A night's details: the whole poster, the date, the entry price, the description. */
+  function nightSheet(e) {
+    const overlay = h('div', { class: 'qr-sheet-overlay', onclick: (ev) => { if (ev.target === overlay) close(); } });
+    applyTheme(overlay, currentTheme(menu));
+    const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+    let closed = () => {}; // Android's back closes the sheet, not the page
+    function close() { closed(); overlay.remove(); document.removeEventListener('keydown', onKey); }
+    const row = (ic, label, value) => (value ? h('div', { class: 'gx-info-row' }, icon(ic), h('div', {}, h('small', {}, label), h('span', {}, value))) : null);
+    overlay.append(h('div', { class: 'qr-sheet gx-sheet gx-night-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': e.name },
+      h('button', { class: 'qr-sheet-close', type: 'button', 'aria-label': t('Fermer', 'Close'), onclick: close }, icon('close')),
+      e.photo ? h('img', { class: 'gx-night-poster', src: e.photo, alt: e.name }) : null,
+      h('div', { class: 'qr-sheet-body' },
+        h('h2', {}, e.name),
+        e.vipOnly ? h('span', { class: 'gx-night-vip' }, t('VIP uniquement', 'VIP only')) : null,
+        e.description ? h('p', { class: 'muted gx-night-text' }, e.description) : null,
+        h('div', { class: 'gx-info-rows' },
+          row('calendar', t('Date', 'Date'), nightWhen(e, true)),
+          row('cash', t('Entrée', 'Entry'), e.price == null ? '' : e.price > 0 ? fmtMoney(e.price) : t('Libre', 'Free'))))));
+    document.body.append(overlay);
+    document.addEventListener('keydown', onKey);
+    closed = backLayer(close);
+    ctl.onLeave(close);
+  }
+
   /* ============================== Establishment + menu ============================== */
   function homeScreen() {
     const c = menu.company;
@@ -497,6 +535,18 @@ async function renderGuest(root, route, query, ctl) {
           soldText(p) ? h('span', { class: 'gx-feature-sold' }, soldText(p)) : null),
         h('b', {}, p.name),
         h('div', { class: 'gx-feature-foot' }, bigPrice(p.price), addControl(p)))))) : null;
+
+    // The nights to come, set by the venue in "Événements". Nothing planned: nothing shown.
+    const soon = menu.nights || [];
+    const nights = soon.length ? h('section', { class: 'gx-nights' },
+      h('div', { class: 'gx-head' }, h('h2', {}, t('Soirées à venir', 'Upcoming nights'))),
+      h('div', { class: `gx-rail${soon.length === 1 ? ' one' : ''}` }, ...soon.map((e) => h('button', { class: 'gx-night', type: 'button', onclick: () => nightSheet(e) },
+        h('span', { class: 'gx-night-img' }, e.photo ? h('img', { src: e.photo, alt: '', loading: 'lazy' })
+          : [h('b', {}, String(Number(e.date.slice(8)))), h('small', {}, new Date(`${e.date}T12:00:00`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { month: 'short' }))]),
+        h('span', { class: 'gx-night-info' },
+          h('small', { class: 'gx-night-when' }, nightWhen(e)),
+          h('b', {}, e.name),
+          h('small', {}, [nightPrice(e), e.vipOnly ? t('VIP uniquement', 'VIP only') : ''].filter(Boolean).join(' · '))))))) : null;
 
     // Every category on one page; the sticky tabs jump to a category and follow the scroll.
     let search = '';
@@ -629,7 +679,7 @@ async function renderGuest(root, route, query, ctl) {
       }
     });
 
-    page.append(hero, h('main', { class: 'gx-main' }, panel, closed, featured, reviewsStrip, nav, listEl,
+    page.append(hero, h('main', { class: 'gx-main' }, panel, closed, nights, featured, reviewsStrip, nav, listEl,
       h('footer', { class: 'gx-foot' }, h('p', {}, t('Commande en ligne propulsée par Sika', 'Online ordering by Sika')))), bar);
     drawAll();
     redraw = drawAll;
@@ -1282,8 +1332,10 @@ async function renderGuest(root, route, query, ctl) {
                 photo ? h('span', { class: 'gx-row-thumb' }, h('img', { src: photo, alt: '', loading: 'lazy' }), h('i', {}, `${i.qty}×`)) : h('span', { class: 'gx-qty' }, `${i.qty}×`),
                 h('div', {}, h('b', {}, i.name), i.note ? h('div', { class: 'qr-line-note' }, i.note) : null,
                   o.status !== 'cancelled' && !o.awaitingPayment && !done ? h('span', { class: `qr-item-status s-${i.status}` }, i.status === 'ready' ? '✓ ' : null, forPrep({ prep: DRINKS.has(productById.get(i.productId)?.kind) ? 'bar' : '' }, t(...ITEM_STATUS[i.status] || ['', '']))) : null)),
-              h('div', { class: 'gx-row-side' }, h('b', {}, fmtMoney(i.qty * i.unitPrice))));
+              h('div', { class: 'gx-row-side' }, h('b', {}, fmtMoney(i.qty * i.unitPrice)),
+                i.off ? h('small', { class: 'gx-cut' }, `${cutLabel(i.discount, i.qty)} − ${fmtMoney(i.off)}`) : null));
           }),
+          o.discount?.amount ? h('div', { class: 'gx-row' }, h('span', {}, cutLabel(o.discount)), h('b', { class: 'gx-cut' }, `− ${fmtMoney(o.discount.amount)}`)) : null,
           o.delivery ? h('div', { class: 'gx-row' }, h('span', {}, [t('Livraison', 'Delivery'), o.delivery.zone || (o.delivery.distanceKm ? `~${fmtKm(o.delivery.distanceKm)}` : '')].filter(Boolean).join(' · ')), h('b', {}, o.delivery.fee ? fmtMoney(o.delivery.fee) : t('Offerte', 'Free'))) : null,
           h('div', { class: 'gx-row gx-row-total' }, h('span', {}, t('Total', 'Total')), h('b', {}, fmtMoney(o.total)))),
         // "Paiement": how, where it stands, how much.

@@ -1,5 +1,5 @@
 // SIKA SUITE — client bootstrap, hash router and application shell.
-import { state, get, post, setToken, setLang, t, lbl, ROLE_LABEL } from './core.js';
+import { state, get, post, put, setToken, setLang, t, lbl, ROLE_LABEL } from './core.js';
 import { h, icon, toast, clear, langSwitch, openModal, sikaBrand } from './ui.js';
 import { renderLanding } from './views/landing.js';
 import { renderAuth } from './views/auth.js';
@@ -10,12 +10,18 @@ import { renderAuth } from './views/auth.js';
 import { renderPublicQr, renderPublicVenue, tableScanned } from './views/qr-public.js';
 import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
-import { hospitalityPage } from './views/hospitality.js';
+import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
-import { supervisionPage, membersPage, settingsPage } from './views/admin.js';
+import { settingsPage } from './views/admin.js';
+import { supervisionPage } from './views/supervision.js';
 import { appearancePage } from './views/appearance.js';
 import { sitesPage } from './views/sites.js';
+import { phoneInput, showPhone } from './phone.js';
+import { teamPage, screensPage } from './views/team.js';
+import { accountingPage } from './views/accounting.js';
+import { setupPage, screenMenu, watchScreen, wasScreen, modeName } from './screen.js';
 import { platformPage } from './views/platform.js';
+import { watchTickets } from './tickets.js';
 import { startAlerts, stopAlerts, applyBadges, soundOn, setSound } from './alerts.js';
 import { registerWorker, syncPush, forgetSync, currentEndpoint, pushSwitch } from './push.js';
 import { installButton, isInstalled } from './install.js';
@@ -87,18 +93,84 @@ function lifecycle() {
 function moduleById(id) { return state.meta?.modules.find((m) => m.id === id) || null; }
 
 /* ---------- Application shell ---------- */
+/** A shared screen (screen.js): the screens of its mode one tap away, no menu and no account. */
+function screenShell(activeMod, activePage) {
+  const { meta } = state;
+  const m = meta.modules[0];
+  const labels = { plan: t('Tables', 'Tables'), watch: t('En préparation', 'In preparation'), bar: t('À préparer', 'To prepare'), cashier: t('Caisse', 'Till'), kitchen: t('Cuisine', 'Kitchen') };
+  const tabs = () => (NAV[m.id] || []).filter((x) => x.page !== 'pos' && labels[x.page] && canOpen(m, x.page, meta.user.perms)).map((x) =>
+    h('a', { class: `tab${activePage === x.page ? ' active' : ''}`, href: `#/app/${m.id}/${x.page}`, 'aria-current': activePage === x.page ? 'page' : null }, icon(x.icon), h('span', {}, labels[x.page])));
+  const list = tabs();
+  const tabbar = list.length > 1 ? h('nav', { class: 'tabbar', 'aria-label': t('Raccourcis', 'Shortcuts') }, ...list) : null;
+  const inner = activePage === 'pos';
+  markDepth(inner);
+  const content = h('div', { class: 'content', id: 'content' });
+  root.dataset.view = 'app';
+  barColor('#FFFFFF');
+  clear(root).append(h('div', { class: `shell screen-shell${tabbar ? ' has-tabbar' : ''}` }, h('div', { class: 'main' },
+    h('header', { class: 'topbar' },
+      h('div', { class: 'title' },
+        inner ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour aux tables', 'Back to the tables'), onclick: goBack }, icon('arrowLeft')) : null,
+        h('h1', {}, labels[activePage] || pageTitle(activeMod, activePage))),
+      tabbar ? h('nav', { class: 'screen-tabs', 'aria-label': t('Écrans', 'Screens') }, ...tabs()) : null,
+      h('button', { class: 'screen-chip', type: 'button', 'aria-label': t('Réglages de cet écran', 'Settings of this screen'), onclick: () => screenMenu({ rerender, refreshMeta, go }) },
+        h('span', {}, h('b', {}, meta.screen.name), h('small', {}, modeName(meta.screen.mode))), icon('gear'))),
+    content)), tabbar);
+  startAlerts(meta, activePage);
+  watchTickets(meta, activePage);
+  startOffline();
+  applyBadges();
+  watchScreen({ home: () => redirect('/app'), rerender, refreshMeta });
+  return content;
+}
+
+// Categories of the menu left open (kept while the app is open: the menu is rebuilt on every page).
+let openGroups = new Set();
+let activeGroup = null;
+/**
+ * The categories of the menu, folded under an arrow. The one of the current screen is open; going to
+ * a screen of another category closes the rest, so the menu stays short. A menu of a few screens
+ * (rider, accountant…) has nothing to fold.
+ */
+function sideGroups(groups) {
+  const isCurrent = (g) => g.links.some((a) => a.classList.contains('active'));
+  if (groups.reduce((n, g) => n + g.links.length, 0) <= 8) {
+    return groups.map((g) => h('div', { class: 'side-group open' }, h('div', { class: 'side-section' }, g.title), ...g.links));
+  }
+  const current = (groups.find(isCurrent) || groups[0]).id;
+  if (current !== activeGroup) { activeGroup = current; openGroups = new Set([current]); }
+  return groups.map((g, i) => {
+    const body = h('div', { class: 'side-fold', id: `side-group-${i}` }, h('div', {}, ...g.links));
+    const head = h('button', { class: 'side-section', type: 'button', 'aria-controls': body.id, onclick: () => {
+      if (!openGroups.delete(g.id)) openGroups.add(g.id);
+      draw();
+    } }, h('span', { class: 'side-title' }, g.title), icon('next'));
+    const el = h('div', { class: `side-group${isCurrent(g) ? ' current' : ''}` }, head, body);
+    const draw = () => {
+      const open = openGroups.has(g.id);
+      el.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', String(open));
+      body.inert = !open;
+    };
+    draw();
+    return el;
+  });
+}
+
 function shell(activeMod, activePage) {
+  if (state.meta.screen) return screenShell(activeMod, activePage);
   const meta = state.meta;
   const user = meta.user;
   const company = meta.company;
+  const inService = user.role !== 'accountant';
   const sidebar = h('aside', { class: 'sidebar', id: 'sidebar', 'aria-label': t('Navigation', 'Navigation') });
-  const navItems = [];
+  const groups = []; // [{ id, title, links }]: a category is shown only if one of its screens is
 
   for (const m of meta.modules) {
-    navItems.push(h('div', { class: 'side-section' }, lbl(m.name) || m.name.fr));
-    let pendingSection = null; // a section title is shown only if one of its screens is
+    let group = { id: m.id, title: lbl(m.name) || m.name.fr, links: [] };
+    groups.push(group);
     for (const item of NAV[m.id] || []) {
-      if (item.section) { pendingSection = h('div', { class: 'side-section', style: { paddingTop: '.5rem', textTransform: 'none', letterSpacing: '0', fontSize: '.78rem' } }, lbl(item.section)); continue; }
+      if (item.section) { groups.push(group = { id: `${m.id}:${item.section.fr}`, title: lbl(item.section), links: [] }); continue; }
       if (item.need && !canUse(user.perms, item.need)) continue;
       if (!shownFor(item)) continue;
       const key = item.coll || item.page;
@@ -106,10 +178,9 @@ function shell(activeMod, activePage) {
         const def = m.collections[item.coll];
         if (!def || !def.canRead) continue;
       }
-      if (pendingSection) { navItems.push(pendingSection); pendingSection = null; }
       const isActive = activeMod === m.id && activePage === key;
       const lockedFeature = item.coll ? m.collections[item.coll].locked?.feature : (item.feature && !hasFeature(item.feature) ? item.feature : null);
-      navItems.push(h('a', {
+      group.links.push(h('a', {
         class: `side-link${isActive ? ' active' : ''}${lockedFeature ? ' locked' : ''}`,
         href: `#/app/${m.id}/${key}`,
         'aria-current': isActive ? 'page' : null,
@@ -119,13 +190,13 @@ function shell(activeMod, activePage) {
   }
 
   const adminLinks = [];
-  if (user.perms.includes('*') || user.perms.includes('core.supervise')) {
+  if (user.teamOnly) {
+    // Sika team account: only the platform space, no venue screens.
+  } else if (user.perms.includes('*') || user.perms.includes('core.supervise')) {
     adminLinks.push(navLink('admin', 'supervision', { fr: 'Supervision à distance', en: 'Remote supervision' }, 'eye', activeMod, activePage, 'supervision'));
   }
-  if (user.perms.includes('*') || user.perms.includes('core.users')) {
-    adminLinks.push(navLink('admin', 'members', { fr: 'Équipe & rôles', en: 'Team & roles' }, 'users', activeMod, activePage));
-  }
-  if (user.perms.includes('*') || user.perms.includes('core.settings')) {
+  if (!user.teamOnly && (user.perms.includes('*') || user.perms.includes('core.settings'))) {
+    adminLinks.push(navLink('admin', 'screens', { fr: 'Écrans', en: 'Screens' }, 'mobile', activeMod, activePage));
     adminLinks.push(navLink('admin', 'settings', { fr: 'Mon établissement', en: 'My venue' }, 'gear', activeMod, activePage));
     adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
     adminLinks.push(navLink('admin', 'subscription', { fr: 'Mon abonnement', en: 'My subscription' }, 'sparkle', activeMod, activePage));
@@ -133,29 +204,27 @@ function shell(activeMod, activePage) {
   if (user.superAdmin) {
     adminLinks.push(navLink('admin', 'platform', { fr: 'Espace plateforme', en: 'Platform space' }, 'shield', activeMod, activePage));
   }
-  if (user.role === 'owner') {
+  if (user.role === 'owner' && !user.teamOnly) {
     adminLinks.push(navLink('admin', 'sites', { fr: 'Mes établissements', en: 'My venues' }, 'building', activeMod, activePage, 'multi_site'));
   }
-  if (adminLinks.length) {
-    navItems.push(h('div', { class: 'side-section' }, t('Administration', 'Administration')));
-    navItems.push(...adminLinks);
-  }
+  groups.push({ id: 'admin', title: user.teamOnly ? t('Administration Sika', 'Sika administration') : t('Administration', 'Administration'), links: adminLinks });
 
   clear(sidebar).append(
     sikaBrand('#/app'),
-    h('div', { class: 'side-company' }, h('b', {}, company.name), h('small', {}, `${lbl(ROLE_LABEL[user.role]) || user.role} · ${company.currency}`),
+    h('div', { class: 'side-company' }, h('b', {}, company.name), h('small', {}, user.teamOnly ? t('Gestion du site Sika', 'Sika site management') : `${lbl(ROLE_LABEL[user.role]) || user.role} · ${company.currency}`),
       (meta.sites || []).length > 1 ? siteSwitch(meta.sites) : null),
-    h('nav', { 'aria-label': t('Modules', 'Modules') }, ...navItems),
+    h('nav', { 'aria-label': t('Modules', 'Modules') }, ...sideGroups(groups.filter((g) => g.links.length))),
     h('div', { class: 'side-foot' },
       // On a phone the language choice lives here, to leave the top bar to the page title.
       installButton(),
       h('div', { class: 'side-lang' }, h('span', { class: 'muted small' }, t('Langue', 'Language')), langSwitch((code) => { setLang(code); rerender(); })),
       // Live alerts (new QR order, dish ready, payment to check…): the chime can be muted here.
-      h('label', { class: 'check side-sound' },
+      // None of it concerns the accountant.
+      inService ? h('label', { class: 'check side-sound' },
         h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }),
-        icon('bell'), t('Sons des alertes', 'Alert sounds')),
+        icon('bell'), t('Sons des alertes', 'Alert sounds')) : null,
       // Real notifications on this phone, even locked (see push.js).
-      pushSwitch(),
+      inService ? pushSwitch() : null,
       // The help pages (docs-site/): a separate site, opened beside the app.
       h('a', { class: 'side-help', href: '/docs/index.html', target: '_blank', rel: 'noopener' }, icon('doc'), t('Aide', 'Help')),
       h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
@@ -198,7 +267,7 @@ function shell(activeMod, activePage) {
         h('h1', {}, title)),
       h('div', { class: 'gap' },
         langSwitch((code) => { setLang(code); rerender(); }),
-        h('div', { class: 'user-chip', title: user.email }, h('span', { class: 'avatar' }, initials(user.name)), h('span', { class: 'name' }, user.name)))),
+        h('div', { class: 'user-chip', title: showPhone(user.phone) || user.email }, h('span', { class: 'avatar' }, initials(user.name)), h('span', { class: 'name' }, user.name)))),
     content);
 
   root.dataset.view = 'app';
@@ -210,7 +279,7 @@ function shell(activeMod, activePage) {
   sidebar.addEventListener('scroll', () => { sideScroll = sidebar.scrollTop; }, { passive: true });
   const banner = state.meta.company?.demo ? demoBanner() : activePage === 'subscription' ? null : subscriptionBanner();
   if (banner) content.before(banner);
-  startAlerts(meta, activePage);
+  if (inService) { startAlerts(meta, activePage); watchTickets(meta, activePage); }
   syncPush(meta);
   startOffline();
   applyBadges();
@@ -321,7 +390,7 @@ function navLink(mod, page, label, iconName, activeMod, activePage, feature) {
 const planTag = (feature) => h('span', { class: 'plan-tag', title: t('Non inclus dans votre offre', 'Not in your plan') }, icon('lock'), planLabel(planNeeded(feature)));
 
 function pageTitle(mod, page) {
-  if (mod === 'admin') return { supervision: t('Supervision à distance', 'Remote supervision'), members: t('Équipe & rôles', 'Team & roles'), settings: t('Mon établissement', 'My venue'), appearance: t('Apparence', 'Appearance'), subscription: t('Mon abonnement', 'My subscription'), sites: t('Mes établissements', 'My venues'), platform: t('Espace plateforme', 'Platform space') }[page] || '';
+  if (mod === 'admin') return { supervision: t('Supervision à distance', 'Remote supervision'), screens: t('Écrans', 'Screens'), settings: t('Mon établissement', 'My venue'), appearance: t('Apparence', 'Appearance'), subscription: t('Mon abonnement', 'My subscription'), sites: t('Mes établissements', 'My venues'), platform: t('Espace plateforme', 'Platform space') }[page] || '';
   const m = moduleById(mod);
   const nav = (NAV[mod] || []).find((i) => (i.coll || i.page) === page);
   if (nav?.coll && m?.collections[nav.coll]) return lbl(m.collections[nav.coll].label);
@@ -334,13 +403,18 @@ function pageTitle(mod, page) {
  * screen (the thumb's reach); everything else stays in the "Menu" tab. Which screens depends on
  * the role: the owner gets home / tables / order / kitchen or bar, a cook gets the kitchen, and so on.
  * Kitchen or bar first follows the venue: a restaurant has its kitchen, a bar and a nightclub their
- * bar, a lounge with a kitchen has both side by side (one tab more).
+ * bar, a restaurant or a lounge with a kitchen has both side by side (one tab more).
  */
+const ACCOUNT_TABS = ['acc', 'acc-sales', 'acc-payments', 'acc-expenses']; // the accountant's
 const TAB_ORDER = {
-  kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins'],
-  barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins'],
+  kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
+  barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
 };
 const TAB_LABELS = {
+  acc: { fr: 'Résumé', en: 'Summary' },
+  'acc-sales': { fr: 'Ventes', en: 'Sales' },
+  'acc-payments': { fr: 'Encaissé', en: 'Received' },
+  'acc-expenses': { fr: 'Dépenses', en: 'Expenses' },
   dashboard: { fr: 'Accueil', en: 'Home' },
   plan: { fr: 'Tables', en: 'Tables' },
   pos: { fr: 'Commande', en: 'Order' },
@@ -359,7 +433,7 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   const perms = meta.user.perms;
   const tabs = [];
   const type = meta.company?.profile?.type;
-  const both = type === 'lounge' && canOpen(m, 'kitchen', perms) && canOpen(m, 'bar', perms);
+  const both = (type === 'lounge' || type === 'restaurant') && canOpen(m, 'kitchen', perms) && canOpen(m, 'bar', perms);
   const max = both ? 5 : 4;
   for (const key of TAB_ORDER[type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
     if (tabs.length === max) break;
@@ -430,6 +504,29 @@ function forcePasswordChange() {
   });
 }
 
+/** Accounts made with an e-mail add their number: it opens the account from then on. */
+const needsPhone = ({ user, company }) => !user.phone && !user.teamOnly && !company?.demo && !state.meta.screen && ['owner', 'admin', 'manager'].includes(user.role) && !sessionStorage.getItem('sika_phone_later');
+function askPhone() {
+  if (document.querySelector('.modal-overlay')) return;
+  const phone = phoneInput('', { autocomplete: 'tel' });
+  const err = h('p', { class: 'small', role: 'alert', style: { color: 'var(--danger)', margin: 0 } });
+  const m = openModal({
+    title: t('Votre numéro de téléphone', 'Your phone number'),
+    body: h('div', { class: 'stack' }, h('p', { class: 'muted', style: { margin: 0 } }, t('Il remplace l’e-mail pour vous connecter. Votre mot de passe ne change pas.', 'It replaces the email to sign in. Your password does not change.')), phone.node, err),
+    actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Plus tard', 'Later')),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+        err.textContent = '';
+        try {
+          const u = await put(`/api/members/${state.meta.user.id}`, { phone: phone.value() });
+          state.meta.user.phone = u.phone;
+          m.close();
+          toast(t('Numéro enregistré', 'Number saved'));
+        } catch (e) { err.textContent = e.message; }
+      } }, t('Enregistrer', 'Save'))],
+    onClose: () => sessionStorage.setItem('sika_phone_later', '1'),
+  });
+}
+
 async function route() {
   runCleanups();
   // A table QR code (/t/…) or a venue's short address (/r/…) opened without the server's redirect
@@ -486,6 +583,13 @@ async function route() {
     return;
   }
 
+  // The POS or tablet of the venue that becomes a shared screen.
+  if (first === 'ecran') {
+    if (state.token && localStorage.getItem('sika_screen') && (state.meta ? state.meta.screen : true)) return redirect('/app');
+    root.dataset.view = 'auth';
+    return setupPage(root, { go, rerender, refreshMeta });
+  }
+
   if (first === 'login' || first === 'register') {
     if (state.token) return redirect('/app');
     root.dataset.view = 'auth';
@@ -493,7 +597,7 @@ async function route() {
   }
 
   if (first !== 'app' && first !== 'admin') return redirect('/');
-  if (!state.token) return redirect('/login');
+  if (!state.token) return redirect(wasScreen() ? '/ecran' : '/login');
 
   if (!state.meta) {
     try { await refreshMeta(); } catch (err) {
@@ -503,6 +607,10 @@ async function route() {
     }
   }
   if (state.meta.user.mustChangePassword) setTimeout(forcePasswordChange, 50);
+  else if (needsPhone(state.meta)) setTimeout(askPhone, 50);
+
+  // Sika team account: the platform space is its only page.
+  if (state.meta.user.teamOnly && !(first === 'admin' && parts[1] === 'platform')) return redirect('/admin/platform');
 
   // /app → first module; /app/:mod → dashboard
   if (first === 'app') {
@@ -535,16 +643,16 @@ async function route() {
   const page = parts[1] || 'supervision';
   const perms = state.meta.user.perms;
   const has = (p) => perms.includes('*') || perms.includes(p);
-  const ADMIN_NEED = { supervision: () => has('core.supervise'), members: () => has('core.users'), settings: () => has('core.settings'),
+  const ADMIN_NEED = { supervision: () => has('core.supervise'), settings: () => has('core.settings'), screens: () => has('core.settings'),
     appearance: () => has('core.settings'), subscription: () => has('core.settings'), sites: () => state.meta.user.role === 'owner', platform: () => !!state.meta.user.superAdmin };
   if (!ADMIN_NEED[page]?.()) return redirect('/app');
   const content = shell('admin', page);
   const ctxBase = { content, ctl, query, rerender, go, user: state.meta.user, company: state.meta.company };
   if (page === 'supervision') return hasFeature('supervision') ? supervisionPage({ ...ctxBase }) : lockedPage(content, 'supervision');
   if (page === 'subscription') return subscriptionPage({ ...ctxBase, refreshMeta });
-  if (page === 'members') return membersPage({ ...ctxBase });
   if (page === 'sites') return sitesPage({ ...ctxBase, refreshMeta });
   if (page === 'platform') return platformPage({ ...ctxBase });
+  if (page === 'screens') return screensPage({ ...ctxBase, refreshMeta });
   if (page === 'settings') return settingsPage({ ...ctxBase, refreshMeta });
   if (page === 'appearance') return appearancePage({ ...ctxBase, refreshMeta });
   return content.append(h('div', { class: 'empty' }, t('Page introuvable', 'Page not found')));
@@ -556,9 +664,11 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const navItem = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
   const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
   if (locked) return lockedPage(content, locked);
-  const hasCustom = ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
+  const hasCustom = ['dashboard', 'plan', 'pos', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);
+  if (page.startsWith('acc')) return accountingPage(ctx);
+  if (page === 'staff') return teamPage(ctx);
   if (mod.collections[page]) return crudPage(ctx);
   content.append(h('div', { class: 'empty' }, t('Page introuvable', 'Page not found')));
 }
@@ -569,7 +679,21 @@ window.addEventListener('unhandledrejection', (e) => {
   console.error(e.reason);
 });
 
-window.addEventListener('hashchange', () => route());
+window.addEventListener('hashchange', () => { if (!loadUpdate()) route(); });
+
+/**
+ * Sika was updated while this page was open: load the new one as soon as nothing is lost by it.
+ * On an account, when going to another screen; on a shared screen, left alone or not, within seconds.
+ */
+function loadUpdate() {
+  if (!state.outdated || !state.token || !/^#\/(app|admin)/.test(location.hash) || cartsWaiting() || document.querySelector('.modal-overlay')) return false;
+  state.outdated = false;
+  location.reload();
+  return true;
+}
+let touchedAt = 0;
+document.addEventListener('pointerdown', () => { touchedAt = Date.now(); }, { passive: true, capture: true });
+setInterval(() => { if (state.meta?.screen && Date.now() - touchedAt > 3000) loadUpdate(); }, 2000);
 // A venue's short address (/r/le-mbongui) opens its public page.
 {
   const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(location.pathname);

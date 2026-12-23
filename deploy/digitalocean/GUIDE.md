@@ -110,7 +110,7 @@ Déconnectez-vous puis reconnectez-vous : « Espace plateforme » apparaît dans
 dans le projet, et le projet est visible sur GitHub :
 
 - dans l'espace plateforme : ouvrir l'établissement, puis le compte, et créer un mot de passe provisoire ;
-- ou, connecté comme propriétaire : *Équipe & rôles* → la personne → *Nouveau mot de passe*.
+- ou, connecté comme propriétaire : *Équipe & codes PIN* → *Comptes de l’application* → la personne → *Nouveau mot de passe*.
 
 Un compte qui ne sert pas peut simplement être désactivé au même endroit.
 

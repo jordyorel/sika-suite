@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { newId, newToken, hashPassword } from './security.js';
+import { invoicePrefixOf } from './invoice-number.js';
 
 const MOD = 'bar';
 const S = (c) => `${MOD}_${c}`;
@@ -188,7 +189,7 @@ export function buildNightDemo(store, { imgDir, kind }) {
       if (!ev) continue;
       const date = localDay(day);
       eventOf[date] = ins('events', {
-        name: ev[1], date, ticketPrice: ev[2] || 0,
+        name: ev[1], date, time: kind === 'nightclub' ? '23:00' : '20:00', ticketPrice: ev[2] || 0,
         capacity: kind === 'nightclub' ? 450 : 0, vipOnly: false, status: back > 0 ? 'finished' : 'planned',
         description: kind === 'nightclub' ? 'DJ résidents, carrés VIP sur réservation.' : 'DJ et cocktails signature.',
       }, new Date(day.getTime() - 10 * 864e5));
@@ -249,7 +250,7 @@ export function buildNightDemo(store, { imgDir, kind }) {
         invoiceSeq += 1;
         const saved = ins('orders', order, opened);
         ins('invoices', {
-          number: `BAR-${closed.getFullYear()}-${String(invoiceSeq).padStart(6, '0')}`, orderId: saved.id, orderNumber: order.number, tableName: order.tableName,
+          number: `${invoicePrefixOf(company)}-${closed.getFullYear()}-${String(invoiceSeq).padStart(6, '0')}`, orderId: saved.id, orderNumber: order.number, tableName: order.tableName,
           customName: order.customerName, customer: { name: order.customerName, email: '', phone: '' },
           lines: items.map((i) => ({ name: i.name, qty: i.qty, unitPrice: i.unitPrice, total: i.qty * i.unitPrice })),
           subtotal, taxRate: 0, tax: 0, total: subtotal, payments: order.paid, change: 0, issuedAt: closed.toISOString(),

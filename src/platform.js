@@ -143,7 +143,7 @@ function activityOf(store, c) {
 }
 
 const userView = (u) => ({
-  id: u.id, name: u.name, email: u.email, role: u.role, active: u.active !== false, lastSeenAt: u.lastSeenAt || null,
+  id: u.id, name: u.name, phone: u.phone || '', email: u.email || '', role: u.role, active: u.active !== false, lastSeenAt: u.lastSeenAt || null,
   createdAt: u.createdAt, mustChangePassword: !!u.mustChangePassword, superAdmin: !!u.superAdmin,
 });
 
@@ -201,7 +201,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     const b = ctx.body || {};
     const password = b.password ? String(b.password) : tempPassword();
     const { company, user } = createVenue({
-      companyName: b.companyName, name: b.ownerName, email: b.ownerEmail, password, establishmentType: b.establishmentType,
+      companyName: b.companyName, name: b.ownerName, phone: b.phone, email: b.ownerEmail, password, establishmentType: b.establishmentType,
       currency: b.currency, trialDays: b.trialDays,
     });
     user.mustChangePassword = true;
@@ -210,7 +210,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
       email: str(b.ownerEmail, 120), city: str(b.city, 120), notes: str(b.notes, 3000), source: 'Créé par l’équipe Sika', createdAt: new Date().toISOString() };
     store._put('record', CLIENTS, profile, PLATFORM);
     if (b.phone) { company.phone = str(b.phone, 30); store.saveCompany(company); }
-    store.audit({ companyId: company.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.company_created', detail: `${company.name} · ${user.email}` });
+    store.audit({ companyId: company.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.company_created', detail: `${company.name} · ${user.phone || user.email}` });
     return new Reply(201, { id: company.id, name: company.name, owner: userView(user), password });
   });
 
@@ -225,7 +225,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     u.mustChangePassword = true;
     store.saveUser(u);
     store.deleteUserSessions(u.id); // old sessions stop working
-    store.audit({ companyId: u.companyId, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.password_reset', detail: u.email });
+    store.audit({ companyId: u.companyId, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.password_reset', detail: u.phone || u.email });
     return { user: userView(u), password };
   });
 
@@ -247,7 +247,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
       u.email = email;
     }
     store.saveUser(u);
-    store.audit({ companyId: u.companyId, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.user', detail: `${u.email}${u.active === false ? ' (bloqué)' : ''}` });
+    store.audit({ companyId: u.companyId, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.user', detail: `${u.phone || u.email}${u.active === false ? ' (bloqué)' : ''}` });
     return userView(u);
   });
 

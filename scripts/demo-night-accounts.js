@@ -1,7 +1,7 @@
 // Two test venues, made through the API of a running server (like "Le Mbongui"):
-//   « Le Lounge 242 »      lounge bar with a kitchen   proprietaire@lounge242.test / Lounge2026!
-//   « VIP Club Brazza »    nightclub (bar only, VIP, bottles)  proprietaire@vipclub.test / Club2026!
-// Each has its team (same password): gerant@, caisse@, barman@, serveur@, + cuisine@ (lounge).
+//   « Le Lounge 242 »      lounge bar with a kitchen          +242 06 900 20 01 / Lounge2026!
+//   « VIP Club Brazza »    nightclub (bar only, VIP, bottles)  +242 06 900 30 01 / Club2026!
+// Each has its team by name, and a manager's account (same password): +242 06 900 20 02, +242 06 900 30 02.
 // Usage: BASE=http://localhost:3000 node scripts/demo-night-accounts.js   (does nothing for a venue already there)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,10 @@ const nextDays = (weekdays, count) => { const out = []; for (let d = 0; out.leng
 
 const VENUES = [
   {
-    key: 'lounge', email: 'proprietaire@lounge242.test', domain: 'lounge242.test', password: 'Lounge2026!',
+    key: 'lounge', email: 'proprietaire@lounge242.test', phone: '+242 06 900 20 01', managerPhone: '+242 06 900 20 02', password: 'Lounge2026!',
     company: { companyName: 'Le Lounge 242', name: 'Rodrigue Massamba', establishmentType: 'lounge' },
     settings: { currency: 'XAF', address: 'Boulevard Denis Sassou Nguesso, Mpila, Brazzaville', phone: '+242 06 642 42 42', kitchen: true, hours: 'Mardi – dimanche, 17h – 2h', description: 'Lounge bar avec cuisine : grillades, cocktails signature, carrés VIP et DJ le week-end.' },
-    team: [['Grâce Malonga', 'gerant', 'manager'], ['Christ Nganga', 'caisse', 'cashier'], ['Junior Bakala', 'barman', 'barman'], ['Merveille Okemba', 'serveur', 'waiter'], ['Maman Pauline Bouesso', 'cuisine', 'kitchen']],
+    team: [['Grâce Malonga', 'manager'], ['Christ Nganga', 'cashier'], ['Junior Bakala', 'barman'], ['Merveille Okemba', 'server'], ['Maman Pauline Bouesso', 'cook']],
     categories: ['Grillades & tapas', 'Plats', 'Cocktails signature', 'Bières & softs', 'Bouteilles'],
     products: [
       ['Grillades & tapas', 'Brochettes de bœuf (×5)', 4000, 'food', 'brochettes', 'Viande de bœuf', 0.3], ['Grillades & tapas', 'Ailes de poulet pili-pili', 4500, 'food', 'demi-poulet'],
@@ -43,10 +43,10 @@ const VENUES = [
     events: [[[5], 'After-work du vendredi', 0], [[6], 'Samedi DJ Live', 0]],
   },
   {
-    key: 'club', email: 'proprietaire@vipclub.test', domain: 'vipclub.test', password: 'Club2026!',
+    key: 'club', email: 'proprietaire@vipclub.test', phone: '+242 06 900 30 01', managerPhone: '+242 06 900 30 02', password: 'Club2026!',
     company: { companyName: 'VIP Club Brazza', name: 'Hervé Tsiba', establishmentType: 'nightclub' },
     settings: { currency: 'XAF', address: 'Avenue de la Paix, Poto-Poto, Brazzaville', phone: '+242 06 777 24 24', hours: 'Jeudi – samedi, 23h – 5h', description: 'Boîte de nuit : DJ résidents, carrés VIP, service bouteilles.' },
-    team: [['Grâce Malonga', 'gerant', 'manager'], ['Christ Nganga', 'caisse', 'cashier'], ['Junior Bakala', 'barman', 'barman'], ['Merveille Okemba', 'serveur', 'waiter']],
+    team: [['Grâce Malonga', 'manager'], ['Christ Nganga', 'cashier'], ['Junior Bakala', 'barman'], ['Merveille Okemba', 'server']],
     categories: ['Bouteilles', 'Cocktails', 'Bières & softs', 'Shots'],
     products: [
       ['Bouteilles', 'Moët & Chandon Impérial', 120000, 'bottle', null, 'Moët Impérial 75 cl', 1], ['Bouteilles', 'Moët Ice Impérial', 150000, 'bottle'], ['Bouteilles', 'Veuve Clicquot', 140000, 'bottle'],
@@ -67,14 +67,14 @@ const NAMES = ['Arsène Mabiala', 'Bénédicte Ngoma', 'Christelle Okemba', 'Die
 for (const v of VENUES) {
   const existing = await call('POST', '/api/auth/login', { email: v.email, password: v.password }).catch(() => null);
   if (existing) { console.log(`${v.company.companyName} : déjà là (${v.email}).`); continue; }
-  const reg = await call('POST', '/api/auth/register', { ...v.company, email: v.email, password: v.password });
+  const reg = await call('POST', '/api/auth/register', { ...v.company, email: v.email, phone: v.phone, password: v.password });
   const T = reg.token;
   const M = '/api/m/bar';
   await call('PUT', '/api/company', { ...v.settings, mobileMoney: { mtn: { enabled: true, merchant: v.settings.phone, name: v.company.companyName.toUpperCase() }, airtel: { enabled: true, merchant: v.settings.phone.replace('06', '05'), name: v.company.companyName.toUpperCase() } } }, T);
-  const team = {};
-  for (const [name, local, role] of v.team) {
-    await call('POST', '/api/members', { name, email: `${local}@${v.domain}`, role, password: v.password }, T);
-    team[role] = (await call('POST', '/api/auth/login', { email: `${local}@${v.domain}`, password: v.password })).token;
+  // The team, by name; only the manager also has an account.
+  for (const [name, role] of v.team) {
+    if (role === 'manager') await call('POST', '/api/members', { name, phone: v.managerPhone, role, password: v.password }, T);
+    await call('POST', `${M}/staff`, { name, role, phone: '', active: true }, T);
   }
   const stock = {};
   for (const [name, unit, qty, minQty, unitCost] of v.stock) stock[name] = (await call('POST', `${M}/stock`, { name, unit, qty, minQty, unitCost, supplier: 'Cave du Plateau' }, T)).id;
@@ -98,21 +98,21 @@ for (const v of VENUES) {
     }
   }
   // Tables at work: one paid, others open.
-  const order = (table, items) => call('POST', `${M}/orders`, { tableId: tables[table], items: items.map(([name, qty]) => ({ productId: products[name].id, qty })) }, team.barman || T);
+  const order = (table, items) => call('POST', `${M}/orders`, { tableId: tables[table], items: items.map(([name, qty]) => ({ productId: products[name].id, qty })) }, T);
   if (v.key === 'lounge') {
     const a = await order('Table 2', [['Brochettes de bœuf (×5)', 2], ['Alloco', 2], ['Ngok 65 cl', 4]]);
-    await call('POST', `${M}/orders/${a.id}/pay`, { payments: [{ method: 'cash', amount: a.total }] }, team.cashier);
+    await call('POST', `${M}/orders/${a.id}/pay`, { payments: [{ method: 'cash', amount: a.total }] }, T);
     const vip = await order('Carré VIP 1', [['Moët & Chandon Impérial', 1], ['Mojito', 3]]);
-    await call('POST', `${M}/orders/${vip.id}/pay`, { payments: [{ method: 'mobile', provider: 'mtn', amount: vip.total }] }, team.cashier);
+    await call('POST', `${M}/orders/${vip.id}/pay`, { payments: [{ method: 'mobile', provider: 'mtn', amount: vip.total }] }, T);
     await order('Table 4', [['Poulet braisé entier', 1], ['Frites maison', 2], ['Mpila Sunset', 2]]);
     await order('Table 7', [['Primus 65 cl', 3], ['Beignets de poisson', 1]]);
     await order('Carré VIP 2', [['Hennessy VS', 1], ['Coca-Cola 33 cl', 4], ['Ailes de poulet pili-pili', 2]]);
   } else {
     const a = await order('Carré VIP 2', [['Moët & Chandon Impérial', 1]]);
-    await call('POST', `${M}/orders/${a.id}/pay`, { payments: [{ method: 'cash', amount: a.total }] }, team.cashier);
+    await call('POST', `${M}/orders/${a.id}/pay`, { payments: [{ method: 'cash', amount: a.total }] }, T);
     await order('Carré VIP 7', [['Moët Ice Impérial', 1], ['Hennessy VS', 1], ['Red Bull', 6]]);
     await order('Carré VIP 4', [['Johnnie Walker Black Label', 1], ['Coca-Cola 33 cl', 4]]);
     await order('Table 1', [['Heineken 33 cl', 4], ['Shot tequila', 4]]);
   }
-  console.log(`${v.company.companyName} : prêt. ${v.email} / ${v.password}`);
+  console.log(`${v.company.companyName} : prêt. ${v.phone} / ${v.password}`);
 }

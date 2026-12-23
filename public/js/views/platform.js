@@ -2,6 +2,7 @@
 // conversion), client files (contacts, accounts, passwords, activity), subscription invoices,
 // renewals to follow up with prepared reminders (WhatsApp / SMS / e-mail / call), reported
 // payments and the platform's payment details and prices.
+import { phoneInput, showPhone } from '../phone.js';
 import { get, put, post, del, t, fmtDate, fmtDateTime, isoDay, state } from '../core.js';
 import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, filePick, readImageField } from '../ui.js';
 import { barChart } from './hospitality.js';
@@ -144,9 +145,9 @@ async function remindDialog(c, onDone) {
 }
 
 /** Shows a temporary password once, with ready-to-send instructions. */
-function showPassword({ name, email, password, phone }) {
-  const text = t(`Bonjour ${name || ''},\n\nVoici votre accès Sika Suite :\nAdresse : ${state.meta?.publicUrl || location.origin}\nE-mail : ${email}\nMot de passe provisoire : ${password}\n\nVous choisirez votre propre mot de passe à la première connexion.\n\nL’équipe Sika`,
-    `Hello ${name || ''},\n\nHere is your Sika Suite access:\nAddress: ${state.meta?.publicUrl || location.origin}\nEmail: ${email}\nTemporary password: ${password}\n\nYou will choose your own password at first sign-in.\n\nThe Sika team`);
+function showPassword({ name, login, email, password, phone }) {
+  const text = t(`Bonjour ${name || ''},\n\nVoici votre accès Sika Suite :\nAdresse : ${state.meta?.publicUrl || location.origin}\nIdentifiant : ${login}\nMot de passe provisoire : ${password}\n\nVous choisirez votre propre mot de passe à la première connexion.\n\nL’équipe Sika`,
+    `Hello ${name || ''},\n\nHere is your Sika Suite access:\nAddress: ${state.meta?.publicUrl || location.origin}\nLogin: ${login}\nTemporary password: ${password}\n\nYou will choose your own password at first sign-in.\n\nThe Sika team`);
   openModal({
     title: t('Mot de passe provisoire', 'Temporary password'),
     body: h('div', { class: 'stack' },
@@ -174,7 +175,6 @@ export async function platformPage({ content, query }) {
   };
   const out = h('div', { class: 'stack' }, loading());
   content.append(pageHead(t('Espace plateforme', 'Platform space'),
-    t('Vos clients, leurs abonnements, factures et relances. Réservé à l’équipe Sika.', 'Your clients, their subscriptions, invoices and reminders. Sika team only.'),
     h('button', { class: 'btn btn-primary', type: 'button', onclick: () => newClient() }, icon('plus'), t('Nouveau client', 'New client'))),
   h('div', { class: 'pf-tabs' }, h('div', { class: 'segmented' }, ...Object.entries(TABS).map(([k, l]) =>
     h('button', { class: `seg${(tab === k || (tab === 'client' && k === 'venues')) ? ' on' : ''}`, type: 'button', onclick: () => go({ tab: k }) }, l)))), out);
@@ -286,7 +286,7 @@ export async function platformPage({ content, query }) {
   /* ---------------------------------------------------------------- clients */
   async function venues() {
     const list = await get('/api/platform/companies');
-    const search = h('input', { type: 'search', placeholder: t('Rechercher un établissement, un e-mail, une référence…', 'Search a venue, an email, a reference…'), oninput: () => draw() });
+    const search = h('input', { type: 'search', placeholder: t('Rechercher un établissement, un numéro, une référence…', 'Search a venue, a number, a reference…'), oninput: () => draw() });
     let filter = 'all';
     const filters = { all: t('Tous', 'All'), trial: t('Essai', 'Trial'), active: t('Payés', 'Paid'), late: t('À relancer', 'To remind') };
     const seg = h('div', { class: 'segmented' });
@@ -296,10 +296,10 @@ export async function platformPage({ content, query }) {
     const host = h('div');
     function draw() {
       const q = search.value.trim().toLowerCase();
-      const rows = list.filter((c) => match(c, filter) && (!q || `${c.name} ${c.owner?.email || ''} ${c.owner?.name || ''} ${c.reference}`.toLowerCase().includes(q)));
+      const rows = list.filter((c) => match(c, filter) && (!q || `${c.name} ${c.owner?.phone || ''} ${c.owner?.email || ''} ${c.owner?.name || ''} ${c.reference}`.toLowerCase().includes(q)));
       clear(host).append(rows.length ? table([
         { label: t('Établissement', 'Venue'), render: (c) => h('a', { href: `#/admin/platform?tab=client&id=${c.id}`, class: 'pf-link' }, h('b', {}, c.name), h('div', { class: 'small muted' }, `${TYPE_LABEL[c.establishmentType] || c.establishmentType} · ${c.reference}`)) },
-        { label: t('Propriétaire', 'Owner'), render: (c) => (c.owner ? h('div', {}, c.owner.name, h('div', { class: 'small muted' }, c.owner.email)) : '—') },
+        { label: t('Propriétaire', 'Owner'), render: (c) => (c.owner ? h('div', {}, c.owner.name, h('div', { class: 'small muted' }, showPhone(c.owner.phone) || c.owner.email)) : '—') },
         { label: t('Offre', 'Plan'), render: (c) => PLAN_LABEL[c.subscription.plan] || c.subscription.plan },
         { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription),
           c.subscription.requestedPlan ? badge(t(`Demande : ${PLAN_LABEL[c.subscription.requestedPlan]}`, `Asks: ${PLAN_LABEL[c.subscription.requestedPlan]}`), 'warn') : null) },
@@ -320,12 +320,11 @@ export async function platformPage({ content, query }) {
       companyName: h('input', { required: true, placeholder: t('ex. Chez Mami', 'e.g. Chez Mami') }),
       establishmentType: h('select', {}, ...Object.entries(TYPE_LABEL).map(([v, l]) => h('option', { value: v }, l))),
       ownerName: h('input', { placeholder: t('Nom et prénom', 'Full name') }),
-      ownerEmail: h('input', { type: 'email', placeholder: 'proprietaire@exemple.com' }),
-      phone: h('input', { placeholder: t('Téléphone / WhatsApp (ex. 242 06 …)', 'Phone / WhatsApp') }),
       city: h('input', { placeholder: t('Ville', 'City') }),
       currency: h('select', {}, ...['XAF', 'XOF', 'CDF', 'EUR', 'USD'].map((c) => h('option', { value: c }, c))),
       trialDays: h('input', { type: 'number', min: 1, max: 90, value: 7 }),
     };
+    const phone = phoneInput();
     const lab = (l, el) => h('label', {}, l, el);
     const m = openModal({
       title: t('Nouveau client', 'New client'),
@@ -333,19 +332,19 @@ export async function platformPage({ content, query }) {
         h('p', { class: 'small muted', style: { margin: 0 } }, t('Crée l’établissement et le compte du propriétaire avec un mot de passe provisoire, que vous lui envoyez ensuite.',
           'Creates the venue and the owner account with a temporary password that you then send them.')),
         h('div', { class: 'form-row' }, lab(t('Établissement', 'Venue'), f.companyName), lab(t('Type', 'Type'), f.establishmentType)),
-        h('div', { class: 'form-row' }, lab(t('Propriétaire', 'Owner'), f.ownerName), lab('E-mail', f.ownerEmail)),
-        h('div', { class: 'form-row' }, lab(t('Téléphone', 'Phone'), f.phone), lab(t('Ville', 'City'), f.city)),
+        h('div', { class: 'form-row' }, lab(t('Propriétaire', 'Owner'), f.ownerName), lab(t('Ville', 'City'), f.city)),
+        h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Téléphone / WhatsApp (son identifiant)', 'Phone / WhatsApp (their login)')), phone.node),
         h('div', { class: 'form-row' }, lab(t('Devise', 'Currency'), f.currency), lab(t('Jours d’essai', 'Trial days'), f.trialDays))),
       actions: [
         h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Annuler', 'Cancel')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
           try {
-            const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+            const body = { ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), phone: phone.value() };
             const res = await post('/api/platform/companies', body);
             m.close();
             go({ tab: 'client', id: res.id });
             // After the page change (which closes open windows), show the password once.
-            setTimeout(() => showPassword({ name: res.owner.name, email: res.owner.email, password: res.password, phone: body.phone }), 600);
+            setTimeout(() => showPassword({ name: res.owner.name, login: showPhone(res.owner.phone), password: res.password, phone: body.phone }), 600);
           } catch (err) { toastError(err); }
         } }, t('Créer le client', 'Create client')),
       ],
@@ -378,7 +377,7 @@ export async function platformPage({ content, query }) {
       h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
         const ok = await confirmDialog(t(`Créer un mot de passe provisoire pour ${u.name} ? L’ancien ne fonctionnera plus et ses sessions seront fermées.`, `Create a temporary password for ${u.name}? The old one stops working and sessions are closed.`), { okLabel: t('Réinitialiser', 'Reset'), danger: false });
         if (!ok) return;
-        try { const r = await post(`/api/platform/users/${u.id}/reset-password`); showPassword({ name: u.name, email: u.email, password: r.password, phone: u.role === 'owner' ? dueInfo.phone : '' }); load(); } catch (err) { toastError(err); }
+        try { const r = await post(`/api/platform/users/${u.id}/reset-password`); showPassword({ name: u.name, login: showPhone(u.phone) || u.email, email: u.email, password: r.password, phone: u.phone || (u.role === 'owner' ? dueInfo.phone : '') }); load(); } catch (err) { toastError(err); }
       } }, icon('lock'), t('Mot de passe', 'Password')),
       h('button', { class: `btn btn-sm${u.active ? ' btn-danger' : ''}`, type: 'button', onclick: async () => {
         if (u.active && !(await confirmDialog(t(`Bloquer l’accès de ${u.name} ? Il sera déconnecté tout de suite.`, `Block ${u.name}’s access? They are signed out at once.`), { okLabel: t('Bloquer', 'Block') }))) return;
@@ -433,7 +432,7 @@ export async function platformPage({ content, query }) {
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Comptes et accès', 'Accounts and access'))),
         table([
           { label: t('Nom', 'Name'), render: (u) => h('div', {}, h('b', {}, u.name), u.mustChangePassword ? h('div', { class: 'small pf-urgent' }, t('mot de passe provisoire', 'temporary password')) : null) },
-          { label: 'E-mail', render: (u) => u.email },
+          { label: t('Identifiant', 'Login'), render: (u) => showPhone(u.phone) || u.email },
           { label: t('Rôle', 'Role'), render: (u) => ROLE[u.role] || u.role },
           { label: t('Dernière connexion', 'Last seen'), render: (u) => (u.lastSeenAt ? fmtDateTime(u.lastSeenAt) : '—') },
           { label: t('Accès', 'Access'), render: (u) => (u.active ? badge(t('Actif', 'Active'), 'ok') : badge(t('Bloqué', 'Blocked'), 'danger')) },

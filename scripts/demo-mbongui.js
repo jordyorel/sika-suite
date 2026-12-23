@@ -1,12 +1,15 @@
 // Builds the "Le Mbongui" demo restaurant (Brazzaville): menu with photos, stock, 13 tables,
 // staff accounts, no sales. Usage: npm run demo   (env: SIKA_DB; stop the server first).
-// Accounts (password Mbongui2026): proprietaire@, gerante@, caisse@, serveuse@, serveur@, cuisine@, livreur@lembongui.test
+// Accounts (password Mbongui2026): proprietaire@lembongui.test (+242 06 900 10 01), manager +242 06 900 10 02, rider +242 06 900 10 03
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../src/db.js';
 import { createApp } from '../src/app.js';
+import { phoneKey } from '../src/accounts.js';
+
+const RIDER = '+242 06 900 10 03';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DB = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
@@ -48,15 +51,15 @@ if (existing) {
     if (!Object.values(me.mobileMoney || {}).some((m) => m.enabled)) patchOnline.mobileMoney = ONLINE.mobileMoney;
     if (me.online?.enabled) delete patchOnline.online;
     if (Object.keys(patchOnline).length) await call('PUT', '/api/company', patchOnline, tok);
-    if (!store.getUserByEmail('livreur@lembongui.test')) await call('POST', '/api/members', { name: 'Junior Moukoko', email: 'livreur@lembongui.test', role: 'driver', password: PASS }, tok);
-    console.log('Le Mbongui existe déjà : commande en ligne activée (/r/le-mbongui) et compte livreur@lembongui.test ajouté (mot de passe Mbongui2026).');
+    if (!store.getUserByEmail('livreur@lembongui.test') && !store.getUserByPhone(phoneKey(RIDER))) await call('POST', '/api/members', { name: 'Junior Moukoko', phone: RIDER, role: 'driver', password: PASS }, tok);
+    console.log(`Le Mbongui existe déjà : commande en ligne activée (/r/le-mbongui), compte livreur ${RIDER} (mot de passe Mbongui2026).`);
   }
   server.close();
   store.close();
   process.exit(0);
 }
 
-const reg = await call('POST', '/api/auth/register', { companyName: 'Le Mbongui', name: 'Hierat (propriétaire)', email: 'proprietaire@lembongui.test', password: PASS, currency: 'XAF', language: 'fr', establishmentType: 'restaurant' });
+const reg = await call('POST', '/api/auth/register', { companyName: 'Le Mbongui', name: 'Hierat (propriétaire)', email: 'proprietaire@lembongui.test', phone: '+242 06 900 10 01', password: PASS, currency: 'XAF', language: 'fr', establishmentType: 'restaurant' });
 const T = reg.token; const cid = reg.company.id; const M = '/api/m/restaurant';
 await call('PUT', '/api/company', {
   phone: '+242 06 000 00 00', address: 'Avenue de la Paix, Moungali, Brazzaville', taxRate: 0,
@@ -134,24 +137,20 @@ for (let i = 1; i <= 8; i++) tables[`T${i}`] = (await call('POST', `${M}/tables`
 for (let i = 9; i <= 12; i++) tables[`T${i}`] = (await call('POST', `${M}/tables`, { name: `T${i}`, zone: 'Terrasse', seats: 4 }, T)).id;
 tables['Salon privé'] = (await call('POST', `${M}/tables`, { name: 'Salon privé', zone: 'Étage', seats: 10, vip: true, minSpend: 50000, notes: 'Sur réservation' }, T)).id;
 
-// Staff records + accounts
-const accounts = [
-  ['Grâce Malonga', 'gerante@lembongui.test', 'manager', 'manager'],
-  ['Christ Nganga', 'caisse@lembongui.test', 'cashier', 'cashier'],
-  ['Merveille Okemba', 'serveuse@lembongui.test', 'waiter', 'server'],
-  ['Prince Mabiala', 'serveur@lembongui.test', 'waiter', 'server'],
-  ['Maman Pauline Bouesso', 'cuisine@lembongui.test', 'kitchen', 'cook'],
-  ['Junior Moukoko', 'livreur@lembongui.test', 'driver', 'driver'],
+// The team, by name. Only the manager and the rider also have an account.
+const team = [
+  ['Grâce Malonga', 'manager', '+242 06 900 10 02'], ['Christ Nganga', 'cashier'], ['Merveille Okemba', 'server'],
+  ['Prince Mabiala', 'server'], ['Maman Pauline Bouesso', 'cook'], ['Junior Moukoko', 'driver', RIDER],
 ];
-for (const [name, email, role, fn] of accounts) {
-  await call('POST', '/api/members', { name, email, role, password: PASS }, T);
-  await call('POST', `${M}/staff`, { name, role: fn, phone: '', email, active: true }, T);
+for (const [name, role, phone] of team) {
+  if (phone) await call('POST', '/api/members', { name, phone, role, password: PASS }, T);
+  await call('POST', `${M}/staff`, { name, role, phone: phone || '', active: true }, T);
 }
 
 // Demo venue: free trial for a year, so it never locks during tests.
 const c = store.getCompany(cid);
 store.saveCompany({ ...c, plan: 'trial', trialEndsAt: new Date(Date.now() + 365 * 864e5).toISOString() });
-console.log('Le Mbongui est prêt. Connexion : proprietaire@lembongui.test / Mbongui2026');
-console.log('Autres comptes (même mot de passe) : gerante@, caisse@, serveuse@, serveur@, cuisine@, livreur@lembongui.test');
+console.log('Le Mbongui est prêt. Connexion : +242 06 900 10 01 / Mbongui2026');
+console.log(`Autres comptes (même mot de passe) : gérante +242 06 900 10 02, livreur ${RIDER}. Les serveurs utilisent l’écran de service.`);
 await new Promise((r) => server.close(r));
 store.close();

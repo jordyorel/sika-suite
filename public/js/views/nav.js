@@ -8,11 +8,26 @@ import { state } from '../core.js';
 // What the venue does (server: src/venue.js): kitchen, delivery, online orders.
 const has = (key) => (p) => !!p?.[key];
 
+/** The accounting space: the owner, and the accountant, who has nothing else (src/accounting.js). */
+const item = (page, fr, en, icon, when) => ({ page, fr, en, icon, need: 'core.accounting', feature: 'accounting', when });
+const ACCOUNTING = [
+  { section: { fr: 'Comptabilité', en: 'Accounting' } },
+  item('acc', 'Résumé', 'Summary', 'dashboard'),
+  item('acc-sales', 'Journal des ventes', 'Sales journal', 'chart'),
+  item('acc-payments', 'Encaissements', 'Payments', 'cash'),
+  item('acc-closings', 'Clôtures de caisse', 'Till closings', 'lock'),
+  // The others already have the invoices under "Finance".
+  item('acc-invoices', 'Factures émises', 'Invoices issued', 'invoice', () => state.meta?.user?.role === 'accountant'),
+  item('acc-expenses', 'Dépenses', 'Expenses', 'wallet'),
+  item('acc-salaries', 'Salaires', 'Salaries', 'users'),
+];
+
 export const NAV = {
   restaurant: [
     { page: 'dashboard', fr: 'Tableau de bord', en: 'Dashboard', icon: 'dashboard', need: 'restaurant.read' },
     { page: 'plan', fr: 'Plan des tables', en: 'Table plan', icon: 'table', need: ['restaurant.read', 'restaurant.pos', 'restaurant.serve', 'restaurant.cash'] },
     { page: 'pos', fr: 'Prise de commande', en: 'Order taking', icon: 'cart', need: 'restaurant.pos' },
+    { page: 'watch', fr: 'En préparation', en: 'In preparation', icon: 'clock', need: 'restaurant.watch', when: () => !!state.meta?.screen },
     { page: 'kitchen', fr: 'Cuisine', en: 'Kitchen', icon: 'kitchen', need: 'restaurant.kitchen' },
     { page: 'bar', fr: 'Bar (boissons)', en: 'Bar (drinks)', icon: 'cocktail', need: 'restaurant.bar' },
     { page: 'cashier', fr: 'Caisse', en: 'Cashier', icon: 'cash', need: 'restaurant.cash' },
@@ -32,6 +47,7 @@ export const NAV = {
     { page: 'margins', fr: 'Marges par plat', en: 'Margins per dish', icon: 'wallet', need: 'restaurant.reports', feature: 'margins' },
     { page: 'forecast', fr: 'Prévisions', en: 'Forecasts', icon: 'sparkle', need: 'restaurant.reports', feature: 'forecasts' },
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'restaurant.reports', feature: 'monthly_review' },
+    ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' } },
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'restaurant.read' },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'restaurant.read' },
@@ -42,6 +58,7 @@ export const NAV = {
     { page: 'dashboard', fr: 'Tableau de bord', en: 'Dashboard', icon: 'dashboard', need: 'bar.read' },
     { page: 'plan', fr: 'Tables & consommations', en: 'Tables & tabs', icon: 'table', need: ['bar.read', 'bar.pos', 'bar.serve', 'bar.cash'] },
     { page: 'pos', fr: 'Commandes & consos', en: 'Orders & tabs', icon: 'cocktail', need: 'bar.pos' },
+    { page: 'watch', fr: 'En préparation', en: 'In preparation', icon: 'clock', need: 'bar.watch', when: () => !!state.meta?.screen },
     { page: 'bar', fr: 'Bar (boissons)', en: 'Bar (drinks)', icon: 'cocktail', need: 'bar.bar' },
     { page: 'kitchen', fr: 'Cuisine', en: 'Kitchen', icon: 'kitchen', need: 'bar.kitchen', when: has('kitchen') },
     { page: 'cashier', fr: 'Caisse', en: 'Cashier', icon: 'cash', need: 'bar.cash' },
@@ -63,6 +80,7 @@ export const NAV = {
     { page: 'margins', fr: 'Marges par produit', en: 'Margins per product', icon: 'wallet', need: 'bar.reports', feature: 'margins' },
     { page: 'forecast', fr: 'Prévisions', en: 'Forecasts', icon: 'sparkle', need: 'bar.reports', feature: 'forecasts' },
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'bar.reports', feature: 'monthly_review' },
+    ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' } },
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'bar.read', when: has('online') },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'bar.read' },
@@ -71,8 +89,11 @@ export const NAV = {
   ],
 };
 
+/** What a shared screen of each mode opens, and nothing else (src/screens.js). */
+export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'cashier'], kitchen: ['kitchen'] };
 /** Is this screen part of this kind of venue (a nightclub has no kitchen, no delivery…)? */
-export const shownFor = (item) => !item?.when || item.when(state.meta?.company?.profile);
+export const shownFor = (item) => (!item?.when || item.when(state.meta?.company?.profile))
+  && (!state.meta?.screen || SCREEN_PAGES[state.meta.screen.mode].includes(item?.page));
 
 /** Same rule as the server: '*', exact permission, or 'module.*' wildcard. Any-of for arrays. */
 export function canUse(perms, need) {
@@ -94,7 +115,7 @@ export function firstPage(mod, perms) {
 /** May this user open this screen? Same rule as the side menu. */
 export function canOpen(mod, page, perms) {
   const item = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
-  if (!item) return !!mod.collections[page]?.canRead;
+  if (!item) return !state.meta?.screen && !!mod.collections[page]?.canRead;
   if (!shownFor(item)) return false;
   if (item.need && !canUse(perms, item.need)) return false;
   return !item.coll || !!mod.collections[item.coll]?.canRead;
