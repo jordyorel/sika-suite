@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { nightOf } from '../src/venue.js';
 import { pushesInFlight } from '../src/push.js';
@@ -31,7 +31,7 @@ async function venue(type) {
 }
 
 before(async () => {
-  store = new Store(':memory:');
+  store = testStore();
   app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname });
   server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

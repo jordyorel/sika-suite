@@ -505,7 +505,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return geoCall(ctx, async () => ({ results: await geo.search(q, lat !== null && lng !== null ? { lat, lng } : null) }));
   }, { public: true });
 
-  router.add('GET', '/api/health', () => new Reply(200, { ok: true }), { public: true });
+  router.add('GET', '/api/health', (ctx) => { ctx.store.ping(); return new Reply(200, { ok: true }); }, { public: true });
   router.add('GET', '/api/meta', (ctx) => {
     const company = requireCompany(ctx.company);
     const perms = permsFor(ctx.user.role);
@@ -1096,11 +1096,28 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     m.routes?.(router);
     m.publicRoutes?.(router, limits.qr);
   }
-  // After the request that saved it; a notification never makes that request fail.
+  // After the request that saved it; a notification never makes that request fail. The orders changed
+  // together are looked at together, and only those a phone follows (a demo writes thousands).
+  const changed = new Map(); // venue → 'module:order' of each
   store.on('change', (e) => {
-    const m = Object.values(MODULES).find((x) => x.storageKey('orders') === e.collection);
-    if (m) setImmediate(() => { try { m.orderChanged(store, e.companyId, e.id); } catch (err) { console.error('[sika-suite] guest push:', err.message); } });
+    const m = Object.values(MODULES).find((x) => x.orderChanged && x.storageKey('orders') === e.collection);
+    if (!m) return;
+    if (!changed.size) setImmediate(tellFollowers);
+    if (!changed.has(e.companyId)) changed.set(e.companyId, new Set());
+    changed.get(e.companyId).add(`${m.id}:${e.id}`);
   });
+  function tellFollowers() {
+    const now = [...changed];
+    changed.clear();
+    for (const [companyId, orders] of now) {
+      try {
+        for (const f of followedOrders(store, companyId)) {
+          if (!orders.has(`${f.module}:${f.orderId}`)) continue;
+          try { MODULES[f.module].orderChanged(store, companyId, f.orderId); } catch (err) { console.error('[sika-suite] guest push:', err.message); }
+        }
+      } catch (err) { console.error('[sika-suite] guest push:', err.message); }
+    }
+  }
 
   // While a run is on the way, time alone moves it: the phones following it are updated each minute.
   const guestTimer = setInterval(() => {

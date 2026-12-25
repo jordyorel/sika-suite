@@ -35,7 +35,6 @@ export const DEMO_ROLES = [
 const roleFits = (role, p) => (role === 'kitchen' ? p.kitchen : role === 'driver' ? p.delivery : true);
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-const PUT = 'INSERT INTO docs (kind, collection, id, company_id, data) VALUES (?, ?, ?, ?, ?)';
 const short = () => newToken().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8).padEnd(8, '0');
 
 export const isSandbox = (c) => !!c?.demo && !!c?.sandbox;
@@ -64,9 +63,9 @@ export function createSandboxes({ store, ensureTemplate }) {
     const cutoff = new Date(Date.now() - HISTORY_DAYS * 864e5).toISOString();
     const mod = (tpl.modules || [])[0] || 'restaurant';
     const heavy = [`${mod}_orders`, `${mod}_invoices`];
-    const rows = store.backend.all(
-      `SELECT collection, id, data FROM docs WHERE kind = 'record' AND company_id = ?
-        AND (collection NOT IN (?, ?) OR json_extract(data, '$.status') = 'open' OR json_extract(data, '$.createdAt') >= ?)`,
+    const rows = store.query(
+      `SELECT collection, id, data FROM docs WHERE kind = 'record' AND company_id = $1
+        AND (collection NOT IN ($2, $3) OR data->>'status' = 'open' OR (data->>'createdAt') COLLATE "C" >= $4) ORDER BY seq`,
       [tid, ...heavy, cutoff],
     );
     // Every document gets a new id; references between them (order → table, product → category…)
@@ -108,7 +107,7 @@ export function createSandboxes({ store, ensureTemplate }) {
           if (t.qrToken) t.qrToken = newToken();
           text = JSON.stringify(t);
         }
-        store.run(PUT, ['record', r.collection, ids.get(r.id), cid, text]);
+        store.putText('record', r.collection, ids.get(r.id), cid, text);
       }
       const profile = venueProfile(tpl);
       for (const [role, name] of DEMO_ROLES.filter(([r]) => roleFits(r, profile))) {
@@ -128,7 +127,7 @@ export function createSandboxes({ store, ensureTemplate }) {
     if (!isSandbox(c)) return false;
     store.transaction(() => {
       for (const u of [...store.listUsers(cid), ...store.list('screens', cid)]) store.deleteUserSessions(u.id);
-      store.run('DELETE FROM docs WHERE company_id = ?', [cid]);
+      store.run('DELETE FROM docs WHERE company_id = $1', [cid]);
       // A note that this copy existed: its QR codes then say "this demo is over", not "not found".
       store._put('record', 'demo_ended', { id: cid, kind: c.sandbox.kind || 'restaurant', endedAt: new Date().toISOString() }, cid);
     });
@@ -148,7 +147,7 @@ export function createSandboxes({ store, ensureTemplate }) {
       else left += 1;
     }
     // Notes of copies ended over a week ago are no longer needed.
-    store.run("DELETE FROM docs WHERE collection = 'demo_ended' AND json_extract(data, '$.endedAt') < ?", [new Date(Date.now() - 7 * 864e5).toISOString()]);
+    store.run("DELETE FROM docs WHERE kind = 'record' AND collection = 'demo_ended' AND (data->>'endedAt') COLLATE \"C\" < $1", [new Date(Date.now() - 7 * 864e5).toISOString()]);
     return left;
   }
 

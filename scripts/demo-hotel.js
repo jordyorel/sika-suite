@@ -22,7 +22,7 @@ const MANAGER = '+242 06 900 40 02';
 const ACCOUNTANT = '+242 06 900 40 03';
 
 // The premium offer is set in the database directly, as open-test-venues.js does.
-const store = openStore(path.join(root, 'data', 'sika-suite.db'));
+const store = openStore();
 if (store.getUserByEmail(EMAIL)) {
   console.log(`${NAME} : déjà là (${EMAIL}).`);
   store.close();

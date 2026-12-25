@@ -10,12 +10,15 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/suggest.test.js test/api.test.js test/venues.test.js test/sika-app.test.js test/screens.test.js test/discounts.test.js test/service.test.js test/endofservice.test.js test/accounting.test.js test/ledger.test.js test/supervision.test.js test/tickets.test.js test/directions.test.js test/theme.test.js test/guestpush.test.js test/roads.test.js test/hotel.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/suggest.test.js test/api.test.js test/venues.test.js test/sika-app.test.js test/screens.test.js test/discounts.test.js test/service.test.js test/endofservice.test.js test/accounting.test.js test/ledger.test.js test/supervision.test.js test/tickets.test.js test/directions.test.js test/theme.test.js test/guestpush.test.js test/roads.test.js test/hotel.test.js test/store.test.js",
     "superadmin": "node --disable-warning=ExperimentalWarning scripts/superadmin.js",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo-mbongui.js",
-    "turso:import": "node --disable-warning=ExperimentalWarning scripts/turso-import.js",
-    "demo:turso": "node --disable-warning=ExperimentalWarning scripts/demo-turso.js",
     "docs:dev": "npm --prefix docs-site start",
-    "docs:build": "npm --prefix docs-site run build"
+    "docs:build": "npm --prefix docs-site run build",
+    "db": "scripts/db.sh",
+    "db:backup": "scripts/db.sh backup"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

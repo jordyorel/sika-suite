@@ -127,7 +127,7 @@ export function buildNightDemo(store, { imgDir, kind }) {
       });
       store.insertUser({ companyId: company.id, name: 'Visiteur (démo)', email: `visite.${kind}@demo.sika`, role: 'owner', passwordHash: hashPassword(newToken()), active: true });
     } else {
-      store.run("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = ?", [company.id]);
+      store.run("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = $1", [company.id]);
     }
     const cid = company.id;
     Object.assign(company, {

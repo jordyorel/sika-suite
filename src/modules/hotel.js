@@ -317,13 +317,12 @@ function spread(types, { adults, children }) {
 }
 
 /**
- * Writes stays that take nights. On one server nothing happens between the check and the write. With
- * a shared database (Turso) another server may book the same room at that very instant: the nights are
+ * Writes stays that take nights. On one server nothing happens between the check and the write. If
+ * two share the database, the other may book the same room at that very instant: the nights are
  * read again once written, and whoever finds someone else there steps back.
  */
 function keepStays(store, stays, before = []) {
   const saved = stays.map((s) => (s.id ? store.save(S('orders'), s) : store.insert(S('orders'), s)));
-  if (!store.remote) return saved;
   const all = staysOf(store, stays[0].companyId);
   if (!saved.some((x) => all.some((s) => s.id !== x.id && s.roomId === x.roomId && overlaps(s, x.checkin, x.checkout)))) return saved;
   saved.forEach((x, i) => { if (before[i]) store.save(S('orders'), before[i]); else store.remove(S('orders'), x.companyId, x.id); });

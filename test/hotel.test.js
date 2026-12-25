@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { nightOf } from '../src/venue.js';
 
@@ -47,7 +47,7 @@ const key = () => `guest-key-number-${String((k += 1)).padStart(6, '0')}`;
 const ask = (h, body = {}, ip = `10.8.${n}.${(k += 1) % 250}`) => call('POST', `${h.pub}/book`, { ip, body: { clientKey: key(), customer: { name: 'Merveille', phone: `06 ${String(6000000 + k)}` }, checkin: day(5), checkout: day(7), typeId: h.standard.id, adults: 2, pay: 'mtn', ...body } });
 
 before(async () => {
-  store = new Store(':memory:');
+  store = testStore();
   server = http.createServer(createApp({ store, publicDir: new URL('../public', import.meta.url).pathname }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;

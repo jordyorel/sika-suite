@@ -9,7 +9,9 @@ docs-site/.docusaurus/
 .env.*
 !.env.example
 
-# Base de données SQLite (locale, non versionnée)
+# Bases et sauvegardes (locales, non versionnées)
+*.dump
+*.dump.part
 *.db
 *.db-shm
 *.db-wal

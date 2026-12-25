@@ -10,9 +10,11 @@ Chaque établissement dispose de son propre espace isolé, avec des accès selon
 
 ## Démarrage rapide
 
-Prérequis : **Node.js ≥ 22.13** (SQLite intégré, aucune dépendance npm à installer).
+Prérequis : **Node.js ≥ 22.13** et **Docker** (colima convient), pour la base **PostgreSQL**.
 
 ```bash
+npm install     # le pilote PostgreSQL, seule dépendance
+npm run db      # démarre la base de ce Mac (compose.yml), et Docker s'il est éteint
 npm run seed    # crée deux établissements de démonstration (un restaurant et un lounge bar)
 npm start       # http://localhost:3000
 ```
@@ -27,9 +29,9 @@ Variables d’environnement :
 | --- | --- | --- |
 | `PORT` | `3000` | Port HTTP |
 | `HOST` | `0.0.0.0` | Interface d’écoute |
-| `SIKA_DB` | `data/sika-suite.db` | Fichier SQLite |
+| `DATABASE_URL` | la base de `compose.yml` | Adresse PostgreSQL. Obligatoire en production |
 
-Tests (API de bout en bout, base en mémoire) :
+Tests (API de bout en bout ; chaque fichier crée puis efface son propre schéma dans la base locale, sans toucher aux données) :
 
 ```bash
 npm test
@@ -175,7 +177,8 @@ Les montants financiers ne sont **jamais** envoyés aux rôles qui n’ont pas a
 server.js                 point d’entrée HTTP
 src/
   app.js                  routes API, authentification, CRUD générique, supervision, statiques
-  db.js                   couche de persistance (SQLite via node:sqlite, documents JSON)
+  db.js                   couche de persistance (documents JSON dans PostgreSQL)
+  postgres.js, pg-worker.js  client PostgreSQL synchrone (un fil séparé tient la connexion)
   security.js             scrypt, jetons de session hachés (SHA-256), limiteur de débit, en-têtes
   roles.js                rôles et permissions (« module.zone », jokers « module.* » et « * »)
   collections.js          schémas de champs, validation, normalisation
@@ -199,8 +202,9 @@ test/api.test.js          tests d’API de bout en bout
 
 ### Principes
 - **Données** : chaque enregistrement est un document JSON rattaché à une entreprise. Le module
-  `db.js` expose une petite API (`list`, `find`, `insert`, `save`, `remove`) : remplacer SQLite par
-  PostgreSQL ne touche pas aux modules métier.
+  `db.js` expose une petite API (`list`, `find`, `insert`, `save`, `remove`) : les modules n’écrivent
+  pas de SQL. **Un seul serveur d’application à la fois par base** : les vérifications (table libre,
+  numéro de facture…) comptent sur le fait que rien ne se passe entre la lecture et l’écriture.
 - **Schémas dirigés par les données** : les modules déclarent leurs collections (champs, types,
   listes, permissions de lecture et d’écriture). Le serveur valide, l’interface génère listes et
   formulaires à partir de `/api/meta`.
@@ -257,51 +261,23 @@ test/api.test.js          tests d’API de bout en bout
 ## Mise en production — points d’attention
 
 - Servir derrière un **reverse proxy en HTTPS** (Caddy, Nginx) ; ne pas exposer Node directement.
-- Sauvegarder le fichier SQLite (`data/`) régulièrement (ou utiliser une sauvegarde à chaud SQLite).
+- Sauvegarder la base régulièrement (`npm run db:backup` sur le Mac ; automatique sur le serveur).
 - Définir des secrets et des mots de passe initiaux robustes ; le compte de démonstration ne doit
   pas être utilisé en production (ne pas lancer `npm run seed` sur une base réelle).
-- Pour une forte charge multi-instances : passer le magasin de données sur PostgreSQL (même API) et
+- Pour une forte charge multi-instances : revoir d’abord les vérifications ci-dessus (verrous PostgreSQL) et
   stocker les fichiers joints dans un stockage objet.
 
 ## Mise en ligne sur DigitalOcean
 
 Guide pas à pas : [`deploy/digitalocean/GUIDE.md`](deploy/digitalocean/GUIDE.md). Un serveur Ubuntu,
-Docker, HTTPS automatique (Caddy), base SQLite sur le disque, sauvegarde chaque jour.
+Docker, HTTPS automatique (Caddy), base PostgreSQL dans Docker (jamais exposée à Internet), sauvegarde chaque jour.
 `deploy/digitalocean/deploy.sh root@IP [domaine]` installe et met à jour.
 
-## Hébergement gratuit : Netlify + Turso
+## L’ancienne base
 
-Netlify sert les pages (`public/`) et fait tourner l’API dans une fonction
-(`netlify/functions/api.mjs`). Netlify ne garde aucun fichier : la base de données est donc chez
-**Turso** (SQLite hébergé, offre gratuite). Le code choisit tout seul : avec `TURSO_DATABASE_URL`
-il utilise Turso, sans il utilise le fichier local `data/sika-suite.db`.
-
-1. **Turso** : créer un compte gratuit sur turso.tech, puis une base (choisir une région proche
-   des États-Unis, côté est, là où tournent les fonctions Netlify). Récupérer son adresse
-   (`libsql://….turso.io`) et créer un jeton d’accès (*Create token*).
-2. **Netlify** : *Add new site → Import an existing project* → le dépôt GitHub. Les réglages
-   viennent de `netlify.toml` (rien à remplir). Dans *Site configuration → Environment variables*,
-   ajouter :
-
-   | Variable | Valeur |
-   |---|---|
-   | `TURSO_DATABASE_URL` | l’adresse `libsql://….turso.io` |
-   | `TURSO_AUTH_TOKEN` | le jeton Turso |
-   | `SIKA_SUPERADMINS` | (facultatif) e-mails de l’équipe Sika, séparés par des virgules |
-
-   Puis *Deploys → Trigger deploy*.
-3. **Données** (depuis votre ordinateur, avec les deux mêmes variables) :
-
-   ```bash
-   export TURSO_DATABASE_URL="libsql://….turso.io" TURSO_AUTH_TOKEN="…"
-   npm run turso:import    # copie la base locale data/sika-suite.db dans Turso
-   npm run demo:turso      # ou : construit seulement la démo « La Terrasse du Fleuve »
-   npm run superadmin -- vous@exemple.com   # marche aussi sur Turso
-   ```
-
-Sur Netlify, la démo publique n’est pas reconstruite chaque jour : relancez `npm run demo:turso`
-de temps en temps. Le suivi de commande du client se met à jour toutes les 8 secondes (au lieu
-d’un flux continu). Les tests peuvent viser une base Turso : `TEST_TURSO_URL=… TEST_TURSO_TOKEN=… npm test`.
+Jusqu’en décembre 2026, les données étaient dans un fichier SQLite (`data/sika-suite.db`), ou chez Turso
+pour Netlify. `node scripts/import-sqlite.js` les copie dans PostgreSQL et relit chaque document pour le
+comparer. L’application ne sait plus lire l’ancien fichier.
 
 ## Limites connues (version actuelle)
 
@@ -437,5 +413,5 @@ Le carrousel de photos de la page d'accueil peut mettre en avant des établissem
 - Carte : [MapLibre GL](https://maplibre.org) (copiée dans `public/vendor/maplibre`, licence BSD) avec les fonds de carte gratuits d’[OpenFreeMap](https://openfreemap.org) (données OpenStreetMap), sans clé.
 - Adresses (recherche et nom du lieu sous le point) : le navigateur appelle **uniquement notre serveur** (`GET /api/public/geo/reverse?lat=&lng=`, `GET /api/public/geo/search?q=&lat=&lng=`, voir `src/geo.js`), limité à 60 requêtes par minute et par adresse IP.
   - Par défaut : OpenStreetMap (Nominatim pour le nom du lieu, Photon pour la recherche), gratuit, limité au Congo, en français, une requête par seconde au plus, réponses gardées 24 h.
-  - Pour une meilleure couverture : définir `GOOGLE_MAPS_API_KEY` (variable d’environnement du serveur ou de Netlify) avec les API **Geocoding** et **Places** activées. Le serveur utilise alors Google, sans autre changement ; la clé ne quitte jamais le serveur.
-- Pour changer de fond de carte : `STYLE` dans `public/js/map.js` et la politique de sécurité (`src/security.js` et `netlify.toml`).
+  - Pour une meilleure couverture : définir `GOOGLE_MAPS_API_KEY` (variable d’environnement du serveur) avec les API **Geocoding** et **Places** activées. Le serveur utilise alors Google, sans autre changement ; la clé ne quitte jamais le serveur.
+- Pour changer de fond de carte : `STYLE` dans `public/js/map.js` et la politique de sécurité (`src/security.js`).

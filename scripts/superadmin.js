@@ -2,13 +2,10 @@
 //   npm run superadmin -- email@exemple.com                 flag an existing account
 //   npm run superadmin -- email@exemple.com "MotDePasse" "Nom"   create a Sika team account
 //   npm run superadmin -- --remove email@exemple.com         take the access away
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { openStore } from '../src/db.js';
 import { hashPassword } from '../src/security.js';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const store = openStore(process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db')); // Turso if TURSO_DATABASE_URL is set
+const store = openStore();
 const args = process.argv.slice(2);
 const remove = args[0] === '--remove';
 if (remove) args.shift();

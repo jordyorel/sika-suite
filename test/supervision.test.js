@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { subscribe, wantsAlert } from '../src/push.js';
 import { createWatch } from '../src/supervision.js';
@@ -28,7 +28,7 @@ let tables;
 const order = async (tb, qty = 1) => { const r = await call('POST', `${M}/orders`, { tableId: tb.id, items: [{ productId: dish.id, qty }] }); assert.ok(r.status < 300, JSON.stringify(r.body)); return r.body; };
 
 before(async () => {
-  store = new Store(':memory:');
+  store = testStore();
   handler = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname });
   server = http.createServer((q, s) => handler(q, s));
   await new Promise((r) => server.listen(0, r));

@@ -17,7 +17,10 @@ if ! "$TS" status >/dev/null 2>&1; then
 fi
 "$TS" funnel --bg $PORT >/dev/null 2>&1 && echo "   Funnel allumé vers le port $PORT" || echo "   ⚠️  Funnel n'a pas démarré : ouvre l'app Tailscale et connecte-toi"
 
-echo "2. Arrêt de l'ancien serveur"
+echo "2. Base de données PostgreSQL"
+"$(dirname "$0")/db.sh" >/dev/null 2>&1 && echo "   Base allumée" || { echo "❌ La base ne démarre pas : lancez scripts/db.sh pour voir pourquoi"; exit 1; }
+
+echo "3. Arrêt de l'ancien serveur"
 PIDS=$(lsof -tiTCP:$PORT -sTCP:LISTEN)
 [ -n "$PIDS" ] && kill $PIDS
 for i in $(seq 1 10); do
@@ -25,7 +28,7 @@ for i in $(seq 1 10); do
   sleep 1
 done
 
-echo "3. Démarrage du serveur Sika"
+echo "4. Démarrage du serveur Sika"
 cd "$DOSSIER"
 PORT=$PORT PUBLIC_URL="$ADRESSE" nohup npm start >"$JOURNAL" 2>&1 &
 

@@ -1,18 +1,40 @@
-# Sika Suite on one DigitalOcean Droplet: the app, HTTPS (Caddy) and a daily database backup.
+# Sika Suite on one DigitalOcean Droplet: PostgreSQL, the app, HTTPS (Caddy) and a daily backup.
 name: sika
 services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: 128m
+    # No "ports": the database is only reachable by the services of this file, never from the internet.
+    environment:
+      POSTGRES_USER: sika
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manque dans /opt/sika/.env}
+      POSTGRES_DB: sika
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
+      TZ: Africa/Brazzaville
+    volumes: ["${SIKA_DIR:-/opt/sika}/postgres:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sika, -d, sika]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
   app:
     image: sika-suite:${SIKA_VERSION:-dev}
     restart: unless-stopped
     init: true
     stop_grace_period: 10s
+    depends_on: { db: { condition: service_healthy } }
     environment:
+      DATABASE_URL: postgres://sika:${POSTGRES_PASSWORD}@db:5432/sika
       PUBLIC_URL: https://${DOMAIN}
       SIKA_SUPERADMINS: ${SIKA_SUPERADMINS:-}
       SIKA_DEMO: ${SIKA_DEMO:-on}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
-    volumes: ["${SIKA_DIR:-/opt/sika}/data:/data"]
-    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+    logging: *logs
 
   caddy:
     image: caddy:2
@@ -28,15 +50,20 @@ services:
     logging: *logs
 
   backup:
-    image: sika-suite:${SIKA_VERSION:-dev}
+    image: postgres:18-alpine
     restart: unless-stopped
     init: true
-    command: ["node", "--disable-warning=ExperimentalWarning", "scripts/backup.js", "--every", "24"]
+    depends_on: { db: { condition: service_healthy } }
+    entrypoint: [sh, /sika/backup.sh]
+    command: ["--every", "24"]
     healthcheck: { disable: true }
     environment:
-      SIKA_BACKUPS: /backups
+      PGHOST: db
+      PGUSER: sika
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: sika
     volumes:
-      - ${SIKA_DIR:-/opt/sika}/data:/data
+      - ../postgres:/sika:ro
       - ${SIKA_DIR:-/opt/sika}/backups:/backups
     logging: *logs
 

@@ -10,7 +10,8 @@ Les commandes se tapent dans l'application **Terminal** du Mac. « Sur le serveu
 avoir tapé `ssh root@IP`. Pour revenir au Mac : `exit`.
 
 **Comment ça marche :** un seul serveur (« Droplet ») fait tourner l'application, le HTTPS et la
-sauvegarde. La base est un fichier **SQLite** sur son disque. Rien d'autre à louer pour l'instant.
+sauvegarde. La base **PostgreSQL** tourne sur ce même serveur, dans Docker, fermée à Internet. Rien d'autre à louer,
+et rien à installer à la main : ni PostgreSQL, ni Node.js, ni Nginx, ni PM2. `deploy.sh` s'en occupe.
 
 ---
 
@@ -45,7 +46,7 @@ Sur digitalocean.com : **Create → Droplets**.
 | Connexion | **SSH Key** → ajouter la clé copiée à l'étape 1 |
 | Backups | cocher (copie hors du serveur, en plus de nos sauvegardes) |
 
-**Ne prenez pas** la base PostgreSQL ni « App Platform » : l'application n'est pas prête pour eux.
+**Ne prenez pas** la base PostgreSQL de DigitalOcean ni « App Platform » : la base est déjà comprise.
 
 Une fois le serveur créé, copiez son adresse IP et vérifiez l'accès :
 
@@ -70,6 +71,10 @@ dig +short app.mondomaine.com
 ```
 
 **Attendez que l'IP du serveur s'affiche avant de continuer.**
+
+**Avec Cloudflare** (nuage orange) : `dig` affiche les adresses de Cloudflare, pas celle du serveur, c'est
+normal. Dans Cloudflare, *SSL/TLS* doit être sur **Full (strict)**, sinon le site tourne en boucle. Pour
+`mondomaine.com` seul, le nom est `@` ; ajoutez aussi `www`, qui renvoie vers lui.
 
 ## Étape 4. Mettre en ligne
 
@@ -173,6 +178,7 @@ deploy/digitalocean/deploy.sh root@IP
 | Réglage | Sert à |
 | --- | --- |
 | `DOMAIN` | l'adresse du site |
+| `POSTGRES_PASSWORD` | mot de passe de la base, tiré au hasard à l'installation : **ne pas y toucher** |
 | `SIKA_SUPERADMINS` | e-mails de l'équipe Sika, séparés par des virgules |
 | `SIKA_DEMO` | `off` retire la démo publique |
 | `GOOGLE_MAPS_API_KEY` | facultatif |
@@ -185,25 +191,20 @@ Automatiques : une par jour et une avant chaque mise à jour, gardées 14 jours.
 
 ```bash
 ssh root@IP ls -lh /opt/sika/backups                               # les voir
-scp root@IP:/opt/sika/backups/NOM.db ~/Documents/                  # en copier une sur le Mac
-ssh root@IP docker exec sika-backup-1 node scripts/backup.js       # en faire une maintenant
+scp root@IP:/opt/sika/backups/NOM.dump ~/Documents/                  # en copier une sur le Mac
+ssh root@IP docker exec sika-backup-1 sh /sika/backup.sh once      # en faire une maintenant
 ```
 
 Copiez-en une sur le Mac chaque semaine.
 
 **Remettre une sauvegarde** (ce qui a été saisi depuis ne sera plus visible). Sur le serveur, en
-remplaçant `NOM.db` :
+remplaçant `NOM.dump` :
 
 ```bash
-cd /opt/sika && export SIKA_VERSION=$(cat version)
-dc="docker compose --env-file .env -f releases/$SIKA_VERSION/deploy/digitalocean/compose.yml"
-$dc stop app backup
-ecartee="ecartee-$(date +%Y%m%d-%H%M%S)" && mkdir "$ecartee" && mv data/sika-suite.db* "$ecartee"/
-cp backups/NOM.db data/sika-suite.db && chown 1000:1000 data/sika-suite.db
-$dc up -d
+bash /opt/sika/releases/$(cat /opt/sika/version)/deploy/digitalocean/restaurer.sh NOM.dump
 ```
 
-L'ancienne base reste dans le dossier `/opt/sika/ecartee-…`.
+La base actuelle est sauvegardée avant. Si la remise échoue, elle reste en place.
 
 ---
 
@@ -212,7 +213,7 @@ L'ancienne base reste dans le dossier `/opt/sika/ecartee-…`.
 Toujours commencer par ces deux commandes :
 
 ```bash
-ssh root@IP docker ps                                 # 3 lignes : sika-app-1, sika-caddy-1, sika-backup-1
+ssh root@IP docker ps                                 # 4 lignes : sika-db-1, sika-app-1, sika-caddy-1, sika-backup-1
 ssh root@IP docker logs --tail 50 sika-app-1          # les derniers messages de l'application
 ```
 
@@ -226,10 +227,12 @@ ssh root@IP docker logs --tail 50 sika-app-1          # les derniers messages de
 | `Could not get lock /var/lib/dpkg` | Le serveur neuf finit ses propres installations : attendez 5 minutes et relancez `deploy.sh`. |
 | Ma modification n'apparaît pas | Elle n'est pas commitée (`git status`), ou le téléphone garde l'ancienne page : fermez et rouvrez l'app. |
 | Base vide, pas d'établissement | L'étape 5 n'a pas été faite. |
+| `PostgreSQL : …` dans les messages | La base ne répond pas : lisez `ssh root@IP docker logs --tail 50 sika-db-1`, puis `ssh root@IP docker restart sika-db-1`. L'application s'y reconnecte seule. |
+| Trop de redirections | Cloudflare n'est pas sur « Full (strict) » (étape 3). |
 | Mot de passe oublié | Comme à l'étape 6 b. |
 | Tout est bloqué | `ssh root@IP reboot` : tout redémarre seul en quelques minutes. |
 
-**À ne jamais faire :** effacer `/opt/sika/data` ou `/opt/sika/backups`, ou détruire le Droplet sans avoir
+**À ne jamais faire :** effacer `/opt/sika/postgres`, `/opt/sika/backups` ou `/opt/sika/.env`, ou détruire le Droplet sans avoir
 copié une sauvegarde sur le Mac.
 
 ---
@@ -239,6 +242,7 @@ copié une sauvegarde sur le Mac.
 Deux fenêtres de Terminal ouvertes dans le dossier du projet, le Mac branché et sans mise en veille :
 
 ```bash
+npm run db
 PORT=3000 PUBLIC_URL=https://flyable-cabana-gravel.ngrok-free.dev npm start
 ```
 
@@ -247,11 +251,3 @@ ngrok http 3000 --region eu
 ```
 
 `EADDRINUSE` : l'application tourne déjà, ne la relancez pas. `Ctrl+C` arrête le programme de la fenêtre.
-
----
-
-# Plus tard : PostgreSQL
-
-L'application ne sait pas encore parler à PostgreSQL. Il faudra adapter `src/db.js` et les appels
-(aujourd'hui synchrones), puis copier les données. SQLite convient tant qu'il n'y a qu'un seul serveur.
-Ne payez pas la base PostgreSQL avant que ce travail soit fait.

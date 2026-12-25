@@ -7,19 +7,8 @@ cd "$(dirname "$0")/../.."
 HOST="${1:-}"; [ -n "$HOST" ] || { sed -n '2,5p' "$0"; exit 1; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 echo "→ Copie propre de la base de ce Mac"
-node --disable-warning=ExperimentalWarning scripts/export-db.js "$TMP/sika.db"
+scripts/db.sh export > "$TMP/arrivee.dump"
 printf '\nRemplacer la base du serveur %s par cette copie ? Écrivez oui : ' "$HOST"; read -r ok
 [ "$ok" = oui ] || { echo "Annulé."; exit 1; }
-gzip -c "$TMP/sika.db" | ssh "$HOST" "cat > /opt/sika/data/arrivee.db.gz"
-ssh "$HOST" bash -s <<'S'
-set -euo pipefail
-cd /opt/sika/data; gunzip -f arrivee.db.gz
-export SIKA_VERSION="$(cat ../version)"
-dc() { docker compose --env-file ../.env -f "../releases/$SIKA_VERSION/deploy/digitalocean/compose.yml" "$@"; }
-[ ! -f sika-suite.db ] || dc run --rm --no-deps -T backup node --disable-warning=ExperimentalWarning scripts/backup.js </dev/null
-dc stop app backup
-rm -f sika-suite.db-wal sika-suite.db-shm
-mv arrivee.db sika-suite.db; chown 1000:1000 sika-suite.db; chmod 600 sika-suite.db
-dc up -d
-echo "Base en place."
-S
+ssh "$HOST" "umask 077; cat > /opt/sika/backups/arrivee.dump" < "$TMP/arrivee.dump"
+ssh "$HOST" 'bash "/opt/sika/releases/$(cat /opt/sika/version)/deploy/digitalocean/restaurer.sh" arrivee.dump && rm /opt/sika/backups/arrivee.dump'

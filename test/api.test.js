@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
@@ -80,8 +80,7 @@ let other; // owner of another company (tenant isolation)
 const ids = {};
 
 before(async () => {
-  // TEST_TURSO_URL runs the same tests against a Turso (libSQL HTTP) database instead.
-  store = process.env.TEST_TURSO_URL ? new Store({ url: process.env.TEST_TURSO_URL, authToken: process.env.TEST_TURSO_TOKEN }) : new Store(':memory:');
+  store = testStore();
   const app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname, geo: createGeo({ env: {}, fetchImpl: fakeOsm, minGapMs: 0 }),
     demo: { ensure: (kind = 'restaurant') => (kind === 'restaurant' ? buildDemo(store, { imgDir: demoImg }) : buildNightDemo(store, { imgDir: demoImg, kind })) } });
   server = http.createServer(app);

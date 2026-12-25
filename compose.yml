@@ -1,0 +1,24 @@
+# The database of Sika Suite on this computer (development, tests, demos from the Mac):
+#   npm run db          start it (it then starts with Docker)
+#   npm run db:backup   back it up into data/backups
+# Online, the server uses deploy/digitalocean/compose.yml instead.
+name: sika-local
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${SIKA_DB_PORT:-5440}:5432"] # this computer only
+    environment:
+      POSTGRES_USER: sika
+      POSTGRES_PASSWORD: sika
+      POSTGRES_DB: sika
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
+      TZ: Africa/Brazzaville
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, sika, -d, sika]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  db:

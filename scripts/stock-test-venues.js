@@ -1,13 +1,10 @@
 // Test venues (owner's address ending in ".test"): every item of the menu gets a followed stock, filled
 // by category, and every drink kept in stock is on the menu. Nothing is removed and no quantity goes down.
 // Real accounts are never touched. Works while the server runs; run again to refill.
-// Usage: node scripts/stock-test-venues.js        (SIKA_DB: another database)
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Usage: node scripts/stock-test-venues.js        (DATABASE_URL: another database)
 import { openStore } from '../src/db.js';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const store = openStore(process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db'));
+const store = openStore();
 const FILL = { bottle: 50, spirit: 50, wine: 50, cocktail: 70, beer: 80, soft: 80, food: 50 };
 const BEERS = { name: 'Bières & softs', sortOrder: 3 };
 // Drinks that were in stock but no longer on the menu: stock item → [name, category, kind, price, stock per sale, description].

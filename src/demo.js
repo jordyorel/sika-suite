@@ -74,7 +74,7 @@ const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.g
 
 /** Remove every record of a company (catalog, orders, reviews…) but keep the company and its users. */
 function purgeRecords(store, cid) {
-  store.run("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = ?", [cid]);
+  store.run("DELETE FROM docs WHERE kind IN ('record', 'audit') AND company_id = $1", [cid]);
 }
 
 /**

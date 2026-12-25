@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { inflateRawSync } from 'node:zlib';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { nightOf } from '../src/venue.js';
 import { initialsOf } from '../src/invoice-number.js';
@@ -23,7 +23,7 @@ const call = async (...a) => { const r = await raw(...a); const x = await r.text
 const ok = async (...a) => { const r = await call(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]} ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
 
 before(async () => {
-  store = new Store(':memory:');
+  store = testStore();
   server = http.createServer(createApp({ store, publicDir: new URL('../public', import.meta.url).pathname }));
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;

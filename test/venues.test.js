@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { Store } from '../src/db.js';
+import { testStore } from './pg.js';
 import { createApp, themeOf } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
@@ -42,7 +42,7 @@ async function venue(type) {
 }
 
 before(async () => {
-  store = new Store(':memory:');
+  store = testStore();
   const app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname,
     demo: { ensure: (kind = 'restaurant') => (kind === 'restaurant' ? buildDemo(store, { imgDir: demoImg }) : buildNightDemo(store, { imgDir: demoImg, kind })) } });
   server = http.createServer(app);
@@ -160,7 +160,7 @@ test('demo: three choices, each its own fictional venue and private copy', async
   assert.ok(!status.roles.some((r) => r.role === 'kitchen' || r.role === 'driver' || r.role === 'door'), 'no cook, rider or door in a club');
   const plan = (await call('GET', '/api/m/bar/plan', { token: club.body.token })).body;
   assert.ok(plan.some((tb) => tb.vip && tb.bottles > 0), 'VIP tables with bottles in service');
-  const db = store.backend.all("SELECT collection FROM docs WHERE company_id = ? AND collection IN ('bar_door', 'bar_guests')", [club.body.company.id]);
+  const db = store.query("SELECT collection FROM docs WHERE company_id = $1 AND collection IN ('bar_door', 'bar_guests')", [club.body.company.id]);
   assert.equal(db.length, 0, 'no door entries or guest lists in the demo');
   const reports = await call('GET', '/api/m/bar/reports?from=2026-01-01&to=2099-01-01', { token: club.body.token });
   assert.equal(reports.status, 200);

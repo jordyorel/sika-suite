@@ -1,5 +1,5 @@
 // Builds the "Le Mbongui" demo restaurant (Brazzaville): menu with photos, stock, 13 tables,
-// staff accounts, no sales. Usage: npm run demo   (env: SIKA_DB; stop the server first).
+// staff accounts, no sales. Usage: npm run demo   (env: DATABASE_URL; stop the server first).
 // Accounts (password Mbongui2026): proprietaire@lembongui.test (+242 06 900 10 01), manager +242 06 900 10 02, rider +242 06 900 10 03
 import http from 'node:http';
 import fs from 'node:fs';
@@ -12,9 +12,8 @@ import { phoneKey } from '../src/accounts.js';
 const RIDER = '+242 06 900 10 03';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const DB = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
 const IMG = path.join(root, 'scripts', 'demo-img');
-const store = openStore(DB); // Turso if TURSO_DATABASE_URL is set
+const store = openStore();
 const existing = !!store.getUserByEmail('proprietaire@lembongui.test');
 const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public') }));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));

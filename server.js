@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore } from './src/db.js';
+import { databaseName, openStore } from './src/db.js';
 import { createApp } from './src/app.js';
 import { closeRetiredAccounts } from './src/accounts.js';
 import { buildDemo } from './src/demo.js';
@@ -12,9 +12,8 @@ import { buildNightDemo } from './src/demo-night.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
-const dbFile = process.env.SIKA_DB || path.join(root, 'data', 'sika-suite.db');
 
-const store = openStore(dbFile);
+const store = openStore();
 store.purgeExpiredSessions();
 
 /** Wi-Fi / Ethernet address of this computer right now (skips VPN, VM and bridge interfaces). */
@@ -54,7 +53,7 @@ server.headersTimeout = 35_000;
 
 server.listen(port, host, () => {
   console.log(`SIKA SUITE listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
-  console.log(`Database: ${process.env.TURSO_DATABASE_URL ? `Turso (${process.env.TURSO_DATABASE_URL})` : process.env.SIKA_DB || dbFile}`);
+  console.log(`Database: ${databaseName()}`);
   // Addresses reachable from a phone on the same Wi-Fi (useful to test QR ordering).
   const lan = Object.values(os.networkInterfaces()).flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${port}`);
