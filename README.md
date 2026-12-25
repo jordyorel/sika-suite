@@ -356,6 +356,14 @@ Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` o
 - **Échéances & relances** : échus, paiements attendus, essais finissant sous 7 jours, abonnements finissant sous 15 jours. « Relancer » prépare le message (référence, moyens de paiement, tarif) et l'ouvre dans WhatsApp, SMS ou e-mail ; la relance est notée. L'envoi automatique pourra être branché plus tard.
 - Code : `src/platform.js` (API), `public/js/views/platform.js` (écrans).
 
+### Établissements test
+
+Les nouveautés commencent dans les établissements test. Dans la fiche d'un client, « Mettre en test » (ou « Retirer des tests ») ; la liste des clients a un filtre « Test ».
+
+1. Dans `src/plans.js`, écrire la nouveauté dans `FEATURES` avec `testing: true`, et l'ajouter aux offres qui la comprendront. Ses routes appellent `ctx.feature('…')`, son entrée de menu porte `feature: '…'`.
+2. Mettre en ligne : seuls les établissements test la voient. Pour les autres, rien n'apparaît, ni menu, ni cadenas, ni ligne dans les offres.
+3. Une fois validée, enlever `testing: true` et remettre en ligne : tout le monde l'a, selon son offre.
+
 ## Démarrer avec le restaurant de démonstration « Le Mbongui »
 
 Une archive du code ne contient pas de base de données : au premier lancement, aucun compte n'existe. Pour retrouver le restaurant de test :

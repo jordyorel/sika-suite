@@ -1,4 +1,5 @@
 // End-to-end tests of the API against an in-memory database.
+import { FEATURES, PLANS } from '../src/plans.js';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -1211,6 +1212,44 @@ test('subscription payment: venue reports it, the Sika team checks, activates, e
   const back = await call('PUT', `/api/platform/companies/${ids.companyId}/subscription`, { token: other, body: { status: 'trial', until } });
   assert.equal(back.body.subscription.status, 'trial');
   assert.equal((await call('POST', '/api/m/restaurant/categories', { token: owner, body: { name: 'Z' } })).status, 201);
+});
+
+test('test venues: a feature being tried exists for them alone, then opens to everyone', async () => {
+  const path = `/api/platform/companies/${ids.companyId}/test`;
+  FEATURES.essai = { fr: 'Nouveauté', en: 'New thing', testing: true };
+  PLANS.premium.features.push('essai');
+  const before = store.getCompany(ids.companyId);
+  store.saveCompany({ ...before, plan: 'premium', subscription: { status: 'active', paidUntil: '2099-12-31' } });
+  const sees = async () => {
+    const meta = (await call('GET', '/api/meta', { token: owner })).body;
+    const plans = (await call('GET', '/api/plans', { token: owner })).body;
+    return [meta.company.subscription.features.includes('essai'), 'essai' in meta.planFor, 'essai' in plans.features, plans.plans.at(-1).features.includes('essai')];
+  };
+  try {
+    assert.deepEqual(await sees(), [false, false, false, false], 'nothing of it elsewhere, not even a lock');
+    assert.equal((await call('PUT', path, { token: owner, body: { test: true } })).status, 403, 'the Sika team decides');
+    assert.equal((await call('PUT', path, { token: other, body: {} })).status, 400);
+    assert.equal((await call('PUT', path, { token: other, body: { test: true } })).body.testVenue, true);
+    assert.deepEqual(await sees(), [true, true, true, true]);
+    assert.equal((await call('GET', '/api/platform/companies', { token: other })).body.find((c) => c.id === ids.companyId).testVenue, true);
+    assert.equal((await call('PUT', path, { token: other, body: { test: false } })).body.testVenue, false);
+    assert.deepEqual(await sees(), [false, false, false, false]);
+    // Its routes too: not found for the others, instead of an offer to buy.
+    FEATURES.accounting.testing = true;
+    const accounts = () => call('GET', '/api/m/restaurant/accounting/salaries', { token: owner });
+    assert.equal((await accounts()).status, 404);
+    await call('PUT', path, { token: other, body: { test: true } });
+    assert.equal((await accounts()).status, 200);
+    await call('PUT', path, { token: other, body: { test: false } });
+    delete FEATURES.accounting.testing;
+    delete FEATURES.essai.testing;
+    assert.deepEqual(await sees(), [true, true, true, true], 'validated: everyone has it');
+  } finally {
+    delete FEATURES.accounting.testing;
+    delete FEATURES.essai;
+    PLANS.premium.features.splice(PLANS.premium.features.indexOf('essai'), 1);
+    store.saveCompany(before);
+  }
 });
 
 test('platform admin: dashboard, client files, accounts and passwords, invoices, renewals, reminders', async () => {

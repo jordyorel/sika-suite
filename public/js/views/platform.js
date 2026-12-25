@@ -288,11 +288,11 @@ export async function platformPage({ content, query }) {
     const list = await get('/api/platform/companies');
     const search = h('input', { type: 'search', placeholder: t('Rechercher un établissement, un numéro, une référence…', 'Search a venue, a number, a reference…'), oninput: () => draw() });
     let filter = 'all';
-    const filters = { all: t('Tous', 'All'), trial: t('Essai', 'Trial'), active: t('Payés', 'Paid'), late: t('À relancer', 'To remind') };
+    const filters = { all: t('Tous', 'All'), trial: t('Essai', 'Trial'), active: t('Payés', 'Paid'), late: t('À relancer', 'To remind'), test: t('Test', 'Test') };
     const seg = h('div', { class: 'segmented' });
     const drawSeg = () => clear(seg).append(...Object.entries(filters).map(([k, l]) => h('button', { class: `seg${filter === k ? ' on' : ''}`, type: 'button', onclick: () => { filter = k; drawSeg(); draw(); } },
       l, ' ', h('small', { class: 'muted' }, String(list.filter((c) => match(c, k)).length)))));
-    const match = (c, f) => f === 'all' || (f === 'late' ? ['payment_pending', 'expired', 'suspended'].includes(c.subscription.status) : c.subscription.status === f);
+    const match = (c, f) => f === 'all' || (f === 'test' ? c.testVenue : f === 'late' ? ['payment_pending', 'expired', 'suspended'].includes(c.subscription.status) : c.subscription.status === f);
     const host = h('div');
     function draw() {
       const q = search.value.trim().toLowerCase();
@@ -301,7 +301,7 @@ export async function platformPage({ content, query }) {
         { label: t('Établissement', 'Venue'), render: (c) => h('a', { href: `#/admin/platform?tab=client&id=${c.id}`, class: 'pf-link' }, h('b', {}, c.name), h('div', { class: 'small muted' }, `${TYPE_LABEL[c.establishmentType] || c.establishmentType} · ${c.reference}`)) },
         { label: t('Propriétaire', 'Owner'), render: (c) => (c.owner ? h('div', {}, c.owner.name, h('div', { class: 'small muted' }, showPhone(c.owner.phone) || c.owner.email)) : '—') },
         { label: t('Offre', 'Plan'), render: (c) => PLAN_LABEL[c.subscription.plan] || c.subscription.plan },
-        { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription),
+        { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription), c.testVenue ? badge(t('Test', 'Test')) : null,
           c.subscription.requestedPlan ? badge(t(`Demande : ${PLAN_LABEL[c.subscription.requestedPlan]}`, `Asks: ${PLAN_LABEL[c.subscription.requestedPlan]}`), 'warn') : null) },
         { label: t('Fin', 'Ends'), render: (c) => fmtDate(c.subscription.paidUntil || c.subscription.graceUntil || c.subscription.trialEndsAt) },
         { label: t('Dernière activité', 'Last activity'), render: (c) => (c.lastSeenAt ? fmtDateTime(c.lastSeenAt) : '—') },
@@ -402,16 +402,26 @@ export async function platformPage({ content, query }) {
       });
     };
 
+    // The new features start in the test venues (src/plans.js).
+    const switchTest = async () => {
+      const ok = await confirmDialog(c.testVenue
+        ? t(`${c.name} ne verra plus les nouveautés à l’essai. Continuer ?`, `${c.name} will no longer see the features being tried. Continue?`)
+        : t(`${c.name} recevra les nouveautés avant les autres, parfois avec des défauts. Continuer ?`, `${c.name} will get new features before the others, sometimes with flaws. Continue?`), { okLabel: t('Continuer', 'Continue'), danger: false });
+      if (!ok) return;
+      try { await put(`/api/platform/companies/${c.id}/test`, { test: !c.testVenue }); toast(c.testVenue ? t('Établissement sorti des essais', 'Venue taken out of the tests') : t('Établissement test', 'Test venue')); load(); } catch (err) { toastError(err); }
+    };
+
     clear(out).append(
       h('a', { class: 'pf-back', href: '#/admin/platform?tab=venues' }, '← ', t('Tous les clients', 'All clients')),
       h('section', { class: 'card pf-head' },
         h('div', { class: 'pf-head-main' },
           h('div', { class: 'pf-avatar' }, (c.name || '?').slice(0, 1).toUpperCase()),
           h('div', {}, h('h2', {}, c.name), h('div', { class: 'small muted' }, [TYPE_LABEL[c.establishmentType] || c.establishmentType, c.reference, t(`client depuis le ${fmtDate(c.createdAt)}`, `client since ${fmtDate(c.createdAt)}`)].join(' · ')),
-            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
+            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, c.testVenue ? badge(t('Établissement test', 'Test venue')) : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
         h('div', { class: 'gap' },
           h('button', { class: 'btn', type: 'button', onclick: () => remindDialog(dueInfo, load) }, icon('bell'), t('Relancer', 'Remind')),
           h('button', { class: 'btn', type: 'button', onclick: manualInvoice }, icon('invoice'), t('Facture', 'Invoice')),
+          h('button', { class: 'btn', type: 'button', onclick: switchTest }, icon('eye'), c.testVenue ? t('Retirer des tests', 'Take out of tests') : t('Mettre en test', 'Make a test venue')),
           h('button', { class: 'btn btn-primary', type: 'button', onclick: () => editSubscription(row) }, icon('sparkle'), t('Abonnement', 'Subscription')))),
       h('div', { class: 'kpis kpis-4' },
         kpi({ label: t('Ventes sur 30 jours', 'Sales, last 30 days'), value: `${new Intl.NumberFormat('fr-FR').format(c.activity.sales30)} ${c.activity.currency === 'XAF' || c.activity.currency === 'XOF' ? 'FCFA' : c.activity.currency}`, iconName: 'chart' }),
@@ -453,7 +463,7 @@ export async function platformPage({ content, query }) {
   function historyText(a) {
     const map = { 'company.created': t('Compte créé', 'Account created'), 'platform.company_created': t('Client créé par l’équipe', 'Client created by the team'),
       'platform.subscription': t('Abonnement', 'Subscription'), 'platform.invoice': t('Facture', 'Invoice'), 'platform.password_reset': t('Mot de passe réinitialisé', 'Password reset'),
-      'platform.user': t('Accès modifié', 'Access changed'), 'platform.profile': t('Fiche modifiée', 'File updated'), 'auth.password': t('Mot de passe changé par le client', 'Password changed by the client') };
+      'platform.user': t('Accès modifié', 'Access changed'), 'platform.profile': t('Fiche modifiée', 'File updated'), 'platform.test_venue': t('Établissement test', 'Test venue'), 'auth.password': t('Mot de passe changé par le client', 'Password changed by the client') };
     return `${map[a.action] || a.action}${a.detail && a.action !== 'platform.profile' ? ` · ${a.detail}` : ''}`;
   }
 

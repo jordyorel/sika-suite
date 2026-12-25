@@ -4,7 +4,7 @@ import { createGeo } from './geo.js';
 import { venueProfile, venueType } from './venue.js';
 import { createSandboxes, isSandbox, sandboxEndsAt, DEMO_ROLES, DEMO_KINDS, HISTORY_DAYS, MAX_SANDBOXES } from './sandbox.js';
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
-import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
+import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature, isKnown } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
 import { registerAdRoutes } from './ads.js';
 import { followedOrders } from './guest-push.js';
@@ -519,11 +519,11 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       screen: ctx.screen ? screenView(ctx.screen) : null,
       roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, assignable: r.assignable })),
       establishmentTypes: Object.entries(ESTABLISHMENT_TYPES).map(([id, x]) => ({ id, label: x.label })),
-      planFor: Object.fromEntries(Object.keys(FEATURES).map((k) => [k, planFor(k)])),
+      planFor: Object.fromEntries(Object.keys(FEATURES).filter((k) => isKnown(company, k)).map((k) => [k, planFor(k)])),
       sites: ctx.user.role === 'owner' ? sitesOf(ctx.user).map((c) => siteView(c, company.id)) : [],
       modules: (teamOnly ? [] : enabledModules(company)).map((m) => ({
         id: m.id, name: ESTABLISHMENT_TYPES[establishmentType(company)].label, icon: m.icon, color: m.color,
-        collections: Object.fromEntries(Object.entries(m.collections).map(([key, def]) => {
+        collections: Object.fromEntries(Object.entries(m.collections).filter(([, def]) => isKnown(company, def.feature)).map(([key, def]) => {
           const read = Array.isArray(def.read) ? def.read : [def.read];
           return [key, {
             label: def.label, list: def.list || [], fields: def.fields,
@@ -678,8 +678,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const pay = paymentInstructions(store, requireCompany(ctx.company));
     return {
       current: subscriptionOf(ctx.company),
-      plans: PLAN_ORDER.map((id) => ({ id, ...PLANS[id], price: pay.prices[id] ?? null })),
-      features: FEATURES,
+      plans: PLAN_ORDER.map((id) => ({ id, ...PLANS[id], features: PLANS[id].features.filter((f) => isKnown(ctx.company, f)), price: pay.prices[id] ?? null })),
+      features: Object.fromEntries(Object.entries(FEATURES).filter(([f]) => isKnown(ctx.company, f))),
       payment: pay,
       reports: ['owner', 'admin'].includes(ctx.user.role)
         ? store.list(PAYMENTS, ctx.company.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20) : [],
@@ -707,7 +707,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const users = store.listUsers(c.id);
       const lastSeen = users.map((u) => u.lastSeenAt || '').sort().pop() || null;
       return {
-        id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null,
+        id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null, testVenue: !!c.testVenue,
         owner: owner ? { name: owner.name, phone: owner.phone || '', email: owner.email || '' } : null, phone: c.phone || '',
         subscription: subscriptionOf(c), reference: paymentReference(c), staff: users.length, lastSeenAt: lastSeen,
         pendingPayments: payments.filter((p) => p.companyId === c.id && p.status === 'reported').length,
@@ -1362,6 +1362,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Offer check: the feature must be part of the venue's subscription.
         feature(key) {
           if (!this.company || hasFeature(this.company, key)) return;
+          if (!isKnown(this.company, key)) throw new HttpError(404, 'not_found', 'Page introuvable / Not found');
           const plan = planFor(key);
           throw new HttpError(402, 'plan_required', `Disponible avec l’offre ${PLANS[plan].label} / Available with the ${PLANS[plan].label} plan`, { feature: key, plan });
         },

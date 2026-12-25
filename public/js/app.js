@@ -8,7 +8,7 @@ import { renderAuth } from './views/auth.js';
 // Pour la remettre en service : voir l'en-tête de views/client-app.js.
 // import { renderClientApp } from './views/client-app.js';
 import { renderPublicQr, renderPublicVenue, tableScanned } from './views/qr-public.js';
-import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
+import { NAV, canUse, firstPage, canOpen, shownFor, isKnown } from './views/nav.js';
 import { crudPage } from './views/crud.js';
 import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
 import { hotelPage, HOTEL_PAGES } from './views/hotel.js';
@@ -726,6 +726,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const ctx = { content, mod, page, query, ctl, meta: state.meta, rerender, go, refreshMeta };
   // Screens outside the venue's offer show what unlocks them instead.
   const navItem = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
+  if (!isKnown(navItem?.feature)) return content.append(h('div', { class: 'empty' }, t('Page introuvable', 'Page not found')));
   const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
   if (locked) return lockedPage(content, locked);
   if (mod.id === 'hotel' && HOTEL_PAGES.includes(page)) return hotelPage(ctx);

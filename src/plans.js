@@ -1,5 +1,9 @@
 // Subscription offers. Each offer unlocks a set of features; the server checks them on every
 // request (`ctx.feature(key)`), the interface only shows locks and what the next offer adds.
+//
+// A new feature starts in the test venues: write `testing: true` on its line below and add it to the
+// offers it will belong to. The other venues then see nothing of it (no menu entry, no lock, no line in
+// the offers, and its routes answer 404). Opening it to everyone = removing `testing: true`.
 // Prices are placeholders until subscription payment is built (marked "à venir" in the app).
 
 export const FEATURES = {
@@ -26,6 +30,10 @@ export const FEATURES = {
   loyalty: { fr: 'Fidélité et campagnes ciblées', en: 'Loyalty and targeted campaigns', soon: true },
   priority_support: { fr: 'Accompagnement prioritaire', en: 'Priority support' },
 };
+
+/** Can this venue know about the feature? Those being tried exist only for the test venues. */
+export const isKnown = (c, feature) => !FEATURES[feature]?.testing || !!c?.testVenue;
+const known = (c, features) => features.filter((f) => isKnown(c, f));
 
 const ESSENTIEL = ['qr_ordering', 'mobile_money', 'floor', 'daily_sales'];
 const PRO = [...ESSENTIEL, 'unlimited_staff', 'stock', 'reports', 'supervision', 'reservations', 'margins', 'delivery', 'customers'];
@@ -56,7 +64,7 @@ export function subscriptionOf(c) {
     return {
       plan: 'trial', label: 'Essai gratuit', status: expired ? 'expired' : 'trial', trialEndsAt: c.trialEndsAt || null,
       daysLeft: ends ? Math.max(0, Math.ceil((ends - Date.now()) / 864e5)) : null,
-      features: expired ? [] : PREMIUM, staffLimit: null,
+      features: expired ? [] : known(c, PREMIUM), staffLimit: null,
     };
   }
   const p = PLANS[plan];
@@ -74,7 +82,7 @@ export function subscriptionOf(c) {
   return {
     plan, label: p.label, status, chosenAt: sub.chosenAt || null, paidUntil: sub.paidUntil || null, graceUntil,
     requestedPlan: sub.requestedPlan && PLANS[sub.requestedPlan] ? sub.requestedPlan : null,
-    features: blocked ? [] : p.features, staffLimit: p.staffLimit, trialEndsAt: c.trialEndsAt || null,
+    features: blocked ? [] : known(c, p.features), staffLimit: p.staffLimit, trialEndsAt: c.trialEndsAt || null,
     daysLeft: until && !blocked ? Math.max(0, Math.ceil((Date.parse(until.length === 10 ? `${until}T23:59:59Z` : until) - now) / 864e5)) : null,
   };
 }

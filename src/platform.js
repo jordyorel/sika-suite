@@ -166,7 +166,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     const group = c.groupId ? store.listCompanies().filter((x) => (x.groupId || x.id) === c.groupId && x.id !== c.id).map((x) => ({ id: x.id, name: x.name })) : [];
     return {
       id: c.id, name: c.name, establishmentType: c.establishmentType, address: c.address || '', phone: c.phone || '', currency: c.currency,
-      createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
+      testVenue: !!c.testVenue, createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
       profile: store.find(CLIENTS, PLATFORM, c.id) || {},
       users: store.listUsers(c.id).map(userView).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.name.localeCompare(b.name))),
       invoices: invoicesOf(store, c.id),
@@ -193,6 +193,18 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     store._put('record', CLIENTS, next, PLATFORM);
     store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.profile', detail: 'fiche client' });
     return next;
+  });
+
+  // Test venue: the new features start there, before the others see them (src/plans.js).
+  router.add('PUT', '/api/platform/companies/:cid/test', (ctx) => {
+    needSuper(ctx);
+    const c = store.getCompany(ctx.params.cid);
+    if (!c || c.internal) throw new HttpError(404, 'not_found', 'Établissement introuvable / Venue not found');
+    if (typeof ctx.body?.test !== 'boolean') throw new HttpError(400, 'validation', 'Réglage invalide / Invalid setting', { fields: { test: 'option' } });
+    if (ctx.body.test) c.testVenue = true; else delete c.testVenue;
+    store.saveCompany(c);
+    store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.test_venue', detail: c.testVenue ? 'oui' : 'non' });
+    return { id: c.id, testVenue: !!c.testVenue };
   });
 
   // ---- accounts ------------------------------------------------------------

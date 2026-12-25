@@ -116,8 +116,10 @@ NAV.hotel = [
 
 /** What a shared screen of each mode opens, and nothing else (src/screens.js). */
 export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'cashier'], kitchen: ['kitchen'], desk: ['planning', 'stays', 'housekeeping', 'cashier'], housekeeping: ['housekeeping'] };
+/** False for a feature still being tried in the test venues: nothing of it is shown elsewhere (src/plans.js). */
+export const isKnown = (key) => !key || !state.meta?.planFor || key in state.meta.planFor;
 /** Is this screen part of this kind of venue (a nightclub has no kitchen, no delivery…)? */
-export const shownFor = (item) => (!item?.when || item.when(state.meta?.company?.profile))
+export const shownFor = (item) => isKnown(item?.feature) && (!item?.when || item.when(state.meta?.company?.profile))
   && (!state.meta?.screen || SCREEN_PAGES[state.meta.screen.mode].includes(item?.page));
 
 /** Same rule as the server: '*', exact permission, or 'module.*' wildcard. Any-of for arrays. */
