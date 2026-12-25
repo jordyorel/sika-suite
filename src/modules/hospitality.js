@@ -1,15 +1,17 @@
 // Shared engine for restaurants and bars: tables, menus, orders, kitchen display,
 // cashier (multi-method payments), invoices, stock deduction, reports and QR ordering.
 import { applyDiscounts, lineGross, lineNet, publicDiscount, readDiscount, readReason } from '../discounts.js';
+import { chargeRoom, guestIn, hotelFor, inHouse } from '../hotel-bill.js';
 import { HttpError, Reply, RawReply, StreamReply, decodeImage } from '../http.js';
 import { f, storageKey, newestFirst } from '../collections.js';
 import { newId, newToken, sha256 } from '../security.js';
 import { MOBILE_MONEY, mobileMoneyOf } from '../payments.js';
 import { hasFeature as hasFeatureOf } from '../plans.js';
 import { themeOf } from '../app.js';
-import { notify, wantsAlert } from '../push.js';
-import { onlineOf, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
-import { venueProfile, stationFor, nightOf } from '../venue.js';
+import { notify, vapidKeys, wantsAlert } from '../push.js';
+import { followOrder, tellGuests, unfollowOrder } from '../guest-push.js';
+import { onlineOf, nextService, openState, deliveryPriced, quoteDelivery, pointOf, roadKm } from '../online.js';
+import { venueProfile, stationFor, nightOf, pricesKept } from '../venue.js';
 import { invoicePrefixOf } from '../invoice-number.js';
 import { PIN_ROLES, authorOf, dropPin, givePin, hasBarScreen, pinStates, requireSign, signersFor, unblockPin } from '../screens.js';
 import { issueLink, issueVisit, linkValid, visitValid } from '../visit.js';
@@ -17,8 +19,11 @@ import { learn, suggest } from '../suggest.js';
 import { guestLateSince, liveOf } from '../supervision.js';
 import { salesByPerson, tillByPerson } from '../people.js';
 import { ACCOUNTING, registerAccounting } from '../accounting.js';
+import { requireOpenMonth } from '../ledger.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
+// In a hotel's restaurant or bar, also the guest's room (src/hotel-bill.js): sold here, collected by the hotel.
+const TALLY = [...PAY_METHODS, 'room'];
 const KINDS = [
   ['food', 'Plat', 'Dish'], ['dessert', 'Dessert', 'Dessert'], ['drink', 'Boisson', 'Drink'],
   ['cocktail', 'Cocktail', 'Cocktail'], ['beer', 'Bière', 'Beer'], ['wine', 'Vin', 'Wine'],
@@ -32,7 +37,6 @@ const countWeekdays = (from, to, day) => {
   for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += 864e5) if (new Date(t).getUTCDay() === day) n++;
   return n;
 };
-const lastMonth = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 7); };
 const today = () => nightOf();
 /** Day of service of a sale or a payment ('' when it has none). */
 const dayOf = (at) => (at ? nightOf(at) : '');
@@ -64,6 +68,15 @@ const SSE_MAX_MS = 5 * 60_000; // the browser reconnects on its own after this
 
 /** Under its threshold, or simply finished. */
 const isLow = (s) => s.qty <= (s.minQty || 0);
+/**
+ * A stock item after its quantity was typed in. `fullQty` is what the shelf held when it was last
+ * filled: the gauge goes down from there. A small correction upwards is not a delivery.
+ */
+function filled(before, after) {
+  const full = before?.fullQty ?? before?.qty ?? 0;
+  const delivered = !before || after.qty > full || after.qty - before.qty >= full * 0.25;
+  return { ...after, fullQty: delivered && after.qty > (before?.qty ?? 0) ? after.qty : full };
+}
 
 export function hospitalityModule({ id, name, icon, color, extraCollections = {} }) {
   const S = (c) => storageKey(id, c);
@@ -86,7 +99,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       fields: [
         f('name', 'text', 'Nom', 'Name', { required: true }),
         f('description', 'textarea', 'Description', 'Description'),
-        f('color', 'text', 'Couleur (ex. #7C3AED)', 'Color (e.g. #7C3AED)'),
+        f('color', 'text', 'Couleur', 'Color'),
         f('sortOrder', 'number', 'Ordre d’affichage', 'Display order'),
       ],
     },
@@ -103,10 +116,10 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         const { stockQty, ...product } = data;
         if (stockQty == null || !hasFeatureOf(company, 'stock')) return product;
         const linked = product.stockItemId ? store.find(S('stock'), company.id, product.stockItemId) : null;
-        if (linked) store.save(S('stock'), { ...linked, qty: stockQty });
+        if (linked) store.save(S('stock'), filled(linked, { ...linked, qty: stockQty }));
         else {
           const unit = ['beer', 'wine', 'spirit', 'soft', 'bottle'].includes(product.kind) ? 'bottle' : 'unit';
-          product.stockItemId = store.insert(S('stock'), { companyId: company.id, name: product.name, unit, qty: stockQty, minQty: null, unitCost: product.cost ?? null, supplier: null }).id;
+          product.stockItemId = store.insert(S('stock'), { companyId: company.id, name: product.name, unit, qty: stockQty, fullQty: stockQty, minQty: null, unitCost: product.cost ?? null, supplier: null }).id;
         }
         return product;
       },
@@ -194,6 +207,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         const products = store.list(S('products'), company.id);
         return (s) => ({ ...s, usedBy: products.filter((p) => p.stockItemId === s.id).map((p) => p.name) });
       },
+      beforeSave(store, company, data) { return filled(data.id ? store.find(S('stock'), company.id, data.id) : null, data); },
       // Deleted: the items that used it are simply no longer followed (they stay on sale).
       beforeDelete(store, company, rec) {
         for (const p of store.list(S('products'), company.id, (x) => x.stockItemId === rec.id)) store.save(S('products'), { ...p, stockItemId: null });
@@ -252,13 +266,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
           f('name', 'text', 'Nom du client', 'Guest name', { required: true }),
           f('phone', 'phone', 'Téléphone', 'Phone'),
           f('date', 'date', 'Date', 'Date', { required: true }),
-          f('time', 'text', 'Heure (ex. 20:30)', 'Time (e.g. 20:30)', { required: true }),
+          f('time', 'time', 'Heure', 'Time', { required: true }),
           f('people', 'number', 'Nombre de personnes', 'Party size', { required: true, min: 1 }),
           f('tableId', 'ref', 'Table', 'Table', { ref: 'tables' }),
           ...(extraCollections.events ? [f('eventId', 'ref', 'Soirée / événement', 'Night / event', { ref: 'events' })] : []),
           f('status', 'select', 'Statut', 'Status', {
             required: true,
             options: [
+              { v: 'pending', fr: 'À confirmer', en: 'To confirm' },
               { v: 'confirmed', fr: 'Confirmée', en: 'Confirmed' }, { v: 'arrived', fr: 'Arrivée', en: 'Arrived' },
               { v: 'no_show', fr: 'Pas venue', en: 'No-show' }, { v: 'cancelled', fr: 'Annulée', en: 'Cancelled' },
             ],
@@ -316,11 +331,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
    * Checked whenever open orders are read (staff screens poll them, the public menu too).
    */
   const UNPAID_EXPIRE_MIN = 45;
+  // Ordered while the venue was closed: nobody can check the money before it opens, so an order for
+  // later waits until it is time to prepare it, and the minutes are counted from there.
+  const beginsAt = (o) => Math.max(Date.parse(o.openedAt || 0), Date.parse(o.scheduled?.start || 0));
   function expireUnpaid(store, cid, list) {
     const limit = Date.now() - UNPAID_EXPIRE_MIN * 60e3;
     const out = [];
     for (const o of list) {
-      if (awaitingPayment(o) && !(o.paidAmount > 0) && new Date(o.openedAt || 0).getTime() < limit) {
+      if (awaitingPayment(o) && !(o.paidAmount > 0) && beginsAt(o) < limit) {
         o.items.forEach((i) => { if (i.status !== 'cancelled') { restoreStock(store, cid, i); i.status = 'cancelled'; } });
         for (const b of o.batches || []) if (b.momo?.status === 'pending') b.momo.status = 'expired';
         o.status = 'cancelled';
@@ -338,7 +356,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
    * bar screens, on the table, and in the guest's tracking until they are served (half a day at most).
    */
   const PAID_KEEP_MS = 12 * 3600e3;
-  const toServe = (o) => o.status === 'paid' && Date.now() - Date.parse(o.closedAt) < PAID_KEEP_MS
+  const toServe = (o) => o.status === 'paid' && Date.now() - Math.max(Date.parse(o.closedAt), Date.parse(o.scheduled?.for || 0)) < PAID_KEEP_MS
     && o.items.some((i) => i.status !== 'served' && i.status !== 'cancelled');
   /** Everything the team still has to do something about: open orders, and paid ones not served yet. */
   const activeOrdersOf = (store, cid) => expireUnpaid(store, cid, store.list(S('orders'), cid, (o) => o.status === 'open' || toServe(o)));
@@ -353,6 +371,31 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
   const packedFor = (o) => (o.fromTable ? ` · ${/^\d/.test(o.fromTable) ? 'table ' : ''}${o.fromTable}` : o.customerName ? ` · ${o.customerName}` : '');
   const placeFr = (o) => o.tableName || (o.type === 'delivery' ? `Livraison${o.delivery?.name ? ` · ${o.delivery.name}` : ''}` : `À emporter${packedFor(o)}`);
   const placeEn = (o) => o.tableName || (o.type === 'delivery' ? `Delivery${o.delivery?.name ? ` · ${o.delivery.name}` : ''}` : `Takeaway${packedFor(o)}`);
+
+  // ---- orders for later ----
+  /** Too early to prepare: it is on the screens with its time, but nothing rings yet. */
+  const tooEarly = (o) => !!o.scheduled && Date.parse(o.scheduled.start) > Date.now();
+  // A delivery for later is worked out backwards from the time promised to the guest: the rider leaves
+  // the ride and a small margin before it, is called a little earlier (time to accept and to come), and
+  // the kitchen begins its usual time before the rider leaves.
+  const RIDE_DEFAULT = 20; // minutes, for an area the venue gave no time for
+  const RIDE_MARGIN = 5;
+  const CALL_BEFORE = 10;
+  const NO_RIDER_BEFORE = 5; // still nobody this long before leaving: the team is told
+  // The riders are the venue's own: the venue decides when to call them (it picks one, or offers the run).
+  // Calling them by the clock is kept for the day Sika has its own riders; off unless SIKA_AUTO_RIDERS=on.
+  const autoCall = () => process.env.SIKA_AUTO_RIDERS === 'on';
+  /** For later, and the riders are not called yet: the run is only on the team's screens. */
+  const runHeld = (o) => !!o.scheduled?.call && (autoCall() ? Date.parse(o.scheduled.call) > Date.now() : !o.delivery?.calledAt);
+  const noRiderYet = (o) => !o.delivery.driverId && !o.delivery.driver;
+  /** "11:40", on the venue's clock. */
+  const hourAt = (company, iso) => new Intl.DateTimeFormat('fr-FR', { timeZone: onlineOf(company).timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  /** "ven. 12:30", on the venue's clock. */
+  function scheduledText(company, o, lang = 'fr') {
+    const p = Object.fromEntries(new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { timeZone: onlineOf(company).timezone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(o.scheduled.for)).map((x) => [x.type, x.value]));
+    return `${p.weekday} ${p.hour}:${p.minute}`;
+  }
 
   // ---- who looks after an order ----
   const activeStaff = (store, cid) => new Map(store.list(S('staff'), cid, (s) => s.active !== false).map((s) => [s.id, s.name]));
@@ -404,12 +447,15 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
    * nearest rider on duty, free and with a fresh position (by road from the venue, or from the guest
    * when the venue is not placed on the map). Without such a rider, every rider is told at once.
    * The rider app lists it to that rider only during the minute; then to all, first to tap wins.
+   * A delivery for later is offered when the venue asks for it (`asked`), even while the kitchen still works on it.
    */
-  function offerRun(store, company, order) {
+  function offerRun(store, company, order, asked = false) {
     const d = order.delivery;
     if (!d || d.driverId || d.offer || d.status !== 'pending' || order.status !== 'open' || awaitingPayment(order)) return;
     const live = order.items.filter((i) => i.status !== 'cancelled');
-    if (!live.length || !live.every((i) => i.status === 'ready' || i.status === 'served')) return;
+    if (!live.length) return;
+    if (order.scheduled?.call ? !asked && (!autoCall() || runHeld(order) || d.driver || d.calledAt) : !live.every((i) => i.status === 'ready' || i.status === 'served')) return;
+    if (order.scheduled?.call) d.calledAt = new Date().toISOString();
     const from = onlineOf(company).origin || d.location || null;
     const now = Date.now();
     const users = new Map(store.listUsers(company.id).map((u) => [u.id, u]));
@@ -428,11 +474,42 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     }, OFFER_MS + 500);
     timer.unref?.();
   }
-  function announceRun(store, company, order, userId) {
-    const where = order.delivery?.label || order.delivery?.zone || order.delivery?.address || '';
+  /**
+   * Twice a minute (server.js), when riders are called by the clock: the deliveries for later whose time has come. The rider already chosen
+   * is reminded, else the run is offered; if nobody has it shortly before it must leave, the team is told.
+   */
+  function callRiders(store, company) {
+    if (!autoCall()) return;
+    for (const o of activeOrdersOf(store, company.id)) {
+      const d = o.delivery;
+      if (!o.scheduled?.call || !runOpen(o) || d.status !== 'pending' || awaitingPayment(o) || runHeld(o)) continue;
+      if (!noRiderYet(o)) {
+        if (d.calledAt) continue;
+        d.calledAt = new Date().toISOString();
+        if (d.driverId) announceRun(store, company, o, d.driverId, true);
+      } else if (!d.calledAt) offerRun(store, company, o);
+      else if (!d.noRiderAt && runAlone(o)) {
+        d.noRiderAt = new Date().toISOString();
+        const at = hourAt(company, o.scheduled.leave);
+        push(store, company, 'late', 'deliveries', { fr: `Aucun livreur · ${placeFr(o)}`, en: `No rider · ${placeEn(o)}` },
+          { fr: `${o.number} doit partir à ${at} : choisissez un livreur`, en: `${o.number} must leave at ${at}: pick a rider` }, { tag: `norider-${o.id}` });
+      } else continue;
+      store.save(S('orders'), o);
+    }
+  }
+  /** Called, and nobody took it: it must leave in a few minutes. */
+  const runAlone = (o) => autoCall() && !!o.scheduled?.leave && noRiderYet(o) && Date.now() >= Date.parse(o.scheduled.leave) - NO_RIDER_BEFORE * 60e3;
+  function announceRun(store, company, order, userId, theirs = false) {
+    const place = order.delivery?.label || order.delivery?.zone || order.delivery?.address || '';
+    const where = order.scheduled ? `Pour ${scheduledText(company, order)} · ${place}` : place;
+    const whereEn = order.scheduled ? `For ${scheduledText(company, order, 'en')} · ${place}` : place;
+    if (theirs) {
+      push(store, company, 'run', 'deliveries', { fr: `Votre course · ${order.number}`, en: `Your run · ${order.number}` }, { fr: where, en: whereEn }, { tag: `run-${order.id}`, userId });
+      return;
+    }
     push(store, company, 'run', 'deliveries',
       { fr: userId ? `Course pour vous · ${order.number}` : `Course à prendre · ${order.number}`, en: userId ? `Run for you · ${order.number}` : `Run to take · ${order.number}` },
-      { fr: `${where}${userId ? ' · vous avez 1 minute pour la prendre' : ''}`, en: `${where}${userId ? ' · you have 1 minute to take it' : ''}` },
+      { fr: `${where}${userId ? ' · vous avez 1 minute pour la prendre' : ''}`, en: `${whereEn}${userId ? ' · you have 1 minute to take it' : ''}` },
       { tag: `run-${order.id}`, ...(userId ? { userId } : {}) });
   }
   function announceMomo(store, company, order, batch) {
@@ -442,6 +519,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
   }
   /** An order that was held for its payment: the dishes ring in the kitchen, the drinks at the bar. */
   function announceToCook(ctx, order, fr, en) {
+    if (tooEarly(order)) return;
     const stationOf = stationsOf(ctx.store, ctx.company);
     for (const station of ['kitchen', 'bar']) {
       const mine = order.items.filter((i) => i.status === 'new' && stationOf(i) === station);
@@ -453,7 +531,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
   /** New dishes for the kitchen, and stock that just went under its threshold. */
   function announceLines(ctx, order, added) {
     const { store, company } = ctx;
-    if (added.items.length && !awaitingPayment(order)) {
+    if (added.items.length && !awaitingPayment(order) && !tooEarly(order)) {
       // The dishes ring in the kitchen, the drinks at the bar.
       for (const station of ['kitchen', 'bar']) {
         const mine = added.items.filter((i) => (i.station || 'kitchen') === station);
@@ -549,6 +627,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const s = store.find(S('stock'), cid, sid);
       const before = s.qty;
       s.qty = round2(s.qty - need);
+      s.fullQty ??= before;
       store.save(S('stock'), s);
       if (before > (s.minQty || 0) && isLow(s)) added.lowStock.push(s);
     }
@@ -679,7 +758,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     let change = 0;
     const applied = [];
     for (const p of payments) {
-      if (!PAY_METHODS.includes(p?.method)) throw new HttpError(400, 'invalid_method', 'Mode de paiement invalide / Invalid payment method');
+      if (!PAY_METHODS.includes(p?.method) && !(p?.method === 'room' && opts.guest)) throw new HttpError(400, 'invalid_method', 'Mode de paiement invalide / Invalid payment method');
       const amount = Number(p.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, 'invalid_amount', 'Montant invalide / Invalid amount');
       const remaining = round2(order.total - (order.paidAmount || 0) - applied.reduce((s, a) => s + a.amount, 0));
@@ -695,6 +774,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const extra = {};
       if (p.provider && MOBILE_MONEY[p.provider]) extra.provider = p.provider;
       if (p.reference) extra.reference = String(p.reference).slice(0, 40);
+      if (p.method === 'room') Object.assign(extra, { room: opts.guest.roomName, guest: opts.guest.customerName, stayId: opts.guest.id });
       applied.push({ method: p.method, amount: round2(take), at, ...extra, ...authorOf(ctx) });
       change += amount - take;
     }
@@ -915,7 +995,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         // The cook hears the dishes, the barman the drinks.
         const stationOf = stationsOf(ctx.store, ctx.company);
         const mine = (i) => ctx.can(STATION_PERM[stationOf(i)]);
-        const cookable = open.filter((o) => !awaitingPayment(o));
+        const cookable = open.filter((o) => !awaitingPayment(o) && !tooEarly(o));
         out.toCook = cookable.flatMap((o) => o.items.filter((i) => i.status === 'new' && mine(i))
           .map((i) => ({ id: i.id, name: i.name, qty: i.qty, place: place(o), orderId: o.id, station: stationOf(i) })));
         // Each screen's badge is the number its own header shows ("6 plats en cours"): the same
@@ -932,8 +1012,12 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       if (ctx.can([`${id}.serve`, `${id}.pos`, cash, deliver])) {
         out.toLeave = open.filter((o) => toDeliver(o) && o.delivery.status === 'pending' && !awaitingPayment(o)
           && o.items.some((i) => i.status !== 'cancelled') && o.items.every((i) => ['ready', 'served', 'cancelled'].includes(i.status))
-          && (!riderOnly(ctx) || o.delivery.driverId === ctx.user.id || (!o.delivery.driverId && !offeredElsewhere(o, ctx.user.id))))
+          && (!riderOnly(ctx) || o.delivery.driverId === ctx.user.id || (!o.delivery.driverId && !runHeld(o) && !offeredElsewhere(o, ctx.user.id))))
           .map((o) => ({ id: o.id, number: o.number, name: o.delivery.name || '', rider: o.delivery.driver || '' }));
+        // For later: a rider hears of it as soon as it is given or offered, before it is ready.
+        out.called = open.filter((o) => toDeliver(o) && o.scheduled?.call && o.delivery.status === 'pending' && !awaitingPayment(o)
+          && (riderOnly(ctx) ? o.delivery.driverId === ctx.user.id || (noRiderYet(o) && !runHeld(o) && !offeredElsewhere(o, ctx.user.id)) : runAlone(o)))
+          .map((o) => ({ id: o.id, number: o.number, name: o.delivery.name || '', for: o.scheduled.for, alone: !riderOnly(ctx) }));
       }
       if (ctx.can(floor)) {
         // Tables with something nobody has started yet, or ready to be served: the badge of the Tables tab.
@@ -943,6 +1027,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
           server: serverOf(o)?.name || '', nobody: teamed && nobodys(o, serverOf(o)),
           count: o.items.filter((i) => i.batchId === b.id && i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0),
         })));
+      }
+      if (ctx.can(floor) && hasFeatureOf(ctx.company, 'reservations')) {
+        // Tables asked for from the Sika app: those to answer, and those the guest gave up.
+        const events = extraCollections.events ? new Map(ctx.store.list(S('events'), cid).map((e) => [e.id, e.name])) : null;
+        const fromApp = ctx.store.list(S('reservations'), cid, (x) => x.source === 'app' && x.date >= today());
+        const line = (x) => ({ id: x.id, name: x.name, date: x.date, time: x.time, people: x.people, event: events?.get(x.eventId) || '' });
+        out.bookings = fromApp.filter((x) => x.status === 'pending').map(line);
+        out.bookingsOff = fromApp.filter((x) => x.status === 'cancelled' && x.cancelledByGuest).map(line);
       }
       if (ctx.can(cash)) {
         out.momo = open.flatMap((o) => (o.batches || []).filter((b) => b.momo?.status === 'pending').map((b) => ({
@@ -1384,6 +1476,13 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       return orderView(order);
     });
 
+    // The restaurant or bar of a hotel: the guests whose room can take the bill.
+    r.add('GET', `${base}/hotel-guests`, (ctx) => {
+      ctx.need(cash);
+      const hotel = hotelFor(ctx.store, ctx.company);
+      return { hotel: hotel?.name || null, guests: hotel ? inHouse(ctx.store, hotel.id) : [] };
+    });
+
     r.add('POST', `${base}/orders/:oid/pay`, (ctx) => {
       ctx.need(cash);
       const order = loadOrder(ctx, ctx.params.oid);
@@ -1406,7 +1505,28 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       // Delivery ordered on site, paid at the till before it is cooked: the money releases it to the
       // kitchen, and the ticket stays open until the rider has handed it over.
       const held = awaitingPayment(order);
-      const result = pay(ctx, order, b.payments, b.customer, { at, keepOpenUntilServed: held });
+      // On the guest's room: it has to settle the whole order, which then closes. An order still open could be
+      // cancelled or refunded, and the hotel would ask for money nobody owes.
+      const onRoom = (Array.isArray(b.payments) ? b.payments : []).filter((p) => p?.method === 'room');
+      let hotel = null;
+      let guest = null;
+      if (onRoom.length) {
+        hotel = hotelFor(ctx.store, ctx.company);
+        if (!hotel) throw new HttpError(409, 'no_hotel', 'Cet établissement n’est relié à aucun hôtel / This venue is not linked to a hotel');
+        if (onRoom.length > 1 || b.takenAt) throw new HttpError(400, 'invalid_payment', 'Une seule chambre par note, avec du réseau / One room per bill, with a network');
+        if (held || toDeliver(order)) throw new HttpError(409, 'room_not_possible', 'Une livraison ne se met pas sur une chambre / A delivery cannot be put on a room');
+        guest = guestIn(ctx.store, hotel.id, onRoom[0].stayId);
+        const entered = round2(b.payments.reduce((s, p) => s + (Number(p?.amount) || 0), 0));
+        if (entered < round2(order.total - (order.paidAmount || 0))) throw new HttpError(409, 'room_partial', 'Réglez toute la commande : la chambre prend ce qui reste / Settle the whole order: the room takes what is left');
+      }
+      const result = pay(ctx, order, b.payments, b.customer || (guest && !order.customerName ? { name: guest.customerName } : undefined), { at, keepOpenUntilServed: held, guest });
+      for (const p of result.order.paid) {
+        if (p.method === 'room' && !p.charged) {
+          p.charged = true;
+          chargeRoom(ctx.store, hotel.id, guest.id, { venue: ctx.company.name, companyId: ctx.company.id, orderId: order.id, number: order.number, invoice: result.invoice?.number || '', amount: p.amount, at: p.at, by: p.by || '' });
+          ctx.store.save(S('orders'), result.order);
+        }
+      }
       if (held && order.status === 'open' && !awaitingPayment(order)) announceToCook(ctx, order, 'Payée, à préparer', 'Paid, to prepare');
       if (clientKey) {
         order.payKeys = [...(order.payKeys || []), { key: clientKey, invoiceId: result.invoice?.id || null, change: result.change }].slice(-20);
@@ -1442,7 +1562,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       }
       Object.assign(batch.momo, { status: 'confirmed', checkedAt: at, checkedBy: who });
       // A paid online order goes to the kitchen now.
-      if (order.prepaid && order.status === 'open') {
+      if (order.prepaid && order.status === 'open' && !tooEarly(order)) {
         const live = order.items.filter((i) => i.batchId === batch.id && i.status !== 'cancelled');
         push(ctx.store, ctx.company, 'toCook', 'kitchen', { fr: `Payée, à préparer · ${placeFr(order)}`, en: `Paid, to prepare · ${placeEn(order)}` },
           { fr: lines(live), en: lines(live) }, { tag: `cook-${order.id}`, except: ctx.user?.id });
@@ -1488,7 +1608,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       return prepItems(ctx, stations).map(({ o, i, station }) => ({ station,
         id: i.id, orderId: o.id, orderNumber: o.number, type: o.type, tableName: ctx.query.lang === 'en' ? placeEn(o) : placeFr(o),
         customerName: i.customerName || o.customerName, source: i.source || o.source, name: i.name, qty: i.qty, note: i.note,
-        status: i.status, createdAt: i.createdAt, printed: !!i.ticket?.printed, by: i.by || serverOf(o)?.name || '', // (a guest's dish: the server of the table)
+        scheduled: o.scheduled || null, status: i.status, createdAt: i.createdAt, printed: !!i.ticket?.printed, by: i.by || serverOf(o)?.name || '', // (a guest's dish: the server of the table)
       })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     });
 
@@ -1522,13 +1642,15 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const out = new Map();
       const touched = new Set();
       for (const { o, i, station: st } of prepItems(ctx, station ? [station] : ['kitchen', 'bar'].filter(silent))) {
-        if (station ? i.createdAt < since : o.id !== String(b.orderId || '')) continue;
+        // For later: the ticket comes out when it is time to begin, even if the printer was off that night.
+        if (station && tooEarly(o)) continue;
+        if (station ? !o.scheduled && i.createdAt < since : o.id !== String(b.orderId || '')) continue;
         if (!['new', 'preparing'].includes(i.status) || i.ticket?.printed || (i.ticket && now - Date.parse(i.ticket.at) < 90e3)) continue;
         i.ticket = { at: iso };
         touched.add(o);
         const by = i.by || serverOf(o)?.name || '';
         const key = `${o.id} ${st} ${by} ${i.createdAt}`; // one ticket per sending
-        if (!out.has(key)) out.set(key, { station: st, orderId: o.id, order: o.number, place: ctx.query.lang === 'en' ? placeEn(o) : placeFr(o), by, at: i.createdAt, items: [], lines: [] });
+        if (!out.has(key)) out.set(key, { station: st, orderId: o.id, order: o.number, place: (ctx.query.lang === 'en' ? placeEn(o) : placeFr(o)) + (o.scheduled ? ` · ${ctx.query.lang === 'en' ? 'For' : 'Pour'} ${scheduledText(ctx.company, o, ctx.query.lang)}` : ''), by, at: i.createdAt, items: [], lines: [] });
         out.get(key).items.push(i.id);
         out.get(key).lines.push({ qty: i.qty, name: i.name, note: i.note || '' });
       }
@@ -1549,14 +1671,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       ctx.need([cash, `${id}.reports`]);
       const date = ctx.query.date || today();
       if (!DATE.test(date)) throw new HttpError(400, 'invalid_date', 'Date invalide / Invalid date');
-      const byMethod = Object.fromEntries(PAY_METHODS.map((m) => [m, 0]));
+      const byMethod = Object.fromEntries(TALLY.map((m) => [m, 0]));
       let total = 0;
       let count = 0;
       for (const o of ctx.store.list(S('orders'), ctx.company.id, (x) => (x.paid || []).length > 0)) {
         for (const p of o.paid) {
           if (dayOf(p.at) !== date) continue;
           byMethod[p.method] = round2(byMethod[p.method] + p.amount);
-          total = round2(total + p.amount);
+          if (p.method !== 'room') total = round2(total + p.amount); // the hotel collects that one
           count++;
         }
       }
@@ -1577,12 +1699,16 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const { date, personId } = ctx.body || {};
       if (!DATE.test(String(date || ''))) throw new HttpError(400, 'invalid_date', 'Date invalide / Invalid date');
       const counted = ctx.body.counted === '' || ctx.body.counted == null ? NaN : Number(ctx.body.counted);
-      if (!Number.isFinite(counted) || counted < 0 || counted > 1e10) throw new HttpError(400, 'validation', 'Indiquez le montant compté / Enter the amount counted', { fields: { counted: 'range' } });
+      const wrong = () => new HttpError(400, 'validation', 'Indiquez le montant compté / Enter the amount counted', { fields: { counted: 'range' } });
+      if (!Number.isFinite(counted) || counted > 1e10) throw wrong();
       const cid = ctx.company.id;
+      requireOpenMonth(ctx.store, S, cid, date); // its shortages are already in the books
       const counts = () => ctx.store.list(S('tillcounts'), cid, (c) => c.date === date);
       const till = () => tillByPerson(ctx.store.list(S('orders'), cid, (x) => (x.paid || []).length > 0), date, counts(), ctx.store.list(S('staff'), cid));
       const person = till().find((p) => p.id === String(personId ?? ''));
       if (!person) throw new HttpError(404, 'not_found', 'Cette personne n’a rien encaissé ce jour-là / This person collected nothing that day');
+      // Below zero only when more cash was given back than taken that day.
+      if (counted < Math.min(0, person.expected)) throw wrong();
       const old = counts().find((c) => c.personId === person.id);
       const doc = { ...(old || { companyId: cid, date, personId: person.id }), name: person.name, expected: person.expected, counted: round2(counted), by: ctx.user.name, at: new Date().toISOString() };
       if (old) ctx.store.save(S('tillcounts'), doc); else ctx.store.insert(S('tillcounts'), doc);
@@ -1673,18 +1799,23 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const since = daysAgo(2);
       const mine = riderOnly(ctx);
       return ctx.store.list(S('orders'), ctx.company.id, (o) => o.type === 'delivery' && (o.status === 'open' || (o.openedAt || '').slice(0, 10) >= since)
-        && (!mine || (o.delivery?.driverId === ctx.user.id || (!o.delivery?.driverId && o.status !== 'cancelled' && o.delivery?.status === 'pending' && !awaitingPayment(o) && !offeredElsewhere(o, ctx.user.id)))))
+        && (!mine || (o.delivery?.driverId === ctx.user.id || (!o.delivery?.driverId && o.status !== 'cancelled' && o.delivery?.status === 'pending' && !awaitingPayment(o) && !runHeld(o) && !offeredElsewhere(o, ctx.user.id)))))
         .sort(newestFirst).map(deliveryView);
     });
 
-    // Riders of the venue (staff with the "Livreur" role), to assign a run.
+    // Riders of the venue, to assign a run: those with an account (they see their runs and share where
+    // they are) and those only written in the team. Someone in both is listed once, with the account.
+    const plainName = (n) => String(n || '').trim().toLowerCase();
+    const teamRiders = (ctx) => ctx.store.list(S('staff'), ctx.company.id, (s) => s.role === 'driver' && s.active !== false);
     r.add('GET', `${base}/riders`, (ctx) => {
       ctx.need([`${id}.pos`, `${id}.serve`, cash]);
       ctx.feature('delivery');
-      return ctx.store.listUsers(ctx.company.id).filter((u) => u.active !== false && u.role === 'driver').map((u) => {
+      const accounts = ctx.store.listUsers(ctx.company.id).filter((u) => u.active !== false && u.role === 'driver').map((u) => {
         const p = ctx.store.find(S('riders'), ctx.company.id, u.id);
-        return { id: u.id, name: u.name, onDuty: !!(p && p.onDuty && Date.now() - Date.parse(p.at) < RIDER_FRESH_MS) };
+        return { id: u.id, name: u.name, account: true, onDuty: !!(p && p.onDuty && Date.now() - Date.parse(p.at) < RIDER_FRESH_MS) };
       });
+      const known = new Set(accounts.map((u) => plainName(u.name)));
+      return [...accounts, ...teamRiders(ctx).filter((s) => !known.has(plainName(s.name))).map((s) => ({ id: s.id, name: s.name, onDuty: false }))];
     });
 
     // A rider on duty shares where they are from the rider screen (they turn it on; nothing is sent
@@ -1728,13 +1859,24 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
           if (!runOpen(order) || order.delivery.status !== 'pending') throw new HttpError(409, 'run_closed', 'Cette course n’est plus disponible / This run is no longer available');
           if (awaitingPayment(order)) throw new HttpError(409, 'awaiting_payment', 'Paiement Mobile Money pas encore confirmé / Mobile money not confirmed yet');
           if (order.delivery.driverId && order.delivery.driverId !== ctx.user.id) throw new HttpError(409, 'already_taken', 'Course déjà prise par un autre livreur / Already taken by another rider');
+          if (runHeld(order) && !order.delivery.driverId) throw new HttpError(409, 'run_too_early', 'L’établissement n’a pas encore proposé cette course / The venue has not offered this run yet');
           if (offeredElsewhere(order, ctx.user.id)) throw new HttpError(409, 'offered_to_other', 'Course proposée à un livreur plus proche pendant une minute / Offered to a nearer rider for a minute');
           b.driverId = ctx.user.id;
         } else if (order.delivery.driverId !== ctx.user.id) throw new HttpError(403, 'not_your_run', 'Cette course n’est pas à vous / This run is not yours');
         if (b.driver !== undefined && !b.take) delete b.driver;
+      } else if (b.offer) {
+        // For later: the venue offers it now, to the nearest rider first and then to all.
+        if (!order.scheduled || !runOpen(order) || order.delivery.status !== 'pending' || !noRiderYet(order)) throw new HttpError(409, 'run_closed', 'Cette course n’est plus à proposer / This run can no longer be offered');
+        if (awaitingPayment(order)) throw new HttpError(409, 'awaiting_payment', 'Paiement Mobile Money pas encore confirmé / Mobile money not confirmed yet');
+        delete order.delivery.offer;
+        offerRun(ctx.store, ctx.company, order, true);
+        ctx.store.save(S('orders'), order);
+        ctx.log = { action: 'order.delivery', detail: `${order.number} · proposée aux livreurs` };
+        return orderView(order);
       }
+      const riderBefore = order.delivery.driverId;
       if (b.driverId !== undefined) {
-        const u = b.driverId ? ctx.store.getUser(String(b.driverId)) : null;
+        const u = b.driverId ? ctx.store.getUser(String(b.driverId)) || teamRiders(ctx).map((s) => ({ id: s.id, name: s.name, companyId: ctx.company.id })).find((s) => s.id === String(b.driverId)) : null;
         if (b.driverId && (!u || u.companyId !== ctx.company.id || u.active === false)) throw new HttpError(400, 'validation', 'Livreur introuvable / Rider not found');
         if (!runOpen(order)) throw new HttpError(409, 'order_closed', 'Course terminée / Run finished');
         // Another rider now: the previous one's position is no longer shown to the guest.
@@ -1771,6 +1913,8 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         }
       }
       ctx.store.save(S('orders'), order);
+      // Given a run for later: the rider is told at once, with the time promised to the guest.
+      if (order.scheduled && order.delivery.driverId && order.delivery.driverId !== riderBefore && !b.take && !awaitingPayment(order)) announceRun(ctx.store, ctx.company, order, order.delivery.driverId, true);
       ctx.log = { action: 'order.delivery', detail: `${order.number} · ${order.delivery.status}` };
       return orderView(order);
     });
@@ -1825,7 +1969,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     r.add('GET', `${base}/monthly-review`, (ctx) => {
       ctx.need(`${id}.reports`);
       ctx.feature('monthly_review');
-      const month = /^\d{4}-\d{2}$/.test(ctx.query.month || '') ? ctx.query.month : lastMonth();
+      const month = /^\d{4}-\d{2}$/.test(ctx.query.month || '') ? ctx.query.month : today().slice(0, 7);
       return monthlyReview(ctx.store, ctx.company, month);
     });
 
@@ -1864,7 +2008,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const cancelled = store.list(S('orders'), cid, (o) => o.status === 'cancelled' && inRange(o)).length;
       const revenue = round2(paid.reduce((s, o) => s + o.total, 0));
       const tax = round2(paid.reduce((s, o) => s + o.tax, 0));
-      const byPayment = Object.fromEntries(PAY_METHODS.map((m) => [m, 0]));
+      const byPayment = Object.fromEntries(TALLY.map((m) => [m, 0]));
       const days = new Map();
       const products = new Map();
       // Peak hours: orders and revenue by hour the order was opened (server local time).
@@ -2003,10 +2147,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     const cid = company.id;
     const [y, m] = month.split('-').map(Number);
     const from = `${month}-01`;
-    const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const lastDay = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+    // The month under way stops today, and is compared with the same days of the month before.
+    const soFar = month === today().slice(0, 7);
+    const to = soFar ? today() : lastDay(y, m);
     const prevMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
     const pFrom = `${prevMonth}-01`;
-    const pTo = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
+    const pEnd = lastDay(y, m - 1);
+    const pTo = soFar && `${prevMonth}-${to.slice(8)}` < pEnd ? `${prevMonth}-${to.slice(8)}` : pEnd;
     const cur = salesReport(store, cid, from, to);
     const prev = salesReport(store, cid, pFrom, pTo);
     const change = (a, b) => (b > 0 ? round2(((a - b) / b) * 100) : null);
@@ -2032,26 +2180,32 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     const curLabel = ['XAF', 'XOF'].includes(company.currency) ? 'FCFA' : (company.currency || '');
     const fmt = (n) => `${Math.round(n).toLocaleString('fr-FR')} ${curLabel}`.trim();
 
+    // Each piece of advice: a short title, what to do, and its subject (the page opens the right screen from it).
     const advice = [];
-    const add = (level, fr, en) => advice.push({ level, fr, en });
+    const add = (level, kind, title, titleEn, fr, en) => advice.push({ level, kind, title, titleEn, fr, en });
+    const some = (list, n) => `${list.slice(0, n).join(', ')}${list.length > n ? '…' : ''}`;
     const revChange = change(cur.revenue, prev.revenue);
-    if (!cur.orders) add('warn', 'Aucune vente encaissée ce mois-ci : vérifiez que la caisse encaisse bien chaque commande.', 'No paid sale this month: check that the till takes payment for every order.');
-    if (revChange != null && revChange <= -10) add('bad', `Le chiffre d’affaires baisse de ${Math.abs(Math.round(revChange))} % par rapport au mois précédent. Relancez vos clients avec une promo SMS ciblée sur ceux qui ne sont pas revenus depuis 30 jours.`, `Revenue is down ${Math.abs(Math.round(revChange))}% on last month. Win customers back with an SMS promo to those not back for 30 days.`);
-    if (revChange != null && revChange >= 10) add('good', `Le chiffre d’affaires progresse de ${Math.round(revChange)} %. Notez ce qui a marché (plats, soirées, promos) pour le refaire.`, `Revenue is up ${Math.round(revChange)}%. Note what worked (dishes, nights, promos) to do it again.`);
-    if (worst && best && worst.avg < best.avg * 0.5) add('warn', `Le ${WD[worst.day]} rapporte en moyenne ${fmt(worst.avg)}, contre ${fmt(best.avg)} le ${WD[best.day]}. Essayez une offre spéciale du ${WD[worst.day]} (formule, happy hour) pour remplir ce jour creux.`, `${WD_EN[worst.day]} brings ${fmt(worst.avg)} on average against ${fmt(best.avg)} on ${WD_EN[best.day]}. Try a ${WD_EN[worst.day]} special (set menu, happy hour) to fill this quiet day.`);
-    if (peak) add('info', `Votre heure de pointe est vers ${peak.hour} h (${peak.orders} commandes sur le mois). Prévoyez plus de personnel en salle et en cuisine entre ${Math.max(0, peak.hour - 1)} h et ${peak.hour + 1} h.`, `Your peak hour is around ${peak.hour}:00 (${peak.orders} orders this month). Plan more floor and kitchen staff between ${Math.max(0, peak.hour - 1)}:00 and ${peak.hour + 1}:00.`);
-    if (cur.topProducts[0]) add('good', `Votre plat star est « ${cur.topProducts[0].name} » (${cur.topProducts[0].qty} vendus). Mettez-le en avant en haut de la carte QR et ne tombez jamais en rupture.`, `Your star dish is “${cur.topProducts[0].name}” (${cur.topProducts[0].qty} sold). Feature it at the top of the QR menu and never run out.`);
-    if (lowMargin.length) add('bad', `Marge faible (moins de 30 %) sur : ${lowMargin.slice(0, 4).map((x) => x.name).join(', ')}. Revoyez le prix, la portion ou le fournisseur.`, `Low margin (under 30%) on: ${lowMargin.slice(0, 4).map((x) => x.name).join(', ')}. Review price, portion or supplier.`);
-    if (unsold.length && cur.orders) add('warn', `${unsold.length} produit(s) jamais vendu(s) ce mois-ci (${unsold.slice(0, 4).join(', ')}${unsold.length > 4 ? '…' : ''}). Retirez-les de la carte ou faites-les goûter.`, `${unsold.length} product(s) never sold this month (${unsold.slice(0, 4).join(', ')}${unsold.length > 4 ? '…' : ''}). Remove them or offer tastings.`);
-    if (cancelRate >= 5) add('bad', `${cancelRate} % des commandes ont été annulées. Vérifiez les ruptures de stock et les temps d’attente en cuisine.`, `${cancelRate}% of orders were cancelled. Check stock-outs and kitchen waiting times.`);
+    const pct = Math.abs(Math.round(revChange || 0));
+    if (!cur.orders) add('warn', 'sales', 'Aucune vente encaissée', 'No paid sale', 'Vérifiez que la caisse encaisse bien chaque commande.', 'Check that the till takes payment for every order.');
+    if (revChange != null && revChange <= -10) add('bad', 'sales', `Ventes en baisse de ${pct} %`, `Sales down ${pct}%`, 'Envoyez une promo SMS aux clients qui ne sont pas revenus depuis 30 jours.', 'Send an SMS promo to customers not back for 30 days.');
+    if (revChange != null && revChange >= 10) add('good', 'sales', `Ventes en hausse de ${pct} %`, `Sales up ${pct}%`, 'Notez ce qui a marché (plats, soirées, promos) pour le refaire.', 'Note what worked (dishes, nights, promos) to do it again.');
+    if (worst && best && worst.avg < best.avg * 0.5) add('warn', 'day', `Le ${WD[worst.day]} est trop calme`, `${WD_EN[worst.day]} is too quiet`, `${fmt(worst.avg)} en moyenne, contre ${fmt(best.avg)} le ${WD[best.day]}. Essayez une offre spéciale ce jour-là.`, `${fmt(worst.avg)} on average, against ${fmt(best.avg)} on ${WD_EN[best.day]}. Try a special offer that day.`);
+    if (peak) add('info', 'hour', `Coup de feu vers ${peak.hour} h`, `Rush around ${peak.hour}:00`, `Prévoyez plus de personnel entre ${(peak.hour + 23) % 24} h et ${(peak.hour + 1) % 24} h.`, `Plan more staff between ${(peak.hour + 23) % 24}:00 and ${(peak.hour + 1) % 24}:00.`);
+    if (cur.topProducts[0]) add('good', 'star', `${cur.topProducts[0].name}, votre star`, `${cur.topProducts[0].name}, your star`, 'Mettez-le en haut de la carte et ne tombez jamais en rupture.', 'Put it at the top of the menu and never run out.');
+    if (lowMargin.length) add('bad', 'margin', 'Marge trop faible', 'Margin too low', `Moins de 30 % sur ${some(lowMargin.map((x) => x.name), 4)}. Revoyez le prix, la portion ou le fournisseur.`, `Under 30% on ${some(lowMargin.map((x) => x.name), 4)}. Review price, portion or supplier.`);
+    if (unsold.length && cur.orders) add('warn', 'unsold', unsold.length > 1 ? `${unsold.length} produits jamais vendus` : '1 produit jamais vendu', `${unsold.length} never sold`, `${some(unsold, 4)} : retirez-les de la carte ou faites-les goûter.`, `${some(unsold, 4)}: remove them or offer tastings.`);
+    if (cancelRate >= 5) add('bad', 'cancelled', `${Math.round(cancelRate)} % de commandes annulées`, `${Math.round(cancelRate)}% of orders cancelled`, 'Vérifiez les ruptures de stock et les temps d’attente.', 'Check stock-outs and waiting times.');
     const ticketChange = change(cur.avgTicket, prev.avgTicket);
-    if (ticketChange != null && ticketChange <= -5) add('warn', `Le panier moyen baisse (${fmt(cur.avgTicket)}, ${Math.round(ticketChange)} %). Proposez systématiquement une boisson ou un dessert.`, `Average ticket is down (${fmt(cur.avgTicket)}, ${Math.round(ticketChange)}%). Always suggest a drink or a dessert.`);
-    if (cur.orders && mobileShare < 10 && !Object.values(mobileMoneyOf(company)).some((x) => x.enabled)) add('info', 'Activez MTN MoMo et Airtel Money dans « Mon établissement » : vos clients pourront payer depuis la table.', 'Turn on MTN MoMo and Airtel Money in “My venue”: guests will be able to pay from the table.');
-    if (lowStock.length) add('warn', `Stock bas : ${lowStock.slice(0, 5).join(', ')}. Passez commande avant le week-end.`, `Low stock: ${lowStock.slice(0, 5).join(', ')}. Order before the weekend.`);
-    if (hasFeatureOf(company, 'customers')) add(newCustomers ? 'good' : 'info', newCustomers ? `${newCustomers} nouveau(x) client(s) ont laissé leur numéro. Envoyez-leur une offre de bienvenue pour les faire revenir.` : 'Aucun nouveau numéro client ce mois-ci : demandez au personnel de rappeler aux clients qu’ils peuvent laisser leur numéro au moment de commander.', newCustomers ? `${newCustomers} new customer(s) left their number. Send them a welcome offer to bring them back.` : 'No new customer number this month: ask staff to remind guests they can leave their number when ordering.');
+    if (ticketChange != null && ticketChange <= -5) add('warn', 'ticket', `Panier moyen en baisse de ${Math.abs(Math.round(ticketChange))} %`, `Average ticket down ${Math.abs(Math.round(ticketChange))}%`, 'Proposez toujours une boisson ou un dessert.', 'Always suggest a drink or a dessert.');
+    if (cur.orders && mobileShare < 10 && !Object.values(mobileMoneyOf(company)).some((x) => x.enabled)) add('info', 'momo', 'Activez MTN MoMo et Airtel Money', 'Turn on MTN MoMo and Airtel Money', 'Vos clients pourront payer depuis la table.', 'Guests will be able to pay from the table.');
+    if (lowStock.length) add('warn', 'stock', 'Stock à refaire', 'Stock to refill', `${some(lowStock, 5)}. Passez commande avant le week-end.`, `${some(lowStock, 5)}. Order before the weekend.`);
+    if (hasFeatureOf(company, 'customers')) {
+      if (newCustomers) add('good', 'customers', newCustomers > 1 ? `${newCustomers} nouveaux clients` : '1 nouveau client', newCustomers > 1 ? `${newCustomers} new customers` : '1 new customer', 'Envoyez-leur une offre de bienvenue pour les faire revenir.', 'Send them a welcome offer to bring them back.');
+      else add('info', 'customers', 'Aucun nouveau client enregistré', 'No new customer saved', 'Proposez aux clients de laisser leur numéro en commandant.', 'Invite guests to leave their number when ordering.');
+    }
 
     return {
-      month, from, to, previousMonth: prevMonth,
+      month, from, to, soFar, previousMonth: prevMonth, previousTo: pTo,
       revenue: cur.revenue, orders: cur.orders, avgTicket: cur.avgTicket, cancelled: cur.cancelled, cancelRate,
       previous: { revenue: prev.revenue, orders: prev.orders, avgTicket: prev.avgTicket },
       changes: { revenue: revChange, orders: change(cur.orders, prev.orders), avgTicket: ticketChange },
@@ -2175,6 +2329,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       tableName: order.tableName,
       mode: online ? (order.type === 'delivery' ? 'delivery' : 'takeaway') : 'table',
       awaitingPayment: awaitingPayment(order),
+      scheduled: order.scheduled ? { for: order.scheduled.for, opens: order.scheduled.opens } : null,
       fromTable: order.fromTable || null,
       delivery: order.delivery ? {
         status: order.delivery.status, zone: order.delivery.zone || '', address: order.delivery.address, label: order.delivery.label || '', landmark: order.delivery.landmark || '', fee,
@@ -2220,12 +2375,14 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     const st = openState(o);
     return {
       enabled: o.enabled && venueProfile(c).online, slug: o.slug, open: st.open, closesAt: st.closesAt || null, opensAt: st.opensAt || null,
+      next: st.open ? null : nextService(o), // closed: the service that can be ordered for in advance
       takeaway: o.enabled && o.takeaway && (momo || o.payOnPickup),
       delivery: o.enabled && deliveryReady(c),
       payOnPickup: o.payOnPickup, minOrder: o.minOrder, prepMinutes: o.prepMinutes,
       pricing: o.pricing,
       zones: o.pricing === 'zones' ? o.zones.map((z) => ({ id: z.id, name: z.name, fee: z.fee, minutes: z.minutes })) : [],
       ...(o.pricing === 'distance' ? { origin: o.origin, tiers: o.tiers } : {}),
+      place: o.origin || null, // the venue on the map of a delivery, whatever its price is based on
       schedule: o.schedule,
     };
   }
@@ -2258,6 +2415,19 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     habitsCache.set(cid, { at: Date.now(), model });
     return model;
   }
+
+  /** A table asked for from the Sika app, as the guest sees it. */
+  const bookingView = (store, rec) => {
+    const event = rec.eventId ? store.find(S('events'), rec.companyId, rec.eventId) : null;
+    const table = rec.tableId ? store.find(S('tables'), rec.companyId, rec.tableId) : null;
+    return {
+      name: rec.name, date: rec.date, time: rec.time, people: rec.people, notes: rec.guestNote || '', status: rec.status,
+      cancelledByGuest: !!rec.cancelledByGuest, event: event?.name || '', tableName: table?.name || '', createdAt: rec.createdAt,
+    };
+  };
+  const BOOK_AHEAD_DAYS = 90;
+  const BOOK_MAX_PEOPLE = 50;
+  const BOOK_MAX_WAITING = 3; // requests of one phone number the venue has not answered yet
 
   const QR_MAX_QTY = 30;
   const QR_MAX_LINES = 40;
@@ -2338,12 +2508,13 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       if (ctx.query.table) table = resolveTable(ctx.store, c, ctx.query.table);
       // A table's link opened from elsewhere: the menu is shown, as on the public page.
       const here = !!table && onSite(ctx.store, c, ctx.query.table, ctx.req.headers['x-sika-visit']);
+      const noPrices = !here && pricesKept(c);
       const img = (key) => `${pub}/${c.id}/image/brand/${key}?v=${version(c)}`;
       const categories = ctx.store.list(S('categories'), c.id).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
       const stock = new Map(ctx.store.list(S('stock'), c.id).map((s) => [s.id, s.qty]));
       const products = ctx.store.list(S('products'), c.id, (p) => p.available)
         .map((p) => ({
-          id: p.id, categoryId: p.categoryId, name: p.name, price: p.price, description: p.description || '', kind: p.kind || 'other',
+          id: p.id, categoryId: p.categoryId, name: p.name, price: noPrices ? null : p.price, description: p.description || '', kind: p.kind || 'other',
           photo: p.photo?.data ? `${pub}/${c.id}/image/product/${p.id}?v=${version(p)}` : null,
           ...stockState(p, stock),
         }));
@@ -2363,10 +2534,12 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         onSite: here,
         // Scanned at a table: the guest may also take it away (packed) or have it delivered.
         // A nightclub only serves on site: no other way is offered.
-        tableModes: here && venueProfile(c).online ? { takeaway: c.qrOrdering !== false, delivery: c.qrOrdering !== false && deliveryReady(c) } : null,
+        // The guest is in the venue: eaten here or taken away. Home delivery is for the public page.
+        tableModes: here && venueProfile(c).online ? { takeaway: c.qrOrdering !== false } : null,
         nights: nightsOf(ctx.store, c),
         popular: popularOf(ctx.store, c.id).ids,
         sold: popularOf(ctx.store, c.id).sold,
+        bookings: hasFeatureOf(c, 'reservations'), // tables can be asked for from the Sika app
         collectCustomers: hasFeatureOf(c, 'customers'),
         rating: (({ average, count }) => ({ average, count }))(ratingOf(ctx.store, c.id)),
         payments: Object.fromEntries(Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled)
@@ -2455,6 +2628,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
      * Delivery is paid in advance by mobile money; takeaway too, unless the venue accepts payment
      * on pickup. A guest who is in the venue (table scanned) may also pay a delivery at the till
      * before leaving. A prepaid order reaches the kitchen once the cashier has the money.
+     * While the venue is closed, `scheduledFor` (ISO) orders for the next service, at a chosen time.
      */
     function onlineOrder(ctx, c, b, key, tokenHash, table) {
       const info = onlineInfo(c);
@@ -2463,7 +2637,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       if (table) Object.assign(info, { takeaway: true, delivery: deliveryReady(c), payOnPickup: true, minOrder: b.mode === 'delivery' ? info.minOrder : 0 });
       else {
         if (!info.enabled) throw new HttpError(403, 'online_closed', 'La commande en ligne n’est pas ouverte ici / Online ordering is not available here');
-        if (!info.open) throw new HttpError(409, 'venue_closed', 'L’établissement est fermé pour le moment / The venue is closed right now');
+        if (!info.open && !b.scheduledFor) throw new HttpError(409, 'venue_closed', 'L’établissement est fermé pour le moment / The venue is closed right now');
       }
       const mode = b.mode;
       if (!info[mode]) throw new HttpError(400, 'mode_unavailable', mode === 'delivery' ? 'La livraison n’est pas proposée ici / Delivery is not offered here' : 'La vente à emporter n’est pas proposée ici / Takeaway is not offered here');
@@ -2505,6 +2679,20 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Renseignez votre nom, votre téléphone et l’adresse de livraison / Please give your name, phone and delivery address', { fields: errors });
       const where = zone ? { zone: zone.name, zoneId: zone.id, fee: zone.fee, minutes: zone.minutes }
         : quote ? { zone: '', zoneId: '', fee: quote.fee, minutes: quote.minutes, distanceKm: quote.km } : null;
+      let scheduled = null;
+      if (b.scheduledFor && !table) {
+        const wanted = Date.parse(b.scheduledFor);
+        const service = nextService(onlineOf(c));
+        const ride = mode === 'delivery' ? (where?.minutes || RIDE_DEFAULT) + RIDE_MARGIN : 0;
+        const work = (info.prepMinutes + ride) * 60e3;
+        // A few minutes of grace: the time was right when the guest chose it.
+        if (!service || !(wanted >= Date.parse(service.opens) + work - 10 * 60e3) || wanted > Date.parse(service.closes)) {
+          throw new HttpError(409, 'time_unavailable', 'Cette heure n’est plus possible : choisissez-en une autre / This time is no longer possible: please pick another one');
+        }
+        const before = (minutes) => new Date(wanted - minutes * 60e3).toISOString();
+        scheduled = { for: before(0), start: new Date(wanted - work).toISOString(), opens: service.opens,
+          ...(mode === 'delivery' ? { leave: before(ride), call: before(ride + CALL_BEFORE) } : {}) };
+      }
       const payment = String(b.payment || '');
       if (payment === 'counter') {
         if ((mode === 'delivery' && !table) || !info.payOnPickup) throw new HttpError(400, 'prepayment_required', 'Paiement Mobile Money obligatoire pour cette commande / Mobile money payment required for this order');
@@ -2525,7 +2713,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         tableId: null, type: mode === 'delivery' ? 'delivery' : 'takeaway', customerName: name, source: 'online', items: b.items,
         lineExtra: { batchId: batch.id, source: 'online', customerName: name },
         delivery: mode === 'delivery' ? { name, phone, address, ...where, ...(location ? { location, ...(label ? { label } : {}), ...(landmark ? { landmark } : {}) } : {}), driver: '', driverId: '', status: 'pending' } : null,
-        extra: { customerPhone: phone, prepaid: payment !== 'counter' || mode === 'delivery', note: String(b.note || '').trim().slice(0, 200), ...(table ? { fromTable: table.name, fromTableId: table.id } : {}) },
+        extra: { customerPhone: phone, prepaid: payment !== 'counter' || mode === 'delivery', note: String(b.note || '').trim().slice(0, 200), ...(scheduled ? { scheduled } : {}), ...(table ? { fromTable: table.name, fromTableId: table.id } : {}) },
       });
       order.batches = [batch];
       if (mode === 'takeaway') giveToServer(ctx.store, c.id, order, table);
@@ -2537,7 +2725,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const from = table ? { fr: ` (table ${table.name})`, en: ` (table ${table.name})` } : { fr: ' en ligne', en: '' };
       const place = zone ? zone.name : quote ? `~${String(quote.km).replace('.', ',')} km` : '';
       const what = mode === 'delivery' ? { fr: `Livraison${from.fr} · ${place}`, en: `Delivery${from.en} · ${place.replace(',', '.')}` } : { fr: `À emporter${from.fr}`, en: `Takeaway${from.en}` };
-      push(ctx.store, c, 'qr', mode === 'delivery' ? 'deliveries' : 'plan', { fr: `Nouvelle commande · ${what.fr}`, en: `New order · ${what.en}` },
+      push(ctx.store, c, 'qr', mode === 'delivery' ? 'deliveries' : 'plan', scheduled ? { fr: `Commande programmée, ${scheduledText(c, order)} · ${what.fr}`, en: `Scheduled order, ${scheduledText(c, order, 'en')} · ${what.en}` } : { fr: `Nouvelle commande · ${what.fr}`, en: `New order · ${what.en}` },
         { fr: `${order.customerName} · ${money(c, order.total)}`, en: `${order.customerName} · ${money(c, order.total)}` }, { tag: `qr-${batch.id}` });
       if (batch.momo) announceMomo(ctx.store, c, order, batch);
       else if (awaitingPayment(order)) {
@@ -2701,6 +2889,84 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       return { ...ratingOf(ctx.store, c.id), items };
     }, { public: true });
 
+    // A table asked for from the Sika app: the venue confirms it (or not) in « Réservations », and the
+    // guest follows the answer with the key of their phone. The same key sent again books nothing twice.
+    const bookingOf = (ctx, c) => {
+      if (!KEY.test(ctx.params.key)) throw new HttpError(404, 'not_found', 'Réservation introuvable / Booking not found');
+      const hash = sha256(ctx.params.key);
+      const rec = ctx.store.list(S('reservations'), c.id, (x) => x.tokenHash === hash)[0];
+      if (!rec) throw new HttpError(404, 'not_found', 'Réservation introuvable / Booking not found');
+      return rec;
+    };
+    r.add('POST', `${pub}/:cid/book`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      const b = ctx.body || {};
+      if (!KEY.test(String(b.clientKey || ''))) throw new HttpError(400, 'validation', 'Demande invalide / Invalid request', { fields: { clientKey: 'required' } });
+      const tokenHash = sha256(String(b.clientKey));
+      const already = ctx.store.list(S('reservations'), c.id, (x) => x.tokenHash === tokenHash)[0];
+      if (already) return new Reply(200, bookingView(ctx.store, already));
+      if (!hasFeatureOf(c, 'reservations')) throw new HttpError(403, 'bookings_closed', 'Cet établissement ne prend pas de réservation ici / This venue does not take bookings here');
+      if (!rateLimit(`qrbook:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
+      const { name, phone, errors } = guestContact(b);
+      if (Object.keys(errors).length) throw contactError(errors);
+      const event = b.eventId ? nightsOf(ctx.store, c).find((e) => e.id === String(b.eventId)) : null;
+      if (b.eventId && !event) throw new HttpError(404, 'night_not_found', 'Cette soirée n’est plus proposée / This night is no longer available');
+      const date = event ? event.date : String(b.date || '');
+      const time = String(b.time || '');
+      const people = Number(b.people);
+      const at = new Date(`${date}T${time}:00+01:00`); // the venues' hour (Brazzaville, Libreville, Kinshasa)
+      if (!DATE.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || Number.isNaN(at.getTime())) throw new HttpError(400, 'validation', 'Choisissez le jour et l’heure / Pick a day and a time', { fields: { date: 'date' } });
+      if (!Number.isInteger(people) || people < 1 || people > BOOK_MAX_PEOPLE) throw new HttpError(400, 'validation', `De 1 à ${BOOK_MAX_PEOPLE} personnes / 1 to ${BOOK_MAX_PEOPLE} guests`, { fields: { people: 'number' } });
+      // A night goes on after midnight: 00:30 of tonight's party is still to come.
+      const start = event && time < '06:00' ? at.getTime() + 864e5 : at.getTime();
+      if (start < Date.now()) throw new HttpError(400, 'past', 'Cette heure est déjà passée / This time is already past', { fields: { time: 'min' } });
+      if (start > Date.now() + BOOK_AHEAD_DAYS * 864e5) throw new HttpError(400, 'too_far', `Réservez au plus ${BOOK_AHEAD_DAYS} jours à l’avance / Book at most ${BOOK_AHEAD_DAYS} days ahead`, { fields: { date: 'max' } });
+      // Opening hours are known once the venue sells online.
+      const o = onlineOf(c);
+      if (!event && o.enabled && venueProfile(c).online && !openState(o, at).open) throw new HttpError(409, 'venue_closed', 'L’établissement est fermé à cette heure / The venue is closed at that time');
+      const waiting = ctx.store.list(S('reservations'), c.id, (x) => x.source === 'app' && x.status === 'pending' && x.phone === phone && x.date >= today());
+      if (waiting.length >= BOOK_MAX_WAITING) throw new HttpError(409, 'too_many_bookings', 'Vous avez déjà des demandes en attente ici / You already have requests waiting here');
+      const guestNote = String(b.notes || '').trim().slice(0, 200);
+      const rec = ctx.store.insert(S('reservations'), {
+        companyId: c.id, name, phone, date, time, people, tableId: null, ...(extraCollections.events ? { eventId: event?.id || null } : {}),
+        status: 'pending', notes: guestNote, guestNote, source: 'app', tokenHash,
+      });
+      const day = date.split('-').reverse().slice(0, 2).join('/');
+      push(ctx.store, c, 'qr', 'reservations', { fr: 'Table demandée depuis l’appli', en: 'Table requested from the app' },
+        { fr: `${name} · ${day} à ${time} · ${people} pers.${event ? ` · ${event.name}` : ''}`, en: `${name} · ${day} at ${time} · ${people} guests${event ? ` · ${event.name}` : ''}` }, { tag: `book-${rec.id}`, ttl: 86400 });
+      return new Reply(201, bookingView(ctx.store, rec));
+    }, { public: true });
+    r.add('GET', `${pub}/:cid/book/:key`, (ctx) => bookingView(ctx.store, bookingOf(ctx, company(ctx.store, ctx.params.cid))), { public: true });
+    r.add('POST', `${pub}/:cid/book/:key/cancel`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      const rec = bookingOf(ctx, c);
+      if (rec.status === 'cancelled') return bookingView(ctx.store, rec);
+      if (!['pending', 'confirmed'].includes(rec.status)) throw new HttpError(409, 'booking_closed', 'Cette réservation ne peut plus être annulée / This booking can no longer be cancelled');
+      const saved = ctx.store.save(S('reservations'), { ...rec, status: 'cancelled', cancelledByGuest: true });
+      push(ctx.store, c, 'qr', 'reservations', { fr: 'Réservation annulée par le client', en: 'Booking cancelled by the guest' },
+        { fr: `${rec.name} · ${rec.date.split('-').reverse().slice(0, 2).join('/')} à ${rec.time}`, en: `${rec.name} · ${rec.date.split('-').reverse().slice(0, 2).join('/')} at ${rec.time}` }, { tag: `book-${rec.id}`, ttl: 86400 });
+      return bookingView(ctx.store, saved);
+    }, { public: true });
+
+    // The guest follows this order in the phone's notifications (src/guest-push.js).
+    r.add('GET', `${pub}/:cid/push-key`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      return { publicKey: c.demo ? null : vapidKeys(ctx.store).publicKey };
+    }, { public: true });
+    r.add('POST', `${pub}/:cid/track/:key/follow`, (ctx) => {
+      const c = company(ctx.store, ctx.params.cid);
+      if (!KEY.test(ctx.params.key)) throw new HttpError(404, 'not_found', 'Commande introuvable / Order not found');
+      if (!rateLimit(`qrfollow:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
+      const found = findBatch(ctx.store, c.id, sha256(ctx.params.key));
+      if (!found) throw new HttpError(404, 'not_found', 'Commande introuvable / Order not found');
+      const at = { companyId: c.id, module: id, orderId: found.order.id, batchId: found.batch.id, view: batchView(found.order, found.batch, c) };
+      if (ctx.body?.leaving) orderChanged(ctx.store, c.id, found.order.id, found.batch.id);
+      else if (ctx.body?.off) unfollowOrder(ctx.store, at, String(ctx.body.endpoint || ''));
+      else if (c.demo || ['cancelled', 'served', 'delivered'].includes(at.view.status)) throw new HttpError(409, 'order_closed', 'Commande terminée / Order finished');
+      else if (!followOrder(ctx.store, at, ctx.body)) throw new HttpError(400, 'invalid_subscription', 'Abonnement invalide / Invalid subscription');
+      return { ok: true };
+    }, { public: true });
+
     // Live follow-up of one guest submission (one-off read, also the fallback when streams are blocked).
     r.add('GET', `${pub}/:cid/track/:key`, (ctx) => {
       const c = company(ctx.store, ctx.params.cid);
@@ -2711,5 +2977,16 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
     }, { public: true });
   }
 
-  return { id, name, icon, color, collections, routes, publicRoutes, summary, live, awaitingPayment, waitingOrders: activeOrdersOf, computeTotals, salesReport, storageKey: S };
+  /** An order was saved: the guests following it on their phone hear about it. */
+  function orderChanged(store, companyId, orderId, leaving = '') {
+    const c = store.getCompany(companyId);
+    const order = c && store.find(S('orders'), companyId, orderId);
+    if (!order) return;
+    tellGuests(store, { company: c, module: id, orderId, origin: onlineOf(c).origin, leaving, viewOf: (batchId) => {
+      const batch = (order.batches || []).find((b) => b.id === batchId);
+      return batch ? batchView(order, batch, c) : null;
+    } });
+  }
+
+  return { id, name, icon, color, collections, routes, publicRoutes, orderChanged, summary, live, awaitingPayment, callRiders, waitingOrders: activeOrdersOf, computeTotals, salesReport, storageKey: S };
 }

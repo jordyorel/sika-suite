@@ -72,6 +72,8 @@ export function salesByPerson(orders, journal, staff) {
 /**
  * The till, person by person, for one day: what each one received, by payment method, and the cash
  * they should have in hand (cash given back included). `counts`: what the manager counted.
+ * The gap is the one of the moment of the count: cash taken since then is not missing, it is `since`,
+ * still to be counted.
  */
 export function tillByPerson(orders, date, counts, staff) {
   const people = lines(staff, () => ({ total: 0, payments: 0, byMethod: {} }));
@@ -89,6 +91,6 @@ export function tillByPerson(orders, date, counts, staff) {
   return people.all().map((p) => {
     const expected = p.byMethod.cash || 0;
     const c = done.get(p.id);
-    return { ...p, expected, count: c ? { counted: c.counted, expected: c.expected, gap: round2(c.counted - expected), by: c.by, at: c.at } : null };
+    return { ...p, expected, count: c ? { counted: c.counted, expected: c.expected, gap: round2(c.counted - c.expected), since: round2(expected - c.expected), by: c.by, at: c.at } : null };
   }).sort((a, b) => !a.name - !b.name || b.total - a.total);
 }

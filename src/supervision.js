@@ -22,8 +22,10 @@ const placeOf = (o) => ({ type: o.type || 'dine_in', table: o.tableName || '', f
 
 /** Sent from the table with the QR code (paid at the till: a payment to check first starts later). */
 const fromGuest = (o, i) => i.source === 'qr' || (i.source === 'online' && !!o.fromTable && !(o.batches || []).some((b) => b.momo));
+// (an order for later is not waiting before the time to begin it)
 const waited = (o, awaitingPayment, now, limit) => (awaitingPayment(o) ? null
-  : o.items.filter((i) => i.status === 'new' && i.createdAt && now - Date.parse(i.createdAt) >= limit(i)).map((i) => i.createdAt).sort()[0] || null);
+  : o.items.filter((i) => i.status === 'new' && i.createdAt).map((i) => ({ i, at: o.scheduled?.start > i.createdAt ? o.scheduled.start : i.createdAt }))
+    .filter(({ i, at }) => now - Date.parse(at) >= limit(i)).map(({ at }) => at).sort()[0] || null);
 /** When the oldest dish nobody has started was ordered, if that is too long ago. */
 export function lateSince(order, company, awaitingPayment, now = Date.now()) {
   return waited(order, awaitingPayment, now, (i) => (fromGuest(order, i) ? guestLateOf(company) * 60e3 : LATE_MS));
@@ -40,7 +42,12 @@ function takings(orders, now) {
   const last = upTo(new Date(now - 7 * DAY_MS).toISOString());
   const day = nightOf(new Date(now).toISOString());
   const total = (list) => round2(list.reduce((t, o) => t + o.total, 0));
-  return { today: total(paid.filter((o) => nightOf(o.closedAt) === day)), lastWeek: last.length ? total(last) : null };
+  const mine = paid.filter((o) => nightOf(o.closedAt) === day);
+  // Hour by hour, in the order of the service: it starts at 6 a.m. and ends after midnight.
+  const byHour = new Map();
+  for (const o of mine) { const h = new Date(o.closedAt).getHours(); byHour.set(h, round2((byHour.get(h) || 0) + o.total)); }
+  const hours = Array.from({ length: 24 }, (_, i) => (i + 6) % 24).map((hour) => ({ hour, total: byHour.get(hour) || 0 }));
+  return { today: total(mine), count: mine.length, hours, lastWeek: last.length ? total(last) : null };
 }
 
 /**

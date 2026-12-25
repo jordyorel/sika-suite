@@ -1,12 +1,12 @@
 // Restaurant & bar operations: dashboard, table plan, order taking (POS), kitchen display,
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
-import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay, placeOf, METHOD_LABEL, ROLE_LABEL } from '../core.js';
+import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtNum, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay, serviceDayOf, placeOf, laterText, waitsSince, tooEarly, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, printKitchen, giveReceipt, receiptChoice, cashDrawer, invoiceReceipt, momoReceipt, partialReceipt, refundReceipt, offlineReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { hasDevice, hasPrinter } from '../printer.js';
-import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
+import { h, icon, pageHead, dateRange, cardHead, listRows, tile, badge, laterBadge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
 import { NAV, canUse, canOpen } from './nav.js';
 import { hasFeature } from './subscription.js';
-import { lineChart, trend } from './growth.js';
+import { hero, facts, columns, areaChart, splitBar, tableShape, payMethods, trendChip, daysBetween, dayMonth, longDay } from './figures.js';
 import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_HD, QR_PRINT, QR_SCREEN, QR_TEMPLATES } from '../qr-card.js';
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
@@ -14,10 +14,11 @@ import { isIOS } from '../platform.js';
 import { keepOrder, keepPayment, pendingOrders, pendingPaid } from '../offline.js';
 import { onScreen, signed } from '../sign.js';
 import { assignTables } from './team.js';
+import { dayTitle } from './lists.js';
 import { cutLabel, ticketLines, ticketCut } from '../discount.js';
 import { serviceBoard, takeOrder } from './service.js';
 import { printSent, printsAlone, markPrinted } from '../tickets.js';
-import { tillList, salesList, salesTable, salesRows, closingTables } from './people.js';
+import { tillList, salesList, salesRows, closingTables } from './people.js';
 import { managerActions, removeItem, cancelWhole, sensitiveList } from '../manager-actions.js';
 
 const KPI_ICON = { openOrders: 'cart', toCollect: 'invoice', openValue: 'wallet', occupied: 'table', revenueToday: 'cash', ordersToday: 'receipt', kitchen: 'kitchen', lowStock: 'box' };
@@ -71,8 +72,8 @@ const can = (ctx, p) => canUse(ctx.meta.user.perms, p);
 async function dashboard(ctx) {
   const { content, mod, meta, ctl } = ctx;
   const base = apiBase(mod);
-  const kpiGrid = h('div', { class: 'kpis kpis-4' }, loading());
-  const salesCard = h('div', { class: 'card' }, loading());
+  const moneyHost = h('div', { class: 'dash-money' }, loading());
+  const factsHost = h('div', {});
   const stockCard = h('div', { class: 'card' }, loading());
   const openCard = h('div', { class: 'card' }, loading());
 
@@ -81,18 +82,17 @@ async function dashboard(ctx) {
       h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos` }, icon('cart'), t('Prendre une commande', 'Take an order'))),
     // The monthly review is ready on the 1st: shown on the dashboard for the first days of the month.
     new Date().getDate() <= 10 && hasFeature('monthly_review') && can(ctx, `${mod.id}.reports`)
-      ? h('a', { class: 'notice', href: `#/app/${mod.id}/review`, style: { textDecoration: 'none' } }, icon('doc'),
-        h('span', {}, h('b', {}, t('Votre bilan du mois dernier est prêt. ', 'Last month’s review is ready. ')), t('Chiffres, comparaison et conseils pour ce mois-ci.', 'Figures, comparison and advice for this month.')))
+      ? h('a', { class: 'notice', href: `#/app/${mod.id}/review?month=last`, style: { textDecoration: 'none' } }, icon('doc'), h('b', {}, t('Votre bilan du mois dernier est prêt', 'Last month’s review is ready')))
       : '',
-    dashSlides(ctx),
-    kpiGrid,
+    h('div', { class: 'dash-top' }, moneyHost, dashSlides(ctx)),
+    factsHost,
     pushPrompt(),
-    h('div', { class: 'grid-2' }, salesCard, stockCard),
-    openCard);
+    h('div', { class: 'fig-two wide-left' }, openCard, stockCard));
 
   async function refresh() {
     try {
-      const s = await get(`${base}/summary`);
+      const withSales = can(ctx, `${mod.id}.reports`) && hasFeature('reports');
+      const [s, rep] = await Promise.all([get(`${base}/summary`), withSales ? get(`${base}/reports?from=${serviceDay(-6)}&to=${serviceDay(0)}`) : null]);
       // A figure links to its screen only if this user may open it (role and offer).
       const pageFor = (key) => {
         const page = key === 'kitchen' && !meta.company.profile?.kitchen ? 'bar' : KPI_PAGE[key];
@@ -101,44 +101,35 @@ async function dashboard(ctx) {
         if (feature && !hasFeature(feature)) return null;
         return `#/app/${mod.id}/${page}`;
       };
-      clear(kpiGrid).append(...s.kpis.map((k) => kpi({
-        label: lbl(k.label), value: k.money ? fmtMoney(k.value) : k.value, alert: k.alert, iconName: KPI_ICON[k.key], href: pageFor(k.key),
-      })));
+      const v = Object.fromEntries(s.kpis.map((k) => [k.key, k.value]));
+      const sold = new Map((rep?.byDay || []).map((d) => [d.date, d.revenue]));
+      clear(moneyHost).append(hero({
+        label: t('Encaissé aujourd’hui', 'Collected today'), value: fmtMoney(v.revenueToday),
+        side: [{ label: t('Valeur en cours', 'Open value'), value: fmtMoney(v.openValue), href: pageFor('openValue') }, { label: t('Factures du jour', 'Invoices today'), value: v.ordersToday, href: pageFor('ordersToday') }],
+        chart: rep ? columns([...Array(7)].map((_, i) => serviceDay(i - 6)).map((d) => ({ label: dayShort(d).replace('.', ''), title: longDay(d), value: sold.get(d) || 0 })), { light: true, height: 110 }) : null,
+      }));
+      const [busy, all] = String(v.occupied).split('/').map(Number);
+      clear(factsHost).append(facts([
+        { icon: KPI_ICON.openOrders, label: t('Commandes en cours', 'Orders in progress'), value: v.openOrders, href: pageFor('openOrders') },
+        { icon: KPI_ICON.toCollect, label: t('Servies, à encaisser', 'Served, to collect'), value: v.toCollect, href: pageFor('toCollect'), alert: v.toCollect > 0 },
+        { icon: KPI_ICON.occupied, label: t('Tables occupées', 'Occupied tables'), value: t(`${busy} sur ${all}`, `${busy} of ${all}`), href: pageFor('occupied'), share: all ? busy / all : 0 },
+        { icon: KPI_ICON.kitchen, label: t('Articles en attente', 'Items pending'), value: v.kitchen, href: pageFor('kitchen') }]));
       clear(stockCard).append(
-        h('div', { class: 'card-head' }, h('h3', {}, t('Alertes de stock', 'Stock alerts'))),
+        cardHead('box', t('Stock à refaire', 'Stock to refill'), s.lowStockItems.length ? badge(String(v.lowStock), 'danger') : null),
         s.lowStockItems.length
-          ? h('div', { class: 'stack' }, ...s.lowStockItems.map((i) => h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
-            h('span', {}, i.name), badge(`${i.qty} ${unitLabel(i.unit, i.qty)} · ${t('seuil', 'min')} ${i.minQty}`, 'danger'))))
-          : h('p', { class: 'muted' }, t('Tous les stocks sont au-dessus du seuil.', 'All stock levels are above threshold.')));
+          ? listRows(s.lowStockItems.map((i) => ({ title: i.name, sub: t(`Alerte à ${fmtNum(i.minQty || 0)}`, `Alert at ${fmtNum(i.minQty || 0)}`), note: badge(i.qty > 0 ? `${fmtNum(i.qty)} ${unitLabel(i.unit, i.qty)}` : t('Épuisé', 'Sold out'), 'danger') })))
+          : empty(t('Rien ne manque.', 'Nothing is missing.'), 'check'));
     } catch (err) { toastError(err); }
-
-    if (can(ctx, `${mod.id}.reports`) && hasFeature('reports')) {
-      try {
-        const rep = await get(`${base}/reports?from=${serviceDay(-6)}&to=${serviceDay(0)}`);
-        const byDay = new Map(rep.byDay.map((d) => [d.date, d.revenue]));
-        const days = [...Array(7)].map((_, i) => serviceDay(i - 6));
-        clear(salesCard).append(
-          h('div', { class: 'card-head' }, h('h3', {}, t('Ventes des 7 derniers jours', 'Sales, last 7 days')),
-            h('span', { class: 'muted small' }, fmtMoney(rep.revenue))),
-          barChart(days.map((d) => ({ label: dayShort(d), value: byDay.get(d) || 0 }))));
-      } catch (err) { toastError(err); }
-    } else {
-      clear(salesCard).append(h('h3', {}, t('Ventes', 'Sales')), h('p', { class: 'muted' }, t('Les rapports sont réservés au management.', 'Reports are reserved for management.')));
-    }
 
     try {
       const open = await get(`${base}/orders?status=open`);
       clear(openCard).append(
-        h('div', { class: 'card-head' }, h('h3', {}, t('Commandes ouvertes', 'Open orders'))),
+        cardHead('receipt', t('Commandes ouvertes', 'Open orders'), open.length ? badge(String(open.length)) : null),
         open.length
-          ? table([
-            { label: t('Commande', 'Order'), render: (o) => o.number },
-            { label: t('Lieu', 'Place'), render: placeOf },
-            { label: t('Articles', 'Items'), render: (o) => o.items.filter((i) => i.status !== 'cancelled').reduce((n, i) => n + i.qty, 0) },
-            { label: t('Ouverte', 'Opened'), render: (o) => `${fmtTime(o.openedAt)} · ${elapsed(o.openedAt)}` },
-            { label: t('État', 'State'), render: (o) => (servedAll(o) ? badge(t('Servie · à encaisser', 'Served · to collect'), 'warn') : badge(t('En cours', 'In progress'))) },
-            { label: t('Total', 'Total'), className: 'right', render: (o) => fmtMoney(o.total) },
-          ], open)
+          ? listRows(open.map((o) => { const n = o.items.filter((i) => i.status !== 'cancelled').reduce((k, i) => k + i.qty, 0); return {
+            lead: tile(icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : 'table')), title: placeOf(o), sub: `${t(`${n} ${n > 1 ? 'articles' : 'article'}`, `${n} ${n > 1 ? 'items' : 'item'}`)}${tooEarly(o) ? '' : ` · ${elapsed(waitsSince(o, o.openedAt))}`}`,
+            value: fmtMoney(o.total), note: servedAll(o) ? badge(t('À encaisser', 'To collect'), 'warn') : laterBadge(o) || badge(t('En cours', 'In progress')), href: o.tableId && can(ctx, `${mod.id}.pos`) ? `#/app/${mod.id}/pos?table=${o.tableId}` : null };
+          }))
           : empty(t('Aucune commande en cours.', 'No open orders.'), 'cart'));
     } catch (err) { toastError(err); }
   }
@@ -175,18 +166,8 @@ function dashSlides(ctx) {
   return el;
 }
 
-export function barChart(items) {
-  const max = Math.max(1, ...items.map((i) => i.value));
-  // Many bars (e.g. 30 days): values move to the tooltip and only a few dates stay, so nothing overlaps.
-  const dense = items.length > 14;
-  const step = dense ? Math.ceil(items.length / 8) : 1;
-  return h('div', { class: `bar-chart${dense ? ' dense' : ''}`, role: 'img', 'aria-label': t('Graphique des ventes', 'Sales chart') },
-    ...items.map((i, k) => h('div', { class: 'col', title: `${i.label} · ${compact(i.value)}` },
-      h('div', { class: 'bar', style: { height: `${Math.max(3, (i.value / max) * 100)}%` } },
-        i.value > 0 && !dense ? h('span', {}, compact(i.value)) : null),
-      h('div', { class: 'lbl' }, (items.length - 1 - k) % step === 0 ? i.label : '\u00a0'))));
-}
-const compact = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`);
+/** Columns: [{ label, title, value }]; money unless told otherwise. */
+export const barChart = (items, options) => columns(items, options);
 
 /* ============================================================================
    Table plan
@@ -196,16 +177,12 @@ async function plan(ctx) {
   const base = apiBase(mod);
   const host = h('div', { class: 'floor-tables' }, loading());
   const board = onScreen() && can(ctx, `${mod.id}.serve`) ? serviceBoard(mod.id, { onChange: () => refresh() }) : null;
-  const counter = h('span', { class: 'badge' });
-  const legend = h('div', { class: 'legend' },
-    h('span', {}, h('i', { style: { background: '#10b981' } }), t('Libre', 'Free')),
-    h('span', {}, h('i', { style: { background: '#a78bfa' } }), t('Occupée', 'Occupied')),
-    h('span', {}, h('i', { style: { background: '#f0abfc' } }), 'VIP'),
-    counter);
+  // Everything, or only the tables to look after.
+  let show = 'all';
+  const views = h('div', { class: 'segmented plan-views' });
   content.append(pageHead(t('Plan des tables', 'Table plan'),
     onScreen() && can(ctx, `${mod.id}.pos`) ? h('a', { class: 'btn', href: `#/app/${mod.id}/pos` }, icon('bag'), t('À emporter', 'Takeaway')) : null,
-    !onScreen() && mod.collections.staff?.canWrite ? h('button', { class: 'btn', type: 'button', onclick: () => assignTables(ctx, { onDone: refresh }) }, icon('users'), t('Attribuer les tables', 'Assign tables')) : null,
-    legend), board ? h('div', { class: 'floor' }, board.el, host) : host);
+    !onScreen() && mod.collections.staff?.canWrite ? h('button', { class: 'btn', type: 'button', onclick: () => assignTables(ctx, { onDone: refresh }) }, icon('users'), t('Attribuer les tables', 'Assign tables')) : null), views, board ? h('div', { class: 'floor' }, board.el, host) : host);
   // The names to sign with are kept on the device: they still show without network.
   if (onScreen()) for (const p of ['order', 'manager']) get(`${base}/signers?for=${p}`).catch(() => {});
 
@@ -214,9 +191,9 @@ async function plan(ctx) {
   let tablesNow = [];
   /** What is waiting on a table: not started yet first, then ready to serve, then under way. */
   const todoTags = (tb) => [
-    tb.todo?.new ? h('span', { class: 'ttodo new' }, icon('bell'), t(`${tb.todo.new} à préparer`, `${tb.todo.new} to prepare`)) : null,
-    tb.todo?.ready ? h('span', { class: 'ttodo ready' }, icon('check'), t(`${tb.todo.ready} à servir`, `${tb.todo.ready} to serve`)) : null,
-    tb.todo?.preparing ? h('span', { class: 'ttodo preparing' }, icon('clock'), t(`${tb.todo.preparing} en préparation`, `${tb.todo.preparing} being prepared`)) : null];
+    tb.todo?.new ? h('span', { class: 'ttodo new' }, t(`${tb.todo.new} à préparer`, `${tb.todo.new} to prepare`)) : null,
+    tb.todo?.ready ? h('span', { class: 'ttodo ready' }, t(`${tb.todo.ready} à servir`, `${tb.todo.ready} to serve`)) : null,
+    tb.todo?.preparing ? h('span', { class: 'ttodo preparing' }, t(`${tb.todo.preparing} en préparation`, `${tb.todo.preparing} being prepared`)) : null];
   const hasOrder = (tb) => !!(tb.orderId || tb.paidOrderIds?.length);
   const tile = (tb) => h('a', {
     class: `table-tile ${tb.status}${tb.vip ? ' vip' : ''}${tb.todo?.new ? ' todo' : ''}`,
@@ -225,40 +202,43 @@ async function plan(ctx) {
     'aria-label': `${tb.name} — ${tb.status === 'free' ? t('libre', 'free') : t('occupée', 'occupied')}`,
   },
     tb.vip ? h('span', { class: 'vip-tag' }, 'VIP') : null,
-    h('span', { class: 'tname' }, tb.name),
+    tb.status === 'occupied' && tb.openedAt ? h('span', { class: 'tsince' }, elapsed(tb.openedAt)) : null,
+    tableShape(tb.seats, tb.status === 'free' ? '' : 'busy'),
+    h('span', { class: 'tline' }, h('span', { class: 'tname' }, tb.name),
+      tb.status === 'occupied' && hasOrder(tb) ? h('span', { class: `amount${tb.orderId ? '' : ' paid'}` }, tb.orderId ? fmtMoney(tb.total) : t('Payée', 'Paid')) : h('span', { class: 'tmeta' }, t(`${tb.seats || 0} pers.`, `${tb.seats || 0} seats`))),
     tb.staffName ? h('span', { class: 'twaiter' }, icon('users'), tb.staffName) : tb.nobody ? h('span', { class: 'ttodo nobody' }, t('Sans serveur', 'No waiter')) : null,
-    h('span', { class: 'tmeta' }, `${tb.seats || 0} ${t('pers.', 'seats')}`),
     tb.status === 'occupied' && !hasOrder(tb)
-      ? [h('span', { class: 'tmeta' }, t('Client présent', 'Guest here')), h('span', { class: 'tmeta' }, t('Pas de commande en cours', 'No open order'))]
+      ? h('span', { class: 'tmeta' }, t('Client présent, sans commande', 'Guest here, no order'))
       : tb.status === 'occupied'
-      ? [tb.orderId ? h('span', { class: 'tmeta' }, `${tb.orderNumber} · ${elapsed(tb.openedAt)}`) : null,
-        ...todoTags(tb),
-        tb.bottles ? h('span', { class: 'tmeta tbottles' }, icon('bottle'), t(`${tb.bottles} bouteille${tb.bottles > 1 ? 's' : ''}`, `${tb.bottles} bottle${tb.bottles > 1 ? 's' : ''}`)) : null,
-        h('span', { class: 'amount' }, tb.orderId ? fmtMoney(tb.total) : t('Déjà payée', 'Already paid'))]
-      : h('span', { class: 'tmeta' }, t('Libre', 'Free')),
+      ? [...todoTags(tb),
+        tb.bottles ? h('span', { class: 'tmeta tbottles' }, icon('bottle'), t(`${tb.bottles} bouteille${tb.bottles > 1 ? 's' : ''}`, `${tb.bottles} bottle${tb.bottles > 1 ? 's' : ''}`)) : null]
+      : null,
     tb.takeaway ? h('span', { class: 'ttodo bag' }, icon('bag'), t(`${tb.takeaway} à emporter`, `${tb.takeaway} takeaway`)) : null);
 
   async function refresh() {
-    try {
-      const tables = await get(`${base}/plan`);
-      tablesNow = tables;
-      if (!tables.length) {
-        clear(host).append(empty(t('Aucune table. Créez vos tables dans le catalogue.', 'No tables yet. Create them in the catalogue.'), 'table'),
-          h('div', { class: 'center' }, h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/tables` }, icon('plus'), t('Créer des tables', 'Create tables'))));
-        return;
-      }
-      const zones = new Map();
-      for (const tb of tables) {
-        const key = tb.zone || t('Salle principale', 'Main room');
-        if (!zones.has(key)) zones.set(key, []);
-        zones.get(key).push(tb);
-      }
-      const occupied = tables.filter((x) => x.status === 'occupied').length;
-      counter.textContent = `${occupied}/${tables.length} ${t('occupées', 'occupied')}`;
-      clear(host).append(...[...zones].map(([zone, list]) => h('section', {},
-        h('div', { class: 'zone-title' }, zone),
-        h('div', { class: 'tables-grid' }, ...list.map(tile)))));
-    } catch (err) { clear(host).append(empty(err.message)); }
+    try { draw(await get(`${base}/plan`)); } catch (err) { clear(host).append(empty(err.message)); }
+  }
+  function draw(tables) {
+    tablesNow = tables;
+    if (!tables.length) {
+      clear(host).append(empty(t('Aucune table. Créez vos tables dans le catalogue.', 'No tables yet. Create them in the catalogue.'), 'table'),
+        h('div', { class: 'center' }, h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/tables` }, icon('plus'), t('Créer des tables', 'Create tables'))));
+      return;
+    }
+    const busy = tables.filter((x) => x.status === 'occupied');
+    const kinds = [['all', t('Toutes', 'All'), tables], ['busy', t('Occupées', 'Occupied'), busy], ['free', t('Libres', 'Free'), tables.filter((x) => x.status !== 'occupied')]];
+    clear(views).append(...kinds.map(([key, label, list]) => h('button', { class: `seg${key === show ? ' on' : ''}`, type: 'button', 'aria-pressed': String(key === show), onclick: () => { show = key; draw(tablesNow); } }, label, h('small', {}, String(list.length)))));
+    const shown = kinds.find(([key]) => key === show)[2];
+    if (!shown.length) { clear(host).append(empty(show === 'busy' ? t('Aucune table occupée.', 'No occupied table.') : t('Aucune table libre.', 'No free table.'), 'table')); return; }
+    const zones = new Map();
+    for (const tb of shown) {
+      const key = tb.zone || t('Salle principale', 'Main room');
+      if (!zones.has(key)) zones.set(key, []);
+      zones.get(key).push(tb);
+    }
+    clear(host).append(...[...zones].map(([zone, list]) => h('section', {},
+      h('div', { class: 'zone-title' }, zone, h('small', {}, String(list.length))),
+      h('div', { class: 'tables-grid' }, ...list.map(tile)))));
   }
   await Promise.all([refresh(), board?.refresh()]);
   ctl.every(refresh, board ? 10000 : 15000);
@@ -400,6 +380,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
 /* ============================================================================
    Order taking (POS)
    ============================================================================ */
+const DRINKS = ['beer', 'wine', 'spirit', 'soft', 'bottle', 'cocktail'];
 async function pos(ctx) {
   const { content, mod, meta, query, ctl } = ctx;
   const base = apiBase(mod);
@@ -411,13 +392,14 @@ async function pos(ctx) {
   const canServe = can(ctx, [`${mod.id}.serve`, `${mod.id}.cash`]);
   const shared = !!onScreen(); // waiters' screen: one table at a time, signed when sent, then back to the tables
   const S = {
-    tableId: query.table || 'takeaway',
+    tableId: query.table || (shared ? 'takeaway' : 'none'), // 'none': eating in, table not chosen yet
     plan: [], products: [], categories: [], order: null, cat: 'all',
     delivery: { name: '', phone: '', address: '', fee: '' },
     from: null, // takeaway: the table where the guest waits, { counter: true, name } at the counter, null until chosen
   };
   if (S.tableId === 'delivery' && !hasFeature('delivery')) S.tableId = 'takeaway';
-  const tabsEl = h('div', { class: 'chips wrap', role: 'tablist', 'aria-label': t('Tables', 'Tables') });
+  const waysEl = h('div', { class: 'segmented pos-ways' });
+  const tabsEl = h('div', { class: 'pos-tabs', role: 'tablist', 'aria-label': t('Tables', 'Tables') });
   const fromEl = h('div', { class: 'packed hidden' });
   const catsEl = h('div', { class: 'chips', role: 'tablist', 'aria-label': t('Catégories', 'Categories') });
   const productsEl = h('div', { class: 'product-groups' }, loading());
@@ -428,9 +410,10 @@ async function pos(ctx) {
 
   content.append(h('div', { class: 'pos' },
     h('div', { class: 'stack' },
-      shared ? null : h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Table ou emporter', 'Table or takeaway'))), tabsEl),
+      shared ? null : waysEl,
+      shared ? null : tabsEl,
       fromEl,
-      h('div', { class: 'card' }, catsEl, h('div', { class: 'mt' }, productsEl))),
+      h('div', { class: 'pos-menu' }, catsEl, productsEl)),
     ticketEl), cartBar);
   let ticketVisible = false;
   if ('IntersectionObserver' in window) {
@@ -488,6 +471,7 @@ async function pos(ctx) {
       get(`${base}/plan`), get(`${base}/products`), get(`${base}/categories`),
     ]);
     S.plan = plan;
+    if (!plan.length && S.tableId === 'none') S.tableId = 'takeaway'; // no table in this venue
     S.products = products;
     S.categories = categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
     const tb = selectedTable();
@@ -502,16 +486,20 @@ async function pos(ctx) {
     }
     // On a phone the tables scroll sideways: keep the chosen one in view (sideways only, the page stays put).
     requestAnimationFrame(() => {
-      const on = tabsEl.querySelector('.chip.on');
+      const on = tabsEl.querySelector('.on');
       if (on && tabsEl.scrollWidth > tabsEl.clientWidth) tabsEl.scrollLeft = on.offsetLeft - (tabsEl.clientWidth - on.offsetWidth) / 2;
     });
-    clear(tabsEl).append(
-      h('button', { class: `chip${S.tableId === 'takeaway' ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': S.tableId === 'takeaway', onclick: () => select('takeaway') }, t('À emporter', 'Takeaway')),
-      hasFeature('delivery') ? h('button', { class: `chip${isDelivery() ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': isDelivery(), onclick: () => select('delivery') }, icon('scooter'), t('Livraison', 'Delivery')) : null,
-      ...S.plan.map((tb) => h('button', {
-        class: `chip ${tb.status === 'occupied' ? 'table-occ' : 'table-free'}${S.tableId === tb.id ? ' on' : ''}`,
-        type: 'button', role: 'tab', 'aria-selected': S.tableId === tb.id, onclick: () => select(tb.id),
-      }, tb.name, tb.todo?.new ? h('span', { class: 'chip-todo', title: t('À préparer', 'To prepare') }, String(tb.todo.new)) : null)));
+    const tab = (id, name, sub, cls = '', extra = null) => h('button', { class: `pos-tab ${cls}${S.tableId === id ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': S.tableId === id, onclick: () => select(id) }, h('b', {}, name), h('small', {}, sub), extra);
+    const eatIn = !isTakeaway();
+    const way = (id, label, iconName, on) => h('button', { class: `seg${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on), onclick: () => { if (!on) select(id); } }, icon(iconName), label);
+    clear(waysEl).append(...[
+      S.plan.length ? way('none', t('Sur place', 'Eat in'), 'dinein', eatIn) : null,
+      way('takeaway', t('À emporter', 'Takeaway'), 'bag', isTakeaway() && !isDelivery()),
+      hasFeature('delivery') ? way('delivery', t('Livraison', 'Delivery'), 'scooter', isDelivery()) : null].filter(Boolean));
+    tabsEl.classList.toggle('hidden', !eatIn);
+    clear(tabsEl).append(...[
+      ...S.plan.map((tb) => tab(tb.id, tb.name, tb.orderId ? fmtMoney(tb.total) : tb.status === 'occupied' ? t('Payée', 'Paid') : t('Libre', 'Free'), tb.status === 'occupied' ? 'busy' : '',
+        tb.todo?.new ? h('span', { class: 'chip-todo', title: t('À préparer', 'To prepare') }, String(tb.todo.new)) : null))].filter(Boolean));
   }
 
   function renderCats() {
@@ -539,7 +527,7 @@ async function pos(ctx) {
     const tile = (p) => h('button', {
       class: `product${photoUrl(p) ? ' has-photo' : ''}${inCart.get(p.id) ? ' in-cart' : ''}${gone(p) ? ' out' : ''}`, type: 'button', disabled: !!gone(p), onclick: () => addToCart(p),
       'aria-label': `${p.name} ${gone(p) || fmtMoney(p.price)}`,
-    }, photoUrl(p) ? h('img', { src: photoUrl(p), alt: '', loading: 'lazy' }) : null,
+    }, photoUrl(p) ? h('img', { src: photoUrl(p), alt: '', loading: 'lazy' }) : h('span', { class: 'product-none' }, icon(DRINKS.includes(p.kind) ? 'cocktail' : 'kitchen')),
     inCart.get(p.id) ? h('span', { class: 'product-qty' }, String(inCart.get(p.id))) : null,
     h('b', {}, p.name), gone(p) ? h('span', { class: 'product-out' }, gone(p)) : h('span', { class: 'price' }, fmtMoney(p.price)),
     !gone(p) && p.stockLeft != null && p.stockLeft < 10 ? h('small', { class: 'product-left' }, t(`Reste ${p.stockLeft}`, `${p.stockLeft} left`)) : null);
@@ -579,7 +567,7 @@ async function pos(ctx) {
     const sent = order ? order.items.filter((i) => i.status !== 'cancelled') : [];
     // Payments taken on this till without network count already (they leave when it comes back).
     const dueNow = order ? round2(order.total - (order.paidAmount || 0) - pendingPaid(order.id)) : 0;
-    const title = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? placeOf(packed()) : `${tb?.name || ''}`;
+    const title = isDelivery() ? t('Livraison', 'Delivery') : isTakeaway() ? placeOf(packed()) : tb?.name || t('Choisissez une table', 'Choose a table');
     const dv = S.delivery;
     renderCartBar();
     const dInput = (key, ph, extra = {}) => h('input', { value: dv[key], placeholder: ph, 'aria-label': ph, oninput: (e) => { dv[key] = e.target.value; }, ...extra });
@@ -622,7 +610,7 @@ async function pos(ctx) {
           h('b', { style: { minWidth: '22px', textAlign: 'center' } }, l.qty),
           h('button', { type: 'button', 'aria-label': t('Augmenter', 'Increase'), onclick: () => { if (!oneMore(l.productId)) return; l.qty += 1; renderTicket(); } }, '+')),
         h('input', { class: 'small', style: { gridColumn: '1 / -1', padding: '.4rem .6rem' }, placeholder: cooks ? t('Note pour la cuisine', 'Kitchen note') : t('Note pour le bar', 'Note for the bar'), value: l.note, 'aria-label': t('Note', 'Note'), oninput: (e) => { l.note = e.target.value; } })))) :
-        (order ? null : h('p', { class: 'muted small' }, t('Ajoutez des produits depuis le catalogue.', 'Add products from the catalogue.'))),
+        (order ? null : empty(t('Touchez un produit pour l’ajouter.', 'Tap a product to add it.'), 'cart')),
       h('div', { class: 'totals' },
         order?.discount?.amount ? h('div', { class: 'row' }, h('span', {}, cutLabel(order.discount)), h('span', {}, `− ${fmtMoney(order.discount.amount)}`)) : null,
         order ? h('div', { class: 'row' }, h('span', {}, t('Déjà commandé', 'Already ordered')), h('span', {}, fmtMoney(order.total))) : null,
@@ -645,6 +633,7 @@ async function pos(ctx) {
   async function sendCart() {
     const lines = cart();
     if (!lines.length) return;
+    if (S.tableId === 'none') { tabsEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast(t('Touchez la table du client.', 'Tap the guest’s table.'), 'err'); }
     const packing = isTakeaway() && !isDelivery();
     if (packing && !S.from) return pickFrom(sendCart); // nobody would know who it is for
     let body;
@@ -707,9 +696,16 @@ async function pos(ctx) {
   }
 
   async function select(id) {
+    // Dishes picked before the table: they go with it.
+    if (S.tableId === 'none' && id !== 'none' && cart().length) {
+      const early = cart();
+      CARTS.set(`${mod.id}:none`, []);
+      S.tableId = id;
+      for (const l of early) { const same = cart().find((x) => x.productId === l.productId && x.note === l.note); if (same) same.qty += l.qty; else cart().push(l); }
+    }
     S.tableId = id;
     S.from = null;
-    history.replaceState(history.state, '', `#/app/${mod.id}/pos${id === 'takeaway' ? '' : `?table=${id}`}`);
+    history.replaceState(history.state, '', `#/app/${mod.id}/pos${id === 'none' ? '' : `?table=${id}`}`);
     if (id === 'delivery') CARTS.set(`${mod.id}:delivery`, CARTS.get(`${mod.id}:delivery`) || []);
     await refreshAll();
   }
@@ -863,6 +859,8 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
     }
   }
   const ref = offline ? offline.key : order.id;
+  // The restaurant or bar of a hotel: the bill can go on the room of a guest in the house.
+  const guests = company.hotelId && !offline && order.type !== 'delivery' ? await get(`${base}/hotel-guests`).then((x) => x.guests, () => []) : [];
   const due = round2(order.total - (order.paidAmount || 0) - pendingPaid(ref));
   const rows = [{ method: 'cash', amount: due }];
   const rowsEl = h('div', { class: 'stack' });
@@ -894,15 +892,16 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
   }
 
   function renderRows() {
-    clear(rowsEl).append(...rows.map((r, idx) => h('div', { class: 'gap', style: { flexWrap: 'nowrap' } },
+    clear(rowsEl).append(...rows.map((r, idx) => h('div', { class: 'gap', style: { flexWrap: r.method === 'room' ? 'wrap' : 'nowrap' } },
       h('select', {
         style: { flex: '1 1 160px' }, 'aria-label': t('Mode de paiement', 'Payment method'),
-        onchange: (e) => { r.method = e.target.value; recompute(); },
-      }, ...Object.keys(METHOD_LABEL).map((m) => h('option', { value: m, selected: m === r.method }, lbl(METHOD_LABEL[m])))),
+        onchange: (e) => { r.method = e.target.value; if (r.method === 'room') r.stayId ||= guests[0].id; renderRows(); },
+      }, ...Object.keys(METHOD_LABEL).filter((m) => m !== 'room' || guests.length).map((m) => h('option', { value: m, selected: m === r.method }, lbl(METHOD_LABEL[m])))),
       h('input', {
         type: 'number', step: 'any', min: '0', style: { flex: '1 1 130px' }, value: r.amount, 'aria-label': t('Montant', 'Amount'),
         oninput: (e) => { r.amount = e.target.value; recompute(); },
       }),
+      r.method === 'room' ? h('select', { style: { flex: '1 1 100%' }, 'aria-label': t('Chambre du client', 'Guest’s room'), onchange: (e) => { r.stayId = e.target.value; } }, ...guests.map((g) => h('option', { value: g.id, selected: g.id === r.stayId }, `${t('Chambre', 'Room')} ${g.room} · ${g.name}`))) : null,
       rows.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Retirer', 'Remove'), onclick: () => { rows.splice(idx, 1); renderRows(); } }, icon('close')) : null)));
     recompute();
   }
@@ -936,13 +935,13 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
   submit.addEventListener('click', async () => {
     submit.disabled = true;
     try {
-      const paid = rows.filter((r) => Number(r.amount) > 0).map((r) => ({ method: r.method, amount: Number(r.amount) }));
+      const paid = rows.filter((r) => Number(r.amount) > 0).map((r) => ({ method: r.method, amount: Number(r.amount), ...(r.method === 'room' ? { stayId: r.stayId } : {}) }));
       const res = await signed(ctx.mod.id, 'cash', async (sign) => {
         try {
           if (offline) throw Object.assign(new Error('offline'), { code: 'network' });
           return await post(`${base}/orders/${order.id}/pay`, { payments: paid, customer: { name: customer.value.trim() }, sign });
         } catch (err) {
-          if (err.code !== 'network') throw err;
+          if (err.code !== 'network' || paid.some((p) => p.method === 'room')) throw err;
           return { kept: true, sign };
         }
       });
@@ -980,7 +979,7 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
 
   clear(body).append(
     h('div', { class: 'stack' },
-      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number), h('div', { class: 'small muted' }, placeOf(order))), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
+      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number), h('div', { class: 'small muted' }, placeOf(order)), laterBadge(order)), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Client', 'Customer')), customer),
       h('div', {}, h('span', { class: 'lbl', style: { fontSize: '.85rem', fontWeight: 600 } }, t('Modes de paiement', 'Payment methods')), rowsEl),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { rows.push({ method: 'card', amount: 0 }); renderRows(); } }, icon('plus'), t('Ajouter un mode de paiement', 'Add a payment method')),
@@ -1002,13 +1001,21 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
   const base = apiBase(mod);
   const canServe = can(ctx, [`${mod.id}.serve`, `${mod.id}.cash`]);
   const board = h('div', { class: 'kanban' }, loading());
+  const steps = h('div', { class: 'segmented kan-steps' });
   const counter = h('span', { class: 'muted small' });
   const atBar = station === 'bar';
   const watching = station === 'watch';
   // Where each product goes is set on the product ("Préparé en"); drinks go to the bar by default.
-  content.append(pageHead(watching ? t('En préparation', 'In preparation') : atBar ? t('Bar', 'Bar') : t('Cuisine', 'Kitchen'), counter), board);
+  content.append(pageHead(watching ? t('En préparation', 'In preparation') : atBar ? t('Bar', 'Bar') : t('Cuisine', 'Kitchen'), counter), steps, board);
 
-  const COLS = [['new', t('À préparer', 'To prepare')], ['preparing', t('En préparation', 'Preparing')], ['ready', t('Prêt à servir', 'Ready to serve')]];
+  const COLS = [['new', t('À préparer', 'To prepare')], ['preparing', t('En cours', 'In progress')], ['ready', t('À servir', 'To serve')]];
+  // On a phone, one step at a time: the three steps stay in sight with their count.
+  const counts = {};
+  let step = 'new';
+  function drawSteps() {
+    board.dataset.step = step;
+    clear(steps).append(...COLS.map(([status, title]) => h('button', { class: `seg ${status}${status === step ? ' on' : ''}`, type: 'button', 'aria-pressed': String(status === step), onclick: () => { step = status; drawSteps(); } }, title, h('small', {}, String(counts[status] || 0)))));
+  }
   // Redrawn only when an item or the minute changed: a button is not replaced under the finger.
   let drawn = '';
   async function refresh() {
@@ -1027,22 +1034,26 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
           if (!tk) tickets.push(tk = { orderId: i.orderId, items: [] });
           tk.items.push(i);
         }
-        tickets.sort((a, b) => new Date(a.items[0].createdAt) - new Date(b.items[0].createdAt));
+        tickets.sort((a, b) => new Date(asked(a.items[0])) - new Date(asked(b.items[0])));
+        counts[status] = list.reduce((n, i) => n + i.qty, 0);
         return h('section', { class: `col col-${status}` },
-          h('h3', {}, h('span', {}, title), badge(String(list.reduce((n, i) => n + i.qty, 0)), status === 'new' ? 'warn' : status === 'ready' ? 'ok' : '')),
+          h('h3', {}, h('i', {}), h('span', {}, title), h('small', {}, String(counts[status]))),
           tickets.length ? tickets.map((tk) => ticket(tk.items, status)) : h('p', { class: 'kempty' }, status === 'new' ? t('Rien à préparer.', 'Nothing to prepare.') : status === 'preparing' ? (atBar ? t('Aucune boisson en cours.', 'No drink in progress.') : t('Aucun plat en cours.', 'Nothing cooking.')) : atBar ? t('Aucune boisson en attente de service.', 'Nothing waiting to be served.') : t('Aucun plat en attente de service.', 'Nothing waiting to be served.')));
       }));
+      drawSteps();
     } catch (err) { drawn = ''; clear(board).append(empty(err.message)); }
   }
 
+  /** When the item began to wait: an order for later, once it is time to prepare it. */
+  const asked = (i) => waitsSince(i, i.createdAt);
   function next(status) { return status === 'new' ? 'preparing' : status === 'preparing' ? 'ready' : 'served'; }
   function actionLabel(status) {
-    return status === 'new' ? [icon('play'), t('Démarrer', 'Start')] : status === 'preparing' ? [icon('check'), t('Prêt', 'Ready')] : [t('Servi', 'Served')];
+    return status === 'new' ? [icon('play'), t('Démarrer', 'Start')] : status === 'preparing' ? [icon('check'), t('Prêt', 'Ready')] : [icon('check'), t('Servi', 'Served')];
   }
 
   function ticket(list, status) {
     const first = list[0];
-    const oldest = Math.min(...list.map((i) => new Date(i.createdAt)));
+    const oldest = Math.min(...list.map((i) => new Date(asked(i))));
     const minutes = (Date.now() - oldest) / 60000;
     const allowed = !watching && (status !== 'ready' || canServe);
     // A delivery is not served: once ready, a rider takes it (Deliveries screen).
@@ -1051,23 +1062,24 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
     const guest = list.find((i) => i.source === 'qr' && i.customerName);
     return h('article', { class: `kcard${minutes > 15 ? ' late' : ''}` },
       h('div', { class: 'khead' },
-        h('div', {}, h('b', {}, first.tableName), h('span', {}, [first.orderNumber, ...new Set(list.map((i) => i.by).filter(Boolean))].join(' · '))),
-        h('span', { class: 'ktime' }, icon('clock'), elapsed(new Date(oldest).toISOString()),
+        h('div', {}, h('b', {}, first.tableName), h('span', {}, [first.orderNumber, ...new Set(list.map((i) => (i.by || '').split(' ')[0]).filter(Boolean))].join(' · '))),
+        h('span', { class: 'ktime' }, h('span', {}, tooEarly(first) ? t(`dès ${fmtTime(first.scheduled.start)}`, `from ${fmtTime(first.scheduled.start)}`) : elapsed(new Date(oldest).toISOString())),
           watching || list.every((i) => i.printed) ? null : h('button', { class: 'icon-btn', type: 'button', title: t('Imprimer le ticket', 'Print ticket'), 'aria-label': t('Imprimer le ticket', 'Print ticket'), onclick: () => paper(list) }, icon('print')))),
+      first.scheduled ? h('div', { class: 'ksource' }, laterBadge(first)) : null,
       first.source === 'qr' ? h('div', { class: 'ksource' }, badge('QR', ''), guest ? h('span', {}, guest.customerName) : null) : null,
       h('ul', { class: 'klines' }, ...list.map((i) => h('li', {},
-        h('div', {}, h('b', { class: 'kqty' }, `${i.qty}×`), h('span', {}, i.name), i.note ? h('div', { class: 'note' }, i.note) : null),
+        h('div', {}, h('b', { class: 'kqty' }, String(i.qty)), h('span', {}, i.name), i.note ? h('div', { class: 'note' }, i.note) : null),
         allowed && !leaves && list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => move(i, next(status)), 'aria-label': `${label().at(-1)} ${i.name}` }, ...label().slice(0, 1)) : null))),
       !watching && list.every((i) => i.printed) ? h('button', { class: 'btn btn-ghost btn-sm kprint', type: 'button', onclick: () => paper(list) }, icon('print'), t('Réimprimer', 'Print again')) : null,
       watching ? null : leaves ? (canServe ? h('a', { class: 'btn btn-primary btn-sm kall', href: `#/app/${mod.id}/deliveries` }, icon('scooter'), t('Confier au livreur', 'Give to the rider')) : null)
-        : allowed ? h('button', { class: `btn ${status === 'ready' ? 'btn-soft' : 'btn-primary'} btn-sm kall`, type: 'button', onclick: (e) => { e.currentTarget.disabled = true; moveAll(list, next(status)); } },
-        ...label(), list.length > 1 ? h('span', { class: 'kall-n' }, atBar ? t(`(${list.length} boissons)`, `(${list.length} drinks)`) : t(`(${list.length} plats)`, `(${list.length} dishes)`)) : null) : null);
+        : allowed ? h('button', { class: `btn ${status === 'preparing' ? 'btn-primary' : 'btn-soft'} kall`, type: 'button', onclick: (e) => { e.currentTarget.disabled = true; moveAll(list, next(status)); } },
+        ...label()) : null);
   }
 
   /** Printed by hand: marked, so that it does not come out by itself too. */
   async function paper(list) {
     const first = list[0];
-    const out = await printKitchen({ station: first.station, place: first.tableName, order: first.orderNumber, at: first.createdAt, by: [...new Set(list.map((i) => i.by).filter(Boolean))].join(', '),
+    const out = await printKitchen({ station: first.station, place: [first.tableName, first.scheduled ? `${t('Pour', 'For')} ${laterText(first)}` : ''].filter(Boolean).join(' · '), order: first.orderNumber, at: first.createdAt, by: [...new Set(list.map((i) => i.by).filter(Boolean))].join(', '),
       lines: list.map((i) => ({ qty: i.qty, name: i.name, note: i.note })) }, ctx.meta.company, { force: true });
     if (out && list.some((i) => !i.printed)) { await markPrinted(mod.id, first.orderId, list.map((i) => i.id)); refresh(); }
   }
@@ -1076,14 +1088,25 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
     try {
       for (const i of list) await patch(`${base}/orders/${i.orderId}/items/${i.id}`, { status });
     } catch (err) { toastError(err); drawn = ''; }
-    refresh();
+    await refresh();
+    follow(status);
   }
 
   async function move(i, status) {
     try {
       await patch(`${base}/orders/${i.orderId}/items/${i.id}`, { status });
-      refresh();
+      await refresh();
+      follow(status);
     } catch (err) { toastError(err); }
+  }
+
+  /** On a phone: once the step on screen is empty, the screen goes with the order to the next one; after the last, back to the first with work left. */
+  function follow(status) {
+    if (counts[step]) return;
+    const to = COLS.some(([s]) => s === status) ? status : (COLS.find(([s]) => counts[s]) || COLS[0])[0];
+    if (to === step || (to === status && !counts[to])) return;
+    step = to;
+    drawSteps();
   }
 
   await refresh();
@@ -1100,17 +1123,19 @@ async function cashier(ctx) {
   const momoList = h('div', {});
   // Paid in advance (online, mobile money) and still being prepared or delivered: nothing to collect.
   const paidList = h('div', {});
-  const closingCard = h('div', { class: 'card' });
+  const closingCard = h('div', {});
+  const dayCards = h('div', { class: 'acc-two till-day' });
   const dateInput = h('input', { type: 'date', value: serviceDay(0), 'aria-label': t('Date de clôture', 'Closing date') });
   // In the Sika Caisse app, the drawer can be opened by hand (change, float at the start of the day).
   const drawerBtn = hasDevice() && !onScreen() ? h('button', { class: 'btn', type: 'button', onclick: () => cashDrawer(ctx.meta.company, [], { force: true }) }, icon('cash'), t('Ouvrir le tiroir', 'Open drawer')) : null;
-  content.append(pageHead(t('Caisse', 'Cashier'), drawerBtn),
+  const printBtn = onScreen() ? null : h('button', { class: 'btn', type: 'button', onclick: () => closed && printClosing(closed) }, icon('print'), t('Imprimer la clôture', 'Print the closing'));
+  let closed = null; // the closing shown, to print it
+  const dueSum = h('span', { class: 'till-due' });
+  content.append(pageHead(t('Caisse', 'Cashier'), onScreen() ? null : dateInput, drawerBtn, printBtn),
+    onScreen() ? '' : closingCard, // the day's figures stay with the manager
     momoList,
-    h('div', { class: onScreen() ? '' : 'grid-2' },
-      h('div', { class: 'stack' },
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Commandes à encaisser', 'Orders to collect'))), openList),
-        paidList),
-      onScreen() ? null : closingCard)); // the day's figures stay with the manager
+    h('div', { class: 'stack' }, h('section', { class: 'till-open' }, h('div', { class: 'till-title' }, h('h3', {}, t('À encaisser', 'To collect')), dueSum), openList), paidList),
+    onScreen() ? '' : dayCards);
   if (onScreen()) for (const p of ['cash', 'manager']) get(`${base}/signers?for=${p}`).catch(() => {});
 
   const MOMO = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
@@ -1123,6 +1148,11 @@ async function cashier(ctx) {
   const heldForMomo = (o) => held(o) && !tillFirst(o);
   const place = placeOf;
   let showRejected = false;
+  /** One bill to collect, like a small receipt: the place, how long, the amount, the button. */
+  const dueTicket = (o, { sum, tags, action }) => h('article', { class: 'due' },
+    h('div', { class: 'due-top' }, icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : 'table'), h('b', {}, place(o)), tooEarly(o) ? null : h('small', {}, elapsed(waitsSince(o, o.openedAt)))),
+    h('div', { class: 'due-sum' }, h('b', {}, sum), h('small', {}, [o.number, tillFirst(o) ? o.customerName : null].filter(Boolean).join(' · '))),
+    tags.length ? h('div', { class: 'gap' }, ...tags) : null, action);
 
   async function refresh() {
     try {
@@ -1131,7 +1161,7 @@ async function cashier(ctx) {
       // Reported as not received: out of the way, but kept at hand in case the SMS arrives late.
       const rejected = open.flatMap((o) => momoOf(o, 'rejected').map((b) => ({ o, b })));
       const momoCols = (actions) => [
-        { label: t('Commande', 'Order'), render: ({ o }) => h('span', {}, h('b', {}, o.number), h('span', { class: 'muted small' }, ` · ${place(o)}`)) },
+        { label: t('Commande', 'Order'), render: ({ o }) => h('span', {}, h('b', {}, o.number), h('span', { class: 'muted small' }, ` · ${place(o)}`), o.scheduled ? h('div', {}, laterBadge(o)) : null) },
         { label: t('Client', 'Guest'), render: ({ b }) => b.customerName || '—' },
         { label: t('Opérateur', 'Operator'), render: ({ b }) => badge(MOMO[b.momo.provider] || b.momo.provider, b.momo.status === 'rejected' ? 'danger' : 'warn') },
         { label: t('Référence', 'Reference'), render: ({ b }) => h('b', {}, b.momo.reference) },
@@ -1161,19 +1191,16 @@ async function cashier(ctx) {
       const due = (o) => o.total - (o.paidAmount || 0) - pendingPaid(o.id);
       const live = open.filter((o) => !heldForMomo(o));
       const toCollect = live.filter((o) => due(o) > 0 || pendingPaid(o.id) > 0 || toClose(o));
+      dueSum.textContent = toCollect.length ? fmtMoney(toCollect.reduce((n, o) => n + Math.max(0, due(o)), 0)) : '';
       const paidAhead = live.filter((o) => due(o) <= 0 && !pendingPaid(o.id) && !toClose(o));
-      clear(openList).append(toCollect.length ? table([
-        { label: t('Commande', 'Order'), render: (o) => h('span', {}, o.number, momoOf(o, 'pending').length ? h('span', { class: 'momo-tag' }, badge(t('MoMo à vérifier', 'MoMo to check'), 'warn')) : null,
-          tillFirst(o) ? h('div', { class: 'till-first' }, t('À payer avant préparation', 'Pay before cooking')) : null) },
-        { label: t('Lieu', 'Place'), render: (o) => h('span', {}, place(o), tillFirst(o) && o.customerName ? h('div', { class: 'muted small' }, o.customerName) : null) },
-        { label: t('Ouverte', 'Opened'), render: (o) => elapsed(o.openedAt) },
-        { label: t('Reste dû', 'Balance'), className: 'right', render: (o) => fmtMoney(Math.max(0, due(o))) },
-        { label: '', className: 'right', render: (o) => (toClose(o)
-          ? h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => closeFree(ctx, o, refresh) }, icon('check'), t('Clôturer', 'Close'))
-          : due(o) <= 0
-          ? badge(t('Payée hors ligne', 'Paid offline'), 'warn')
-          : h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => openPayment(ctx, o.id, { order: o, onDone: refresh }) }, icon('cash'), t('Encaisser', 'Collect'))) },
-      ], toCollect) : empty(t('Aucune commande à encaisser.', 'Nothing to collect.'), 'cash'));
+      clear(openList).append(toCollect.length ? h('div', { class: 'due-grid' }, ...toCollect.map((o) => dueTicket(o, { sum: fmtMoney(Math.max(0, due(o))),
+        tags: [laterBadge(o), momoOf(o, 'pending').length ? badge(t('MoMo à vérifier', 'MoMo to check'), 'warn') : null, tillFirst(o) ? badge(t('À payer avant préparation', 'Pay before cooking'), 'warn') : null].filter(Boolean),
+        action: toClose(o)
+          ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => closeFree(ctx, o, refresh) }, icon('check'), t('Clôturer', 'Close'))
+          : due(o) <= 0 ? badge(t('Payée hors ligne', 'Paid offline'), 'warn')
+            : h('div', { class: 'due-do' }, h('button', { class: 'btn btn-soft', type: 'button', onclick: () => openPayment(ctx, o.id, { order: o, onDone: refresh }) }, t('Encaisser', 'Collect')),
+              canManage(ctx, o) && !pendingPaid(o.id) ? h('button', { class: 'btn due-more', type: 'button', title: t('Remise, offert, annulation', 'Discount, free item, cancellation'), 'aria-label': t(`Remise, offert ou annulation, ${o.number}`, `Discount, free item or cancellation, ${o.number}`), onclick: () => managerActions(ctx, o, () => { refresh(); closing(); }) }, icon('tag')) : null),
+      }))) : empty(t('Aucune commande à encaisser.', 'Nothing to collect.'), 'cash'));
       // Where the order stands, in the guest's words: the money is in, the food is on its way.
       const stage = (o) => {
         const items = (o.items || []).filter((i) => i.status !== 'cancelled');
@@ -1190,7 +1217,7 @@ async function cashier(ctx) {
       };
       clear(paidList).append(...(paidAhead.length ? [h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h3', {}, `${t('Payées d’avance, en cours', 'Paid in advance, in progress')} (${paidAhead.length})`),
-          h('span', { class: 'muted small' }, t('Rien à encaisser : l’argent est reçu, la commande suit son cours.', 'Nothing to collect: the money is in, the order is on its way.'))),
+          ),
         table([
           { label: t('Commande', 'Order'), render: (o) => h('span', {}, h('b', {}, o.number), h('span', { class: 'muted small' }, ` · ${place(o)}`)) },
           { label: t('Payé', 'Paid'), className: 'right', render: (o) => h('div', { style: { whiteSpace: 'nowrap' } }, h('b', {}, fmtMoney(o.paidAmount || o.total)), h('div', { class: 'muted small' }, paidBy(o))) },
@@ -1221,16 +1248,17 @@ async function cashier(ctx) {
     if (onScreen()) return;
     try {
       const c = await get(`${base}/closing?date=${dateInput.value}`);
-      clear(closingCard).append(
-        h('div', { class: 'card-head' }, h('h3', {}, t('Clôture de caisse', 'Cash closing')), dateInput),
-        h('div', { class: 'kpis' }, kpi({ label: t('Total encaissé', 'Total collected'), value: fmtMoney(c.total) }), kpi({ label: t('Encaissements', 'Payments'), value: c.count })),
-        h('div', { class: 'stack mt' }, ...Object.entries(c.byMethod).filter(([, v]) => v > 0).map(([m, v]) => h('div', { class: 'row', style: { display: 'flex', justifyContent: 'space-between' } }, h('span', {}, lbl(METHOD_LABEL[m])), h('b', {}, fmtMoney(v)))),
-          Object.values(c.byMethod).every((v) => !v) ? h('p', { class: 'muted' }, t('Aucun encaissement pour cette date.', 'No payments on this date.')) : null),
-        h('div', { class: 'gap mt' },
-          h('button', { class: 'btn', type: 'button', onclick: () => printClosing(c) }, icon('print'), t('Imprimer', 'Print'))),
-        h('div', { class: 'ma-day' }, h('h4', {}, t('Espèces par personne à la caisse', 'Cash per person at the till')), tillList(base, c.date, c.till, closing)),
-        h('div', { class: 'ma-day' }, h('h4', {}, t('Ventes par serveur', 'Sales per server')), salesList(c.sales)),
-        h('div', { class: 'ma-day' }, h('h4', {}, t('Annulations, remises et offerts', 'Cancellations, discounts and free items')), sensitiveList(await get(`${base}/sensitive?from=${dateInput.value}`))));
+      const signedFor = await get(`${base}/sensitive?from=${dateInput.value}`);
+      closed = c;
+      const received = Object.entries(c.byMethod).filter(([, v]) => v > 0);
+      clear(closingCard).append(hero({
+        label: c.date === serviceDay(0) ? t('Encaissé aujourd’hui', 'Collected today') : t(`Encaissé, ${longDay(c.date).toLowerCase()}`, `Collected, ${longDay(c.date)}`), value: fmtMoney(c.total),
+        side: [...received.map(([m, v]) => ({ label: lbl(METHOD_LABEL[m]), value: fmtMoney(v) })), { label: t('Encaissements', 'Payments'), value: c.count }],
+      }));
+      clear(dayCards).append(
+        h('div', { class: 'card' }, cardHead('cash', t('Espèces à remettre', 'Cash to hand over')), tillList(base, c.date, c.till, closing)),
+        h('div', { class: 'card' }, cardHead('users', t('Ventes par serveur', 'Sales per server')), salesList(c.sales)),
+        h('div', { class: 'card' }, cardHead('shield', t('Annulations, remises et offerts', 'Cancellations, discounts and free items')), sensitiveList(signedFor)));
     } catch (err) { toastError(err); }
   }
   dateInput.addEventListener('change', closing);
@@ -1261,7 +1289,8 @@ export function invoiceNode(inv, company) {
       h('div', { class: 'right' }, h('b', {}, t('FACTURE', 'INVOICE')), h('div', {}, inv.number), h('div', { class: 'small' }, fmtDateTime(inv.issuedAt)))),
     h('div', { class: 'mt small' },
       h('div', {}, `${t('Client', 'Customer')} : ${inv.customer?.name || inv.customName || t('Comptoir', 'Walk-in')}`),
-      h('div', {}, `${t('Commande', 'Order')} : ${inv.orderNumber} · ${placeOf(inv)}`)),
+      h('div', {}, `${inv.stay ? t('Séjour', 'Stay') : t('Commande', 'Order')} : ${inv.orderNumber} · ${placeOf(inv)}`),
+      inv.stay ? h('div', {}, t(`Du ${fmtDate(inv.stay.checkin)} au ${fmtDate(inv.stay.checkout)}`, `${fmtDate(inv.stay.checkin)} to ${fmtDate(inv.stay.checkout)}`)) : null),
     h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, t('Article', 'Item')), h('th', { class: 'right' }, t('Qté', 'Qty')), h('th', { class: 'right' }, t('Prix', 'Price')), h('th', { class: 'right' }, t('Total', 'Total')))),
       h('tbody', {}, ...inv.lines.map((l) => h('tr', {}, h('td', {}, l.name), h('td', { class: 'right' }, l.qty), h('td', { class: 'right' }, fmtMoney(l.unitPrice)), h('td', { class: 'right' }, fmtMoney(l.total), cutLine(l)))))),
@@ -1270,7 +1299,9 @@ export function invoiceNode(inv, company) {
       h('div', { class: 'row' }, h('span', {}, t('Sous-total HT', 'Subtotal')), h('span', {}, fmtMoney(inv.subtotal))),
       h('div', { class: 'row' }, h('span', {}, `${t('TVA', 'Tax')} ${inv.taxRate || 0} %`), h('span', {}, fmtMoney(inv.tax))),
       h('div', { class: 'row grand' }, h('span', {}, t('Total TTC', 'Total incl. tax')), h('span', {}, fmtMoney(inv.total))),
-      (inv.payments || []).map((p) => h('div', { class: 'row small' }, h('span', {}, lbl(METHOD_LABEL[p.method])), h('span', {}, fmtMoney(p.amount)))),
+      (inv.venues || []).map((x) => h('div', { class: 'row' }, h('span', {}, `${x.name} · ${x.number}`), h('span', {}, fmtMoney(x.amount)))),
+      inv.venues?.length ? h('div', { class: 'row grand' }, h('span', {}, t('À payer', 'To pay')), h('span', {}, fmtMoney(inv.toPay))) : null,
+      (inv.payments || []).map((p) => h('div', { class: 'row small' }, h('span', {}, `${lbl(METHOD_LABEL[p.method])}${p.room ? ` ${p.room}` : ''}`), h('span', {}, fmtMoney(p.amount)))),
       inv.change > 0 ? h('div', { class: 'row small' }, h('span', {}, t('Rendu', 'Change')), h('span', {}, fmtMoney(inv.change))) : null),
     h('p', { class: 'small muted mt' }, t('Merci de votre visite !', 'Thank you for your visit!')));
 }
@@ -1328,7 +1359,7 @@ async function reviews(ctx) {
       items.length ? h('div', { class: 'review-list' }, ...items.slice(0, shown).map(card),
         items.length > shown ? h('button', { class: 'btn', type: 'button', style: { justifySelf: 'center' }, onclick: () => { shown += PAGE; draw(); } },
           t(`Voir plus d’avis (${items.length - shown} restants)`, `Show more reviews (${items.length - shown} left)`)) : null)
-        : empty(data.items.length ? t('Aucun avis dans ce filtre.', 'No review in this filter.') : t('Aucun avis pour l’instant. Ils arriveront après les premières commandes servies par QR code.', 'No reviews yet. They will come after the first orders served by QR code.'), 'star'));
+        : empty(data.items.length ? t('Aucun avis dans ce filtre.', 'No review in this filter.') : mod.id === 'hotel' ? t('Aucun avis pour l’instant. Les clients qui réservent dans l’appli Sika donnent leur avis après leur séjour.', 'No reviews yet. Guests who book in the Sika app review their stay once it is over.') : t('Aucun avis pour l’instant. Ils arriveront après les premières commandes servies par QR code.', 'No reviews yet. They will come after the first orders served by QR code.'), 'star'));
   }
   function card(r) {
     const replyBox = h('div', {});
@@ -1379,20 +1410,20 @@ async function invoices(ctx) {
   const search = h('input', { type: 'search', placeholder: t('Rechercher une facture…', 'Search invoices…'), 'aria-label': t('Rechercher', 'Search') });
   let rows = [];
   content.append(pageHead(t('Factures', 'Invoices')),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('div', { class: 'search' }, icon('search'), search)), host));
+    h('div', { class: 'mg-stack' }, h('div', { class: 'mg-tools' }, h('div', { class: 'search' }, icon('search'), search)), host));
 
   function draw() {
     const q = search.value.trim().toLowerCase();
     const list = rows.filter((r) => !q || `${r.number} ${r.customName || ''}`.toLowerCase().includes(q));
-    clear(host).append(list.length ? table([
-      { label: t('Numéro', 'Number'), render: (r) => r.number },
-      { label: t('Client', 'Customer'), render: (r) => r.customName || t('Comptoir', 'Walk-in') },
-      { label: t('Date', 'Date'), render: (r) => fmtDateTime(r.createdAt) },
-      { label: t('Total', 'Total'), className: 'right', render: (r) => fmtMoney(r.total) },
-      { label: '', className: 'right', render: (r) => h('div', { class: 'gap', style: { justifyContent: 'flex-end', flexWrap: 'nowrap' } },
-        h('button', { class: 'btn btn-sm', type: 'button', title: t('Réimprimer le ticket de caisse', 'Reprint the till receipt'), onclick: () => ticketForInvoice(ctx, r.id) }, icon('receipt'), t('Ticket', 'Receipt')),
-        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => printInvoice(ctx, r.id) }, icon('eye'), t('Voir', 'View'))) },
-    ], list) : empty(t('Aucune facture pour l’instant.', 'No invoices yet.'), 'invoice'));
+    if (!list.length) { clear(host).append(h('div', { class: 'card' }, empty(q ? t('Aucun résultat pour cette recherche.', 'No results for this search.') : t('Aucune facture pour l’instant.', 'No invoices yet.'), 'invoice'))); return; }
+    const days = new Map();
+    for (const r of list) { const d = serviceDayOf(r.createdAt); days.set(d, [...(days.get(d) || []), r]); }
+    clear(host).append(h('div', { class: 'mg-stack' }, ...[...days].map(([d, items]) => h('section', { class: 'mg-group' },
+      h('div', { class: 'mg-group-head' }, h('h3', {}, d === serviceDay() ? t('Aujourd’hui', 'Today') : dayTitle(d)), h('span', {}, fmtMoney(items.reduce((n, r) => n + (r.total || 0), 0)))),
+      listRows(items.map((r) => ({
+        lead: tile(icon('receipt')), title: r.number, sub: `${r.customName || t('Comptoir', 'Walk-in')} · ${fmtTime(r.createdAt)}`, value: fmtMoney(r.total), onclick: () => printInvoice(ctx, r.id),
+        actions: [h('button', { class: 'icon-btn', type: 'button', title: t('Réimprimer le ticket de caisse', 'Reprint the till receipt'), 'aria-label': t(`Réimprimer le ticket ${r.number}`, `Reprint receipt ${r.number}`), onclick: () => ticketForInvoice(ctx, r.id) }, icon('print'))],
+      })))))));
   }
   search.addEventListener('input', draw);
   try {
@@ -1437,12 +1468,11 @@ async function qr(ctx) {
     draw();
   }
   function draw() {
-    clear(host).append(tables.length ? h('div', { class: 'grid-auto' }, ...tables.map((tb) => qrCard(tb))) : empty(t('Créez d’abord vos tables.', 'Create your tables first.'), 'qr'));
+    clear(host).append(tables.length ? h('div', { class: 'qr-tables' }, ...tables.map((tb) => qrCard(tb))) : empty(t('Créez d’abord vos tables.', 'Create your tables first.'), 'qr'));
   }
 
   /* ---- QR look: template, dots, corners, colours, call to action, logo (same editor as the Appearance page) ---- */
   function stylePanel() {
-    const pickName = (id) => t(QR_TEMPLATES[id]?.name[0] || '', QR_TEMPLATES[id]?.name[1] || '');
     let timer = null;
     const preview = () => { clearTimeout(timer); timer = setTimeout(() => { if (tables.length) draw(); }, 80); };
     const save = h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async () => {
@@ -1460,24 +1490,25 @@ async function qr(ctx) {
       body.hidden = !body.hidden; toggle.lastChild.textContent = body.hidden ? t('Personnaliser', 'Customise') : t('Masquer', 'Hide');
     } }, icon('palette'), h('span', {}, t('Personnaliser', 'Customise')));
     return h('div', { class: 'card qr-style-panel', style: { marginBottom: '1rem' } },
-      h('div', { class: 'card-head' }, h('div', {}, h('h3', {}, t('Apparence des QR codes', 'QR code look')),
-        h('p', { class: 'small muted', style: { margin: 0 } }, t(`Modèle : ${pickName(style.template)}. Points, coins, couleurs, dégradé et modèles à imprimer (chevalet, autocollant, A6).`,
-          `Template: ${pickName(style.template)}. Dots, corners, colours, gradient and print templates (tent, sticker, A6).`))), toggle),
+      cardHead('palette', t('Apparence des QR codes', 'QR code look'), toggle),
       body);
   }
+  /** The card of a table: a touch opens it large, with everything that can be done with it. */
   function qrCard(tb) {
+    return h('button', { class: 'card qr-table', type: 'button', onclick: () => openQr(tb), 'aria-label': t(`QR code de ${tb.name}`, `QR code of ${tb.name}`) }, h('img', { src: render(tb), alt: '' }), h('b', {}, tb.name));
+  }
+  function openQr(tb) {
     const url = urlFor(tb.key);
-    const actions = [
-      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => copy(url) }, t('Copier le lien', 'Copy link')),
-      h('a', { class: 'btn btn-sm btn-soft', href: url, target: '_blank', rel: 'noopener' }, t('Ouvrir', 'Open')),
-      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => downloadPng(tb) }, t('Télécharger', 'Download')),
-      canManage ? h('button', { class: 'btn btn-sm btn-danger', type: 'button', onclick: () => revoke(tb) }, t('Révoquer', 'Revoke')) : null,
-    ].filter(Boolean);
-    return h('div', { class: 'card', style: { textAlign: 'center' } },
-      h('img', { src: render(tb), alt: t(`QR code de la table ${tb.name}`, `QR code for table ${tb.name}`), style: { width: '100%', maxWidth: '260px', borderRadius: '14px', boxShadow: '0 2px 12px rgba(0,0,0,.08)' } }),
-      tb.regeneratedAt ? h('p', { class: 'small muted', style: { margin: '.5rem 0 0' } }, t(`Nouveau QR depuis le ${fmtDateTime(tb.regeneratedAt)}`, `New QR since ${fmtDateTime(tb.regeneratedAt)}`)) : null,
-      h('p', { class: 'small muted', style: { wordBreak: 'break-all', margin: '.5rem 0' } }, url),
-      h('div', { class: 'gap', style: { justifyContent: 'center', flexWrap: 'wrap' } }, ...actions));
+    const m = openModal({
+      title: tb.name,
+      body: h('div', { class: 'qr-open' }, h('img', { src: render(tb), alt: t(`QR code de la table ${tb.name}`, `QR code for table ${tb.name}`) }),
+        tb.regeneratedAt ? h('small', { class: 'muted' }, t(`Nouveau QR depuis le ${fmtDateTime(tb.regeneratedAt)}`, `New QR since ${fmtDateTime(tb.regeneratedAt)}`)) : null,
+        h('div', { class: 'qr-acts' },
+          h('button', { class: 'btn', type: 'button', onclick: () => copy(url) }, icon('doc'), t('Copier le lien', 'Copy link')),
+          h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, icon('eye'), t('Ouvrir', 'Open')))),
+      actions: [canManage ? h('button', { class: 'btn btn-ghost mg-delete', type: 'button', onclick: () => revoke(tb).then((done) => { if (done) m.close(); }) }, icon('trash'), t('Révoquer', 'Revoke')) : null,
+        h('button', { class: 'btn btn-primary', type: 'button', onclick: () => downloadPng(tb) }, icon('download'), t('Télécharger', 'Download'))].filter(Boolean),
+    });
   }
 
   async function revoke(tb) {
@@ -1491,6 +1522,7 @@ async function qr(ctx) {
       Object.assign(tb, fresh);
       draw();
       toast(t(`Nouveau QR créé pour ${tb.name}. L’ancien est désactivé.`, `New QR created for ${tb.name}. The old one is disabled.`));
+      return true;
     } catch (err) { toastError(err); }
   }
 
@@ -1532,35 +1564,8 @@ async function qr(ctx) {
    ============================================================================ */
 /* ---- report building blocks ---- */
 const change = (a, b) => (b > 0 ? ((a - b) / b) * 100 : null);
-function daysBetween(a, b) {
-  const out = [];
-  for (let ts = Date.parse(`${a}T12:00:00Z`); ts <= Date.parse(`${b}T12:00:00Z`) && out.length < 400; ts += 864e5) out.push(new Date(ts).toISOString().slice(0, 10));
-  return out;
-}
-/** ▲ 12 % in green, ▼ 8 % in red, — when there is nothing to compare with. */
-function trendChip(pct) {
-  if (pct == null) return h('span', { class: 'chip-trend none', title: t('Pas de ventes sur la période précédente', 'No sales in the previous period') }, '—');
-  const up = pct >= 0;
-  return h('span', { class: `chip-trend ${up ? 'up' : 'down'}` }, `${up ? '▲' : '▼'} ${Math.abs(Math.round(pct))} %`);
-}
-function cmpItem(label, now, before, pct) {
-  return h('div', { class: 'cmp-item' },
-    h('div', { class: 'cmp-label' }, label),
-    h('div', { class: 'cmp-now' }, h('b', {}, now), pct == null ? null : trendChip(pct)),
-    h('div', { class: 'cmp-before' }, `${t('avant', 'before')} : ${before}`));
-}
-/** Name, amount and share of the total, with a thin bar (payment methods, categories). */
-function shareList(rows, total) {
-  return h('div', { class: 'share-list' }, ...rows.map((x) => {
-    const pct = (x.value / (total || 1)) * 100;
-    return h('div', { class: 'share-row' },
-      h('div', { class: 'share-line' }, h('span', { class: 'share-name' }, x.name),
-        h('span', { class: 'share-val' }, h('b', {}, fmtMoney(x.value)), h('small', {}, `${Math.round(pct)} %`))),
-      h('div', { class: 'share-bar' }, h('i', { style: { width: `${pct}%` } })));
-  }));
-}
 /** Best sellers: rank, name, quantity and revenue on two short lines (no repeated column titles). */
-function rankList(items) {
+export function rankList(items) {
   const top = Math.max(1, ...items.map((p) => p.revenue));
   return h('ol', { class: 'rank-list' }, ...items.map((p, i) => h('li', { class: `rank-item${i < 3 ? ` top${i + 1}` : ''}` },
     h('span', { class: 'rank-n' }, String(i + 1)),
@@ -1583,21 +1588,23 @@ async function reports(ctx) {
     [t('30 jours', '30 days'), -29, 0],
     [t('Ce mois', 'This month'), null, 0],
   ];
+  const range = dateRange(from, to, () => custom());
   const presetEls = presets.map(([label, a, b]) => {
     const el = h('button', { class: `seg${a === -29 ? ' on' : ''}`, type: 'button', onclick: () => {
       from.value = a === null ? `${serviceDay().slice(0, 7)}-01` : serviceDay(a);
       to.value = serviceDay(b);
+      range.update();
       presetEls.forEach((x) => x.classList.toggle('on', x === el));
       load();
     } }, label);
     return el;
   });
   const custom = () => { presetEls.forEach((x) => x.classList.remove('on')); load(); };
-  content.append(pageHead(t('Rapports de ventes', 'Sales reports'),
+  content.append(pageHead(t('Rapports', 'Reports'),
     h('button', { class: 'btn', type: 'button', onclick: exportCsv }, icon('doc'), t('Exporter CSV', 'Export CSV'))),
     h('div', { class: 'toolbar' },
       h('div', { class: 'segmented' }, ...presetEls),
-      dateRange(from, to, custom)),
+      range),
     out);
 
   async function load() {
@@ -1606,74 +1613,57 @@ async function reports(ctx) {
       current = await get(`${base}/reports?from=${from.value}&to=${to.value}${detailed ? '&compare=1' : ''}`);
       const signedFor = await get(`${base}/sensitive?from=${from.value}&to=${to.value}`);
       const r = current;
-      const payTotal = Object.values(r.byPayment).reduce((a, b) => a + b, 0) || 1;
-      // The revenue leads (wide card); the other figures sit two by two under it.
-      const hero = kpi({ label: t('Chiffre d’affaires TTC', 'Revenue incl. tax'), value: fmtMoney(r.revenue), iconName: 'cash' });
-      if (r.previous && change(r.revenue, r.previous.revenue) != null) hero.append(h('div', { class: 'hero-trend' }, trendChip(change(r.revenue, r.previous.revenue)), h('span', {}, t('vs période précédente', 'vs previous period'))));
       // Every day of the period, sold or not, so a quiet day shows as a gap rather than disappearing.
       const sold = new Map(r.byDay.map((d) => [d.date, d.revenue]));
       const days = daysBetween(r.from || from.value, r.to || to.value);
-      const dayBars = days.length <= 62 ? days.map((d) => ({ label: fmtDate(d).slice(0, 6), value: sold.get(d) || 0 })) : r.byDay.map((d) => ({ label: fmtDate(d.date).slice(0, 6), value: d.revenue }));
+      // The same day of the period before, behind the line.
+      const prev = r.previous ? daysBetween(r.previous.from, r.previous.to) : [];
+      const prevSold = new Map((r.previous?.byDay || []).map((d) => [d.date, d.revenue]));
+      const before = new Map(prevSold.size && prev.length === days.length ? days.map((d, i) => [d, prevSold.get(prev[i]) || 0]) : []);
+      const dayBars = days.length <= 62 ? days.map((d) => ({ label: dayMonth(d), title: longDay(d), value: sold.get(d) || 0, before: before.get(d) })) : r.byDay.map((d) => ({ label: dayMonth(d.date), title: longDay(d.date), value: d.revenue }));
       clear(out).append(
-        h('div', { class: 'kpis report-kpis' },
-          hero,
-          kpi({ label: t('Factures', 'Invoices'), value: r.orders, iconName: 'receipt' }),
-          kpi({ label: t('Panier moyen', 'Average ticket'), value: fmtMoney(r.avgTicket), iconName: 'cart' }),
-          kpi({ label: t('TVA collectée', 'Tax collected'), value: fmtMoney(r.tax), iconName: 'invoice' }),
-          kpi({ label: t('Commandes annulées', 'Cancelled orders'), value: r.cancelled, iconName: 'close' }),
-          kpi({ label: t('Remises et offerts', 'Discounts and free items'), value: fmtMoney(r.discounts?.total || 0), iconName: 'tag' })),
-        h('div', { class: 'grid-2' },
-          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Chiffre d’affaires par jour', 'Revenue by day'))),
-            r.byDay.length ? barChart(dayBars) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'chart')),
-          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Modes de paiement', 'Payment methods'))),
-            shareList(Object.entries(r.byPayment).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => ({ name: lbl(METHOD_LABEL[m]), value: v })), payTotal))),
-        (() => {
-          // Peak hours: only the opening hours that had orders, from the first to the last.
-          const hours = (r.byHour || []).filter((x) => x.orders > 0);
-          if (!hours.length) return null;
-          const span = (r.byHour || []).slice(hours[0].hour, hours[hours.length - 1].hour + 1);
-          const peak = hours.reduce((a, b) => (b.orders > a.orders ? b : a));
-          return h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Heures de pointe', 'Peak hours')),
-            h('span', { class: 'muted small' }, t(`Le plus de commandes vers ${peak.hour} h (${peak.orders})`, `Most orders around ${peak.hour}:00 (${peak.orders})`))),
-          barChart(span.map((x) => ({ label: `${x.hour}h`, value: x.orders }))));
-        })(),
+        hero({
+          label: t('Chiffre d’affaires TTC', 'Revenue incl. tax'), value: fmtMoney(r.revenue),
+          trend: r.previous ? change(r.revenue, r.previous.revenue) : null, note: r.previous && r.previous.revenue ? t('par rapport à la période d’avant', 'against the period before') : null,
+          side: [{ label: t('Factures', 'Invoices'), value: r.orders }, { label: t('Panier moyen', 'Average ticket'), value: fmtMoney(r.avgTicket) }, { label: t('TVA collectée', 'Tax collected'), value: fmtMoney(r.tax) }],
+        }),
+        r.byDay.length && dayBars.length > 1 ? h('div', { class: 'card' }, cardHead('trend', t('Ventes par jour', 'Sales by day')), areaChart(dayBars, before.size ? { name: t('Cette période', 'This period'), beforeName: t('Période d’avant', 'Period before') } : {})) : null,
+        facts([
+          r.previous ? { icon: 'receipt', label: t('Commandes', 'Orders'), value: fmtNum(r.orders), note: trendChip(change(r.orders, r.previous.orders)) } : null,
+          { icon: 'tag', label: t('Remises et offerts', 'Discounts and free items'), value: fmtMoney(r.discounts?.total || 0) },
+          { icon: 'close', label: t('Commandes annulées', 'Cancelled orders'), value: r.cancelled },
+          r.byCategory[0] ? { icon: 'layers', label: t('Meilleure catégorie', 'Best category'), value: r.byCategory[0].name, note: fmtMoney(r.byCategory[0].revenue) } : null]),
+        r.orders ? h('div', { class: 'fig-two' },
+          h('div', { class: 'card' }, cardHead('wallet', t('Modes de paiement', 'Payment methods')),
+            payMethods(Object.entries(r.byPayment).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => ({ key: m, value: v })))),
+          peakHours(r)) : null,
         r.previous ? detailedCharts(r) : null,
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Ventes par serveur', 'Sales per server'))),
-          r.byPerson?.people.length ? salesTable(r.byPerson) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'users')),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Meilleures ventes', 'Best sellers'))),
+        h('div', { class: 'card' }, cardHead('users', t('Ventes par serveur', 'Sales per server')),
+          r.byPerson?.people.length ? salesList(r.byPerson) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'users')),
+        h('div', { class: 'card' }, cardHead('star', t('Meilleures ventes', 'Best sellers')),
           r.topProducts.length ? rankList(r.topProducts) : empty(t('Aucun article vendu.', 'No items sold.'), 'tag')),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Annulations, remises et offerts', 'Cancellations, discounts and free items'))), sensitiveList(signedFor, { days: true })),
+        h('div', { class: 'card' }, cardHead('shield', t('Annulations, remises et offerts', 'Cancellations, discounts and free items')), sensitiveList(signedFor, { days: true })),
       );
     } catch (err) { toastError(err); }
   }
 
-  /** Premium: this period against the one just before, weekdays and categories. */
+  /** Only the opening hours that had orders, from the first to the last of the service (it starts at 6 a.m.). */
+  function peakHours(r) {
+    const hours = Array.from({ length: 24 }, (_, i) => r.byHour[(i + 6) % 24]);
+    const busy = hours.map((x, i) => (x.orders > 0 ? i : -1)).filter((i) => i >= 0);
+    const span = hours.slice(Math.max(0, busy[0] - 2), busy.at(-1) + 3);
+    return h('div', { class: 'card' }, cardHead('clock', t('Heures de pointe', 'Peak hours')),
+      columns(span.map((x) => ({ label: t(`${x.hour} h`, `${x.hour}:00`), value: x.orders })), { format: (n) => t(`${fmtNum(n)} ${n > 1 ? 'commandes' : 'commande'}`, `${fmtNum(n)} ${n > 1 ? 'orders' : 'order'}`), height: 180 }));
+  }
+
+  /** Premium: weekdays and categories (the period before is behind the sales line). */
   function detailedCharts(r) {
-    const p = r.previous;
-    const cur = daysBetween(r.from, r.to);
-    const prev = daysBetween(p.from, p.to);
-    const byCur = new Map(r.byDay.map((d) => [d.date, d.revenue]));
-    const byPrev = new Map(p.byDay.map((d) => [d.date, d.revenue]));
-    const order = [1, 2, 3, 4, 5, 6, 0];
-    const wdName = (d) => new Date(Date.UTC(2024, 0, 7 + d, 12)).toLocaleDateString(t('fr-FR', 'en-GB'), { weekday: 'short' });
-    const catTotal = r.byCategory.reduce((a, c) => a + c.revenue, 0) || 1;
-    return h('div', { class: 'stack' },
-      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Comparaison avec la période précédente', 'Compared with the previous period')),
-        h('span', { class: 'muted small' }, `${fmtDate(p.from)} → ${fmtDate(p.to)}`)),
-      h('div', { class: 'cmp' },
-        cmpItem(t('Chiffre d’affaires', 'Revenue'), fmtMoney(r.revenue), fmtMoney(p.revenue), change(r.revenue, p.revenue)),
-        cmpItem(t('Commandes', 'Orders'), String(r.orders), String(p.orders), change(r.orders, p.orders)),
-        cmpItem(t('Panier moyen', 'Average ticket'), fmtMoney(r.avgTicket), fmtMoney(p.avgTicket), change(r.avgTicket, p.avgTicket))),
-      lineChart([
-        { label: t('Période choisie', 'Selected period'), values: cur.map((d) => byCur.get(d) || 0) },
-        { label: t('Période précédente', 'Previous period'), values: prev.map((d) => byPrev.get(d) || 0), dashed: true, color: '#94a3b8' },
-      ], cur.map((d) => d.slice(8)))),
-      h('div', { class: 'grid-2' },
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Moyenne par jour de la semaine', 'Average by weekday'))),
-          barChart(order.map((d) => { const w = r.byWeekday[d]; return { label: wdName(d), value: w.days ? w.revenue / w.days : 0 }; }))),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Ventes par catégorie', 'Sales by category'))),
-          r.byCategory.length ? shareList(r.byCategory.map((c) => ({ name: c.name, value: c.revenue })), catTotal)
-            : empty(t('Aucune vente.', 'No sales.'), 'chart'))));
+    const wdName = (d) => new Date(Date.UTC(2024, 0, 7 + d, 12)).toLocaleDateString(t('fr-FR', 'en-GB'), { weekday: 'short' }).replace('.', '');
+    return h('div', { class: 'fig-two' },
+      h('div', { class: 'card' }, cardHead('calendar', t('Moyenne par jour de la semaine', 'Average by weekday')),
+        columns([1, 2, 3, 4, 5, 6, 0].map((d) => { const w = r.byWeekday[d]; return { label: wdName(d), value: w.days ? w.revenue / w.days : 0 }; }), { height: 180 })),
+      h('div', { class: 'card' }, cardHead('layers', t('Ventes par catégorie', 'Sales by category')),
+        r.byCategory.length ? splitBar(r.byCategory.map((c) => ({ name: c.name, value: c.revenue }))) : empty(t('Aucune vente.', 'No sales.'), 'chart')));
   }
 
   function exportCsv() {

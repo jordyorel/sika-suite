@@ -84,6 +84,8 @@ export function receiptLines(r, company, { width = '80', footer = '', logo = nul
     rows(`${t('TVA', 'Tax')} ${r.taxRate || 0} %`, money(r.tax));
   }
   row(r.remaining !== undefined ? t('PAYÉ', 'PAID') : 'TOTAL', money(r.total), cols / 2).forEach((x) => out.push(L(x, { bold: true, big: true })));
+  for (const x of r.also || []) rows(x.label, money(x.amount));
+  if (r.also) rows(t('À payer', 'To pay'), money(r.toPay), { bold: true });
   for (const p of r.payments || []) {
     rows(p.label, money(p.amount));
     if (p.reference) rows(t('Réf.', 'Ref.'), p.reference);
@@ -107,6 +109,8 @@ export function receiptText(r, company, { footer = '', fmt }) {
   if (r.cut) out.push(`${r.cut.label} : −${money(r.cut.amount)}`);
   if (r.tax) out.push(`${t('dont TVA', 'incl. VAT')} : ${money(r.tax)}`);
   out.push(`${r.remaining !== undefined ? t('Payé', 'Paid') : t('Total', 'Total')} : ${money(r.total)}`);
+  for (const x of r.also || []) out.push(`${x.label} : ${money(x.amount)}`);
+  if (r.also) out.push(`${t('À payer', 'To pay')} : ${money(r.toPay)}`);
   for (const p of r.payments) out.push(`${p.label} : ${money(p.amount)}${p.reference ? ` (${t('réf.', 'ref.')} ${p.reference})` : ''}`);
   if (r.change > 0) out.push(`${t('Rendu monnaie', 'Change')} : ${money(r.change)}`);
   if (r.remaining !== undefined) out.push(`${t('Reste à payer', 'Balance due')} : ${money(r.remaining)}`);

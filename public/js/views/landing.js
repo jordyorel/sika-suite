@@ -159,7 +159,10 @@ export function renderLanding(root, { changeLang, go }) {
           [t('Consommations par table', 'Tab tracking per table'), t('Tables VIP & seuils', 'VIP tables & minimum spend'), t('Événements & soirées', 'Events & nights')]),
         moduleCard('c', 'club', t('Boîte de nuit', 'Nightclub'),
           t('Tables VIP, bouteilles, soirées et commandes depuis la table, même quand la musique est forte.', 'VIP tables, bottles, events and table ordering, even when the music is loud.'),
-          [t('Tables VIP & consommation minimale', 'VIP tables & minimum spend'), t('Soirées & prix d’entrée', 'Events & entry price'), t('Commande par QR code', 'QR code ordering')]))));
+          [t('Tables VIP & consommation minimale', 'VIP tables & minimum spend'), t('Soirées & prix d’entrée', 'Events & entry price'), t('Commande par QR code', 'QR code ordering')]),
+        moduleCard('d', 'hotel', t('Hôtel', 'Hotel'),
+          t('Chambres, prix, planning, réservations, arrivées et départs, ménage, factures.', 'Rooms, prices, planning, bookings, check-in and check-out, housekeeping, invoices.'),
+          [t('Réservation dans l’appli Sika', 'Booking in the Sika app'), t('Jamais deux fois la même chambre', 'Never the same room twice'), t('Suivi du ménage', 'Housekeeping tracking')]))));
 
   // ---- demo: live figures of the demo venue, and a preview of its dashboard ----
   const point = (n, text) => h('li', {}, h('b', {}, n), text);
@@ -244,7 +247,7 @@ export function renderLanding(root, { changeLang, go }) {
       h('div', { class: 'footer-grid' },
         h('div', { class: 'footer-about' },
           sikaBrand('#/'),
-          h('p', {}, t('L’outil de gestion des restaurants, bars, lounges et boîtes de nuit.', 'The management tool for restaurants, bars, lounges and nightclubs.'))),
+          h('p', {}, t('L’outil de gestion des restaurants, bars, lounges, boîtes de nuit et hôtels.', 'The management tool for restaurants, bars, lounges, nightclubs and hotels.'))),
         footCol(t('Produit', 'Product'),
           h('a', { href: '#/', onclick: jump('features') }, t('Fonctionnalités', 'Features')),
           to('/docs/centre-aide/abonnement.html', t('Offres et tarifs', 'Plans and pricing')),
@@ -275,7 +278,7 @@ function sparkline() {
 
 function moduleCard(variant, iconName, title, text, bullets) {
   return h('article', { class: `module-card ${variant === 'a' ? '' : variant}`.trim() },
-    h('div', { class: 'ico' }, icon(iconName === 'restaurant' ? 'cake' : iconName === 'bar' ? 'cocktail' : 'star')),
+    h('div', { class: 'ico' }, icon(iconName === 'restaurant' ? 'cake' : iconName === 'bar' ? 'cocktail' : iconName === 'hotel' ? 'bed' : 'star')),
     h('h3', {}, title),
     h('p', {}, text),
     h('ul', {}, ...bullets.map((b) => h('li', {}, b))));

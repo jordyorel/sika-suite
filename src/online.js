@@ -88,6 +88,26 @@ export function openState(online, now = new Date()) {
   return { open: false, opensAt: null };
 }
 
+/**
+ * The hours that can be ordered for: the service under way, or the next one when the venue is closed.
+ * { opens, closes } in ISO, null for a venue that never opens. `opens` is now while the venue is open.
+ */
+export function nextService(online, now = new Date()) {
+  const { day, min } = localNow(online.timezone, now);
+  const st = openState(online, now);
+  const at = (minutes) => new Date(Math.floor(now.getTime() / 60e3 + minutes) * 60e3).toISOString();
+  if (st.open) {
+    const left = (toMin(st.closesAt) - min + 1440) % 1440 || 1440;
+    return { opens: now.toISOString(), closes: at(left) };
+  }
+  if (!st.opensAt) return null;
+  const d = online.schedule[st.opensAt.day];
+  const days = st.opensAt.today ? 0 : (st.opensAt.day - day + 7) % 7 || 7;
+  const opens = days * 1440 + toMin(d.open) - min;
+  const lasts = toMin(d.close) - toMin(d.open);
+  return { opens: at(opens), closes: at(opens + (lasts > 0 ? lasts : lasts + 1440)) };
+}
+
 /* ---- Delivery by distance ---------------------------------------------------------------- */
 // Streets in Brazzaville or Pointe-Noire rarely have numbers: the guest puts a pin on the map
 // (or lets the phone find them) and adds a landmark. The fee follows the distance from the venue.

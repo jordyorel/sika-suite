@@ -31,12 +31,12 @@ export const PATTERNS = {
 // The first one is the default look (src/app.js THEME_DEFAULTS); "Nuit" is the nightclubs' default.
 export const PRESETS = [
   { id: 'epure', name: ['Sika épuré', 'Sika clean'], primary: '#171717', secondary: '#1F4A3C', background: '#F4F4F1', font: 'system', radius: 'soft', pattern: 'none' },
-  { id: 'nuit', name: ['Nuit', 'Night'], primary: '#F5F3EE', secondary: '#3FA37A', background: '#0E0E10', font: 'system', radius: 'soft', pattern: 'none' },
+  { id: 'nuit', name: ['Nuit', 'Night'], primary: '#F5F3EE', secondary: '#3FA37A', background: '#24262D', font: 'system', radius: 'soft', pattern: 'none' },
   { id: 'sika', name: ['Sika violet', 'Sika violet'], primary: '#6d28d9', secondary: '#f59e0b', background: '#f6f5f9', font: 'system', radius: 'soft', pattern: 'none' },
-  { id: 'sombre', name: ['Élégant sombre', 'Dark elegance'], primary: '#d4a64a', secondary: '#e8d5a8', background: '#121212', font: 'playfair', radius: 'soft', pattern: 'none' },
+  { id: 'sombre', name: ['Élégant sombre', 'Dark elegance'], primary: '#d4a64a', secondary: '#e8d5a8', background: '#25262B', font: 'playfair', radius: 'soft', pattern: 'none' },
   { id: 'tropical', name: ['Tropical', 'Tropical'], primary: '#0f9d58', secondary: '#ff8a00', background: '#f3fbf6', font: 'poppins', radius: 'round', pattern: 'dots' },
   { id: 'dore', name: ['Chic doré', 'Golden chic'], primary: '#8b6b2e', secondary: '#1f1a14', background: '#faf6ef', font: 'playfair', radius: 'sharp', pattern: 'none' },
-  { id: 'neon', name: ['Lounge néon', 'Neon lounge'], primary: '#ff2bd6', secondary: '#22d3ee', background: '#0d0b1e', font: 'montserrat', radius: 'round', pattern: 'grid' },
+  { id: 'neon', name: ['Lounge néon', 'Neon lounge'], primary: '#ff2bd6', secondary: '#22d3ee', background: '#242236', font: 'montserrat', radius: 'round', pattern: 'grid' },
   { id: 'terracotta', name: ['Terracotta', 'Terracotta'], primary: '#c2410c', secondary: '#65a30d', background: '#fbf3ee', font: 'lora', radius: 'soft', pattern: 'waves' },
   { id: 'ocean', name: ['Océan', 'Ocean'], primary: '#0369a1', secondary: '#f59e0b', background: '#f0f7fb', font: 'poppins', radius: 'soft', pattern: 'waves' },
   { id: 'maquis', name: ['Maquis', 'Street food'], primary: '#e11d48', secondary: '#facc15', background: '#fff8f0', font: 'grotesk', radius: 'round', pattern: 'diagonal' },
@@ -90,6 +90,9 @@ function patternImage(pattern, color) {
   return svg ? `url("data:image/svg+xml,${svg}")` : 'none';
 }
 
+/** A dark page is a soft night grey, never black: a venue that kept an old near-black gets it lifted, in its own hue. */
+const softDark = (c) => (isDark(c) ? mix(c, '#3a3d49', 0.5 * Math.max(0, Math.min(1, (0.02 - luminance(c)) / 0.012))) : c);
+
 /** The pattern drawn with more contrast than on the page: on a small sample the real one can hardly be seen. */
 export function patternSample(th, pattern) {
   const dark = isDark(th.background);
@@ -99,12 +102,13 @@ export function patternSample(th, pattern) {
 /** CSS custom properties for a theme (works on light and dark backgrounds). */
 export function themeVars(th = {}) {
   const t = { ...PRESETS[0], ...Object.fromEntries(Object.entries(th).filter(([, v]) => v)) };
+  t.background = softDark(t.background);
   const dark = isDark(t.background);
-  const surface = dark ? mix(t.background, '#ffffff', 0.07) : '#ffffff';
-  const ink = dark ? '#f4f2f8' : '#171717';
+  const surface = dark ? mix(t.background, '#ffffff', 0.055) : '#ffffff';
+  const ink = dark ? '#f4f4f8' : '#171717';
   // A main colour that melts into the page (black on a dark page) cannot carry the buttons: "Voir mon
   // panier" would not be seen. The venue's second colour takes over, or the main one made readable.
-  const main = contrast(t.primary, surface) >= (dark ? 1.6 : 1.25) ? t.primary
+  const main = contrast(t.primary, surface) >= (dark ? 1.7 : 1.25) ? t.primary
     : contrast(t.secondary, surface) >= 3 ? t.secondary : readableOn(t.primary, surface);
   // Soft tinted boxes ("Vous êtes à la Table 4"): the main colour, or the second one when the main is near black or white.
   const plain = luminance(main) < 0.02 || luminance(main) > 0.8;
@@ -125,11 +129,11 @@ export function themeVars(th = {}) {
       '--on-accent-2': onColor(t.secondary),
       '--qr-bg': t.background,
       '--qr-surface': surface,
-      '--qr-surface-2': dark ? mix(t.background, '#ffffff', 0.12) : mix(t.background, '#000000', 0.03),
+      '--qr-surface-2': dark ? mix(t.background, '#ffffff', 0.105) : mix(t.background, '#000000', 0.03),
       '--ink': ink,
-      '--ink-2': dark ? '#d8d4e4' : '#3a3a3a',
-      '--muted': dark ? '#a29db5' : '#6b6b6b',
-      '--line': dark ? 'rgba(255,255,255,.1)' : mix(t.background, '#171717', 0.08),
+      '--ink-2': dark ? '#d6d7e0' : '#3a3a3a',
+      '--muted': dark ? '#abadbc' : '#6b6b6b',
+      '--line': dark ? 'rgba(255,255,255,.075)' : mix(t.background, '#171717', 0.08),
       '--tint': tint,
       '--tint-ink': readableOn(dark ? mix(tintOf, '#ffffff', 0.55) : mix(tintOf, '#000000', 0.1), tint),
       '--p-50': dark ? mix(surface, main, 0.18) : mix('#ffffff', main, 0.08),

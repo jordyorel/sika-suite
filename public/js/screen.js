@@ -16,6 +16,8 @@ export const MODES = {
   floor: { icon: 'table', fr: 'Serveurs', en: 'Waiters', d: 'Plan des tables, prise de commande, suivi de la préparation', dEn: 'Table plan, orders, preparation to follow' },
   bar: { icon: 'cocktail', fr: 'Bar / caisse', en: 'Bar / till', d: 'Boissons à préparer et encaissement', dEn: 'Drinks to prepare and payments' },
   kitchen: { icon: 'kitchen', fr: 'Cuisine', en: 'Kitchen', d: 'Plats à préparer, sans code', dEn: 'Dishes to prepare, no code' },
+  desk: { icon: 'key', fr: 'Réception', en: 'Front desk', d: 'Planning, réservations, arrivées, départs et caisse', dEn: 'Planning, bookings, check-in, check-out and till' },
+  housekeeping: { icon: 'broom', fr: 'Ménage', en: 'Housekeeping', d: 'Chambres à nettoyer, sans code', dEn: 'Rooms to clean, no code' },
 };
 export const modeName = (m) => t(MODES[m]?.fr, MODES[m]?.en);
 
@@ -138,7 +140,8 @@ export const wasScreen = () => !!localStorage.getItem(FLAG);
 export function screenMenu({ rerender, refreshMeta, go }) {
   const s = onScreen();
   const modId = state.meta.modules[0].id;
-  const modes = Object.keys(MODES).filter((m) => m !== 'kitchen' || state.meta.company.profile?.kitchen);
+  const hotel = state.meta.company.profile?.type === 'hotel';
+  const modes = Object.keys(MODES).filter((m) => ['desk', 'housekeeping'].includes(m) === hotel && (m !== 'kitchen' || state.meta.company.profile?.kitchen));
   const printer = h('div', { class: 'stack screen-printer' });
   refreshMeta().catch(() => {}).then(() => printerBlock(printer, s.mode)); // the option may have just been switched on
   const m = openModal({
@@ -159,7 +162,7 @@ export function screenMenu({ rerender, refreshMeta, go }) {
         } catch (err) { toastError(err); }
       } }, icon(MODES[id].icon), h('b', {}, modeName(id)), h('small', {}, id === s.mode ? t('Mode actuel', 'Current mode') : t('Code du gérant', 'Manager code'))))),
       h('div', { class: 'gap', style: { justifyContent: 'space-between' } }, h('span', {}, t('Langue', 'Language')), langSwitch((c) => { setLang(c); m.close(); rerender(); })),
-      h('label', { class: 'check side-sound' }, h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }), icon('bell'), t('Sons des alertes', 'Alert sounds')),
+      h('label', { class: 'check switch side-sound' }, h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }), icon('bell'), t('Sons des alertes', 'Alert sounds')),
       printer,
       h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: async () => {
         try {

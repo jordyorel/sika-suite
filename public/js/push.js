@@ -69,6 +69,26 @@ async function enablePush() {
   await post('/api/push/test').catch(() => {});
 }
 
+/** Can this phone show the guest's order in its notifications? (An iPhone only does it for installed apps.) */
+export const canFollow = () => window.isSecureContext && hasApi() && Notification.permission !== 'denied' && !(isIOS() && !standalone());
+
+/** The guest follows one order: `api` is the venue's public address. Runs from a tap (see askPermission). */
+export async function followOrder(api, key, path) {
+  await askPermission();
+  const reg = await registerWorker();
+  if (!reg) throw new Error(t('Ce navigateur ne permet pas les notifications.', 'This browser does not allow notifications.'));
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await (await fetch(`${api}/push-key`)).json();
+  if (!publicKey) throw new Error(t('Indisponible dans la démo.', 'Not available in the demo.'));
+  let sub = await reg.pushManager.getSubscription();
+  try { sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) }); } catch { throw new Error(REASON.silent()); }
+  const res = await fetch(`${api}/track/${encodeURIComponent(key)}/follow`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...sub.toJSON(), lang: state.lang, path }) });
+  if (!res.ok) throw new Error(t('Impossible d’activer les notifications.', 'Could not turn the notifications on.'));
+}
+
+/** The guest puts the page away: their order shows in the notifications at once. */
+export const leaveOrder = (api, key) => { navigator.sendBeacon?.(`${api}/track/${encodeURIComponent(key)}/follow`, new Blob([JSON.stringify({ leaving: true })], { type: 'application/json' })); };
+
 export async function disablePush() {
   const sub = await currentSubscription().catch(() => null);
   if (!sub) return;
@@ -143,7 +163,7 @@ export async function togglePush(wantOn) {
 /** The switch in the side menu. */
 export function pushSwitch() {
   const input = h('input', { type: 'checkbox', disabled: true });
-  const el = h('label', { class: 'check side-sound' }, input, icon('mobile'), t('Notifications', 'Notifications'));
+  const el = h('label', { class: 'check switch side-sound' }, input, icon('mobile'), h('span', {}, 'Notifications'));
   const refresh = () => pushStatus().then((s) => { input.checked = s === 'on'; input.disabled = false; });
   input.onchange = async () => {
     input.disabled = true;
@@ -163,7 +183,7 @@ export function pushPrompt() {
     const close = () => { localStorage.setItem(DISMISS_KEY, '1'); box.remove(); };
     box.append(h('div', { class: 'notice push-prompt' }, icon('bell'),
       h('div', { class: 'push-prompt-text' }, h('b', {}, t('Activer les notifications', 'Turn on notifications')),
-        h('span', {}, t('Nouvelles commandes, plats prêts, paiements à vérifier.', 'New orders, dishes ready, payments to check.'))),
+        h('span', {}, t('Nouvelles commandes, réservations, plats prêts, paiements à vérifier.', 'New orders, bookings, dishes ready, payments to check.'))),
       h('div', { class: 'push-prompt-actions' },
         h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async () => { if (await togglePush(true)) close(); } }, t('Activer', 'Turn on')),
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: close }, t('Plus tard', 'Later')))));

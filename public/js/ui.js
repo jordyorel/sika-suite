@@ -1,6 +1,6 @@
 // UI toolkit: DOM builder, icons, modals, toasts, form controls and tables.
 // All user-provided text is inserted with textContent (never innerHTML), so the app is XSS-safe.
-import { lbl, t, state, fieldErrorText } from './core.js';
+import { lbl, t, state, fieldErrorText, fmtMoney, laterText } from './core.js';
 import { backLayer } from './back.js';
 import { isAndroid } from './platform.js';
 
@@ -67,6 +67,9 @@ export const clear = (el) => {
 /* ---------- Icons (static SVG markup, stroke-based) ---------- */
 const ICONS = {
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
+  bed: '<path d="M3 5v14M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11.5" r="2"/>',
+  key: '<circle cx="8" cy="15.5" r="4.5"/><path d="M11.2 12.3 20 3.5M16.5 7l3 3M14 9.5l2 2"/>',
+  broom: '<path d="M20 3 12.5 10.5"/><path d="M9.5 8.5 15.5 14.5 11 21 3 13z"/><path d="M6.5 16.5 8.5 14M9 19l2-2.5"/>',
   table: '<rect x="3" y="4" width="18" height="6" rx="2"/><path d="M6 10v10M18 10v10M3 14h18"/>',
   cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.5L21 8H6.2"/>',
   kitchen: '<path d="M6 13a4 4 0 0 1 1-7.8A5 5 0 0 1 17 6a4 4 0 0 1 1 7.9V19H6z"/><path d="M6 19h12"/>',
@@ -122,6 +125,7 @@ const ICONS = {
   chat: '<path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 21l2-5.5A8.5 8.5 0 1 1 21 11.5z"/>',
   mobile: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  call: '<path d="M6.8 3.5h2.6l1.5 4-2 1.6a12 12 0 0 0 5.9 5.9l1.6-2 4 1.5v2.7a2.3 2.3 0 0 1-2.5 2.3A16.5 16.5 0 0 1 4.5 6a2.3 2.3 0 0 1 2.3-2.5z"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   cake: '<path d="M4 21V12h16v9M4 16c2 1 4 1 4 0s2-1 4 0 2 1 4 0 2-1 4 0M12 8V5M12 3h.01"/>',
   bag: '<path d="M5 8h14l-1 13H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
@@ -133,11 +137,33 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   arrowLeft: '<path d="M21 12H4M11 4.5L3.5 12l7.5 7.5"/>',
   erase: '<path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>',
+  alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/>',
+  minus: '<path d="M5 12h14"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/>',
+  gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13"/><path d="M12 7c-1.8 0-5-.4-5-2.6C7 2 11 2.4 12 7zm0 0c1.8 0 5-.4 5-2.6C17 2 13 2.4 12 7z"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9.5 4v16"/>',
+  dining: '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-1.6-3-4.5C14 6 15.3 3 17 3z"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   flame: '<path d="M12 22c4 0 7-3 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4 3 7 7 7z"/>',
   locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   route: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>',
   ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v12" stroke-dasharray="2 2"/>',
+  // Glassware and equipment
+  highball: '<path d="M7 3h10l-1 18H8z"/><path d="M7.5 9h9"/>',
+  rocks: '<path d="M4.500 6h15l-1.500 13H6z"/><path d="M5.300 12h13.400"/>',
+  flute: '<path d="M9 2.500h6l-.6 9a2.400 2.400 0 0 1-4.800 0z"/><path d="M12 14v7M8.500 21h7M9.200 6h5.600"/>',
+  shot: '<path d="M7.500 8h9l-1.200 11H8.700z"/><path d="M8 13h8"/>',
+  wine: '<path d="M7.500 3h9c.8 5-1 9-4.500 9S6.700 8 7.500 3z"/><path d="M12 12v9M8.500 21h7"/>',
+  mug: '<path d="M5 6h11v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M16 9h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M9 10v7M12 10v7"/>',
+  bucket: '<path d="M4 9h16l-2 12H6z"/><path d="M4 9a8 6 0 0 1 16 0M9 13l.5 4M15 13l-.5 4"/>',
+  shaker: '<path d="M7 9h10l-1.300 12H8.300zM8.500 9l1-4h5l1 4M10.500 5V2.500h3V5"/>',
+  pitcher: '<path d="M6 4h10l1 17H5z"/><path d="M16.300 8H18a2.500 2.500 0 0 1 0 8h-1.400M5.600 11h10.800"/>',
+  plate: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.500"/>',
+  tray: '<path d="M2.500 17h19M5 17a7 7 0 0 1 14 0M12 10V7.500"/><path d="M4.500 20h15"/>',
+  hookah: '<path d="M9 14a5 4 0 1 0 6 0l-1-6h-4zM9 8h6M10.500 8V5h3v3M9.500 5h5"/><path d="M15 11h2.500c2 0 3 1.500 3 3.500V17"/>',
+  chair: '<path d="M7 3v18M7 12h10v9M7 5h7a2 2 0 0 1 2 2v5"/>',
+  fridge: '<rect x="6" y="2.500" width="12" height="19" rx="2"/><path d="M6 9.500h12M9 5.500v1.500M9 12.500v3"/>',
+  sound: '<rect x="6" y="2.500" width="12" height="19" rx="2.500"/><circle cx="12" cy="15" r="3.500"/><circle cx="12" cy="7" r="1.500"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/>',
 };
 
@@ -175,12 +201,15 @@ function sikaMark() {
 export const sikaBrand = (href, cls = '') => h('a', { class: `brand brand-logo ${cls}`.trim(), href },
   sikaMark(), h('span', {}, 'Sika ', h('span', { class: 'grad' }, 'Suite')));
 
+const TOAST_ICON = { ok: 'check', err: 'close', added: 'cart' };
 export function toast(message, kind = 'ok') {
   const box = document.getElementById('toasts');
-  const el = h('div', { class: `toast ${kind}`, role: 'status' }, message);
-  if (document.querySelector('[data-view="public"]')) box.replaceChildren(); // guest pages: one at a time
+  const el = h('div', { class: `toast ${kind}`, role: 'status' }, icon(TOAST_ICON[kind] || 'check'), h('span', {}, message));
+  // One at a time: the latest replaces the one before (the order alerts, in the same place, stay).
+  box.querySelectorAll('.toast').forEach((x) => x.remove());
   box.append(el);
-  swipeAway(el, kind === 'err' ? 5200 : 2800);
+  // Just long enough to be read: an error, or a long sentence, stays a little more.
+  swipeAway(el, Math.min(kind === 'err' ? 4500 : 3500, (kind === 'err' ? 2400 : 1300) + String(message).length * 22));
 }
 /**
  * A message at the top of the screen: the finger (or the mouse) sends it away upwards, a two-finger
@@ -241,7 +270,7 @@ function enhanceSheet(overlay) {
   if (overlay.dataset.sheet) return;
   overlay.dataset.sheet = '1';
   const sheet = overlay.querySelector('.modal, .qr-sheet');
-  if (!sheet || (isAndroid && overlay.classList.contains('dialog'))) return; // a centred dialog is not dragged
+  if (!sheet || overlay.classList.contains('ask') || (isAndroid && overlay.classList.contains('dialog'))) return; // a centred dialog is not dragged
   const scroller = () => sheet.querySelector('.modal-body') || sheet;
   const closeBtn = () => overlay.querySelector('.modal-head .icon-btn, .qr-sheet-close');
   // Touches on the dimmed background never scroll the page behind.
@@ -285,11 +314,17 @@ if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') 
 }
 
 /* ---------- Modals ---------- */
-export function openModal({ title, body, actions = [], wide = false, dialog = false, onClose }) {
+/**
+ * A window over the page. Its icon is the one of the screen it opens from (state.pageIcon), unless
+ * `iconName` says otherwise. `ask` is a short question in the middle of the screen (confirmDialog).
+ */
+export function openModal({ title, body, actions = [], wide = false, dialog = false, ask = false, iconName = state.pageIcon, onClose }) {
+  const opener = document.activeElement;
   const onKey = (e) => { if (e.key === 'Escape') close(); };
-  const overlay = h('div', { class: `modal-overlay${dialog ? ' dialog' : ''}`, onclick: (e) => { if (e.target === overlay) close(); } },
-    h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+  const overlay = h('div', { class: `modal-overlay${dialog ? ' dialog' : ''}${ask ? ' ask' : ''}`, onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       h('div', { class: 'modal-head' },
+        iconName && !dialog ? h('span', { class: 'mg-tile modal-ico' }, icon(iconName)) : null,
         h('h3', {}, title),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Fermer', 'Close'), onclick: () => close() }, icon('close'))),
       h('div', { class: 'modal-body' }, body),
@@ -301,16 +336,28 @@ export function openModal({ title, body, actions = [], wide = false, dialog = fa
     closedNow();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('hashchange', onNav);
-    overlay.remove();
+    if (overlay.isConnected) leave(overlay);
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
     onClose?.();
   }
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', onNav);
   document.body.append(overlay);
   closedNow = backLayer(close);
-  const first = overlay.querySelector('input, select, textarea, button.btn-primary');
-  first?.focus();
+  // On a phone the keyboard waits for a tap: it would hide half of the window.
+  const first = matchMedia('(pointer: coarse)').matches ? null : overlay.querySelector('input, select, textarea, button.btn-primary');
+  (first || overlay.firstChild).focus({ preventScroll: true });
   return { close, el: overlay };
+}
+
+/** The window (or guest sheet) slides out. It is no longer a window for the rest of the app: nothing can be touched in it. */
+export function leave(overlay) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { overlay.remove(); return; }
+  overlay.classList.replace('modal-overlay', 'modal-leave');
+  overlay.classList.replace('qr-sheet-overlay', 'qr-sheet-leave');
+  overlay.inert = true;
+  lockPage();
+  setTimeout(() => overlay.remove(), 170);
 }
 
 export function confirmDialog(message, { okLabel, danger = true } = {}) {
@@ -320,7 +367,8 @@ export function confirmDialog(message, { okLabel, danger = true } = {}) {
     const modal = openModal({
       title: t('Confirmation', 'Confirm'),
       dialog: true,
-      body: h('p', {}, message),
+      ask: true,
+      body: h('div', { class: 'ask-body' }, h('span', { class: `ask-ico${danger ? ' danger' : ''}` }, icon(danger ? 'alert' : state.pageIcon || 'check')), h('p', {}, message)),
       actions: [
         h('button', { class: 'btn', type: 'button', onclick: () => finish(false) }, t('Annuler', 'Cancel')),
         h('button', { class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, type: 'button', onclick: () => finish(true) }, okLabel || t('Confirmer', 'Confirm')),
@@ -359,6 +407,11 @@ export function kpiValue(value) {
   return h('div', { class: 'value', title: text }, h('span', { class: 'num' }, m[1]), ' ', h('span', { class: 'unit' }, m[2]));
 }
 
+/** Ordered for later (venue closed at the time): the hour the guest chose. */
+export function laterBadge(o) {
+  const at = laterText(o);
+  return at ? h('span', { class: 'badge later' }, icon('clock'), `${t('Programmée', 'Scheduled')} · ${at}`) : null;
+}
 export function badge(text, tone = '') {
   return h('span', { class: `badge ${tone}`.trim() }, text);
 }
@@ -371,13 +424,39 @@ export function loading() {
   return h('div', { class: 'empty', role: 'status' }, t('Chargement…', 'Loading…'));
 }
 
+/** Title of a card, with its icon tile. */
+export function cardHead(iconName, title, ...right) {
+  return h('div', { class: 'card-head mg-head' }, h('span', { class: 'mg-tile' }, icon(iconName)), h('h3', {}, title), ...right.filter(Boolean));
+}
+/** Square at the start of a row: a picture, or an icon, a letter or a figure on a violet tint. */
+export const tile = (content, cls = '') => h('span', { class: `mg-tile ${cls}`.trim() }, content);
+
+/**
+ * One line of a list: { lead, title, sub, tags, value, note, actions, onclick, href, tone }.
+ * With onclick (or href) the whole line opens something; `actions` are its own buttons.
+ */
+export function listRow({ lead, title, sub, tags, value, note, actions, onclick, href, tone, label }) {
+  const inside = [lead,
+    h('span', { class: 'mg-row-main' }, h('b', {}, title), sub ? h('small', {}, sub) : null, tags ? h('span', { class: 'mg-row-tags' }, tags) : null),
+    value != null || note ? h('span', { class: 'mg-row-end' }, value != null ? h('b', {}, value) : null, note ? h('small', {}, note) : null) : null,
+    onclick || href ? icon('next', 'mg-row-go') : null];
+  const open = onclick || href
+    ? h(href ? 'a' : 'button', { class: 'mg-row-open', type: href ? null : 'button', href, onclick, 'aria-label': label }, ...inside)
+    : h('div', { class: 'mg-row-open' }, ...inside);
+  return h('div', { class: `mg-row${tone ? ` ${tone}` : ''}` }, open, actions?.length ? h('div', { class: 'mg-row-actions' }, ...actions) : null);
+}
+/** Rows under one another, or side by side as small cards when there is room (`grid`). */
+export const listRows = (rows, { grid = false } = {}) => h('div', { class: grid ? 'mg-grid' : 'mg-rows' }, ...rows.map((r) => (r instanceof Node ? r : listRow(r))));
+
 /** Generic table. columns: [{ label, render(row) -> node|string, className }] */
 /**
  * Data table. On a phone each row becomes a card: the first column is its title, the others are
  * "label: value" lines and the action buttons sit at the bottom (CSS, `table.data.cards`).
  * mobile: 'scroll' keeps a real table that scrolls sideways instead.
+ * line: (row) => the options of listRow(): on a phone the table is then a list of short rows.
  */
-export function table(columns, rows, { rowClass, rowKey, mobile = 'cards' } = {}) {
+export function table(columns, rows, { rowClass, rowKey, mobile = 'cards', line } = {}) {
+  if (line) return h('div', {}, h('div', { class: 'only-narrow' }, listRows(rows.map(line))), h('div', { class: 'only-wide' }, table(columns, rows, { rowClass, rowKey, mobile })));
   const head = h('tr', {}, ...columns.map((c) => h('th', { class: c.className || '' }, c.label)));
   const body = rows.map((r) => h('tr', { class: rowClass ? rowClass(r) : '', 'data-id': rowKey ? rowKey(r) : undefined },
     ...columns.map((c) => h('td', {
@@ -479,6 +558,34 @@ export function filePick(input, { image = false, wide = false, current = '', nam
   return el;
 }
 
+const AMOUNTS = new Set(['price', 'cost', 'unitCost', 'ticketPrice', 'minSpend', 'amount', 'salary']);
+const COUNTS = new Set(['people', 'seats', 'sortOrder']);
+
+/** A small number with a button on each side. */
+function stepper(input, label) {
+  const min = Number(input.min || 0);
+  const move = (by) => () => {
+    input.value = Math.max(min, (Number(input.value) || 0) + by);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  input.setAttribute('aria-label', label);
+  const btn = (name, text, by) => h('button', { type: 'button', 'aria-label': `${text} · ${label}`, onclick: move(by) }, icon(name));
+  return h('span', { class: 'stepper-field' }, btn('minus', t('Moins', 'Less'), -1), input, btn('plus', t('Plus', 'More'), 1));
+}
+
+/** A colour among a few, or none. */
+const COLOURS = ['#6023C4', '#2F7FE0', '#0B8F7D', '#3F9142', '#E08A00', '#D4552A', '#C0305F', '#4A4562'];
+function swatches(input) {
+  input.type = 'hidden';
+  const now = () => input.value.toUpperCase();
+  const all = COLOURS.includes(now()) || !now() ? COLOURS : [now(), ...COLOURS];
+  const box = h('span', { class: 'swatches', role: 'group', 'aria-label': t('Couleur', 'Colour') });
+  const draw = () => clear(box).append(input, ...all.map((c) => h('button', { type: 'button', class: now() === c ? 'on' : null, style: { background: c }, 'aria-label': c, 'aria-pressed': String(now() === c),
+    onclick: () => { input.value = now() === c ? '' : c; draw(); } }, now() === c ? icon('check') : null)));
+  draw();
+  return box;
+}
+
 /** Form with labelled fields. Returns { node, collect(), setError(fields) }. */
 export function formFor(fields, values = {}, refs = {}) {
   const controls = {};
@@ -490,9 +597,13 @@ export function formFor(fields, values = {}, refs = {}) {
     const errNode = h('span', { class: 'err', 'data-err': field.name });
     const wide = ['textarea', 'file'].includes(field.type) ? ' wide' : '';
     let shown = control;
-    if (field.type === 'bool') shown = h('span', { class: 'check switch' }, control, h('span', {}, lbl(field.label)));
-    else if (field.type === 'file') shown = filePick(control, { image: field.image, current: field.current, name: values[field.name]?.name });
-    const label = h('label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
+    const own = COUNTS.has(field.name) ? stepper(control, lbl(field.label)) : field.name === 'color' && field.type === 'text' ? swatches(control) : null;
+    if (own) shown = own;
+    else if (field.type === 'number' && AMOUNTS.has(field.name)) shown = h('span', { class: 'with-unit' }, control, h('i', {}, fmtMoney(0).replace(/[\d\s.,]/g, '')));
+    else if (field.type === 'bool') shown = h('span', { class: 'check switch' }, control, h('span', {}, lbl(field.label)));
+    else if (field.type === 'file') shown = filePick(control, { image: field.image, current: field.current, name: values[field.name]?.name, onRemove: field.onRemove });
+    // A label passes its taps to the first button inside: with buttons, it is a plain group.
+    const label = h(own ? 'div' : 'label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
       h('span', { class: 'lbl' }, `${lbl(field.label)}${field.required ? ' *' : ''}`),
       shown,
       errNode);
@@ -596,16 +707,24 @@ export const csvEscape = (v) => {
 };
 
 /**
- * "From / To" dates with an apply button. A date picked on a phone applies at once
- * (the button is then hidden), so there is nothing else to tap.
+ * "From / To" dates, folded behind a button that shows the period. A date picked applies at once.
  */
 export function dateRange(from, to, apply) {
-  from.addEventListener('change', apply);
-  to.addEventListener('change', apply);
-  return h('div', { class: 'date-range' },
+  // The dates stay folded behind the period they give: a touch opens them.
+  const day = (d, year) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(t('fr-FR', 'en-GB'), { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }) : '…');
+  const label = h('span', {});
+  const fields = h('div', { class: 'date-fields', hidden: true },
     h('label', { class: 'date-field' }, h('span', {}, t('Du', 'From')), from),
-    h('label', { class: 'date-field' }, h('span', {}, t('Au', 'To')), to),
-    h('button', { class: 'btn btn-primary btn-sm date-apply', type: 'button', onclick: apply }, t('Afficher', 'Show')));
+    h('label', { class: 'date-field' }, h('span', {}, t('Au', 'To')), to));
+  const open = h('button', { class: 'btn date-open', type: 'button', 'aria-expanded': 'false', onclick: () => { fields.hidden = !fields.hidden; open.setAttribute('aria-expanded', String(!fields.hidden)); } }, icon('calendar'), label, icon('down'));
+  const el = h('div', { class: 'date-range' }, open, fields);
+  /** Called when the dates were changed by a preset. */
+  el.update = () => { label.textContent = from.value === to.value ? day(from.value, true) : `${day(from.value, from.value.slice(0, 4) !== to.value.slice(0, 4))} – ${day(to.value, true)}`; };
+  const changed = () => { el.update(); apply(); };
+  from.addEventListener('change', changed);
+  to.addEventListener('change', changed);
+  el.update();
+  return el;
 }
 
 /**

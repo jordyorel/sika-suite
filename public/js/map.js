@@ -7,10 +7,10 @@
 import { state, t } from './core.js';
 import { h, icon } from './ui.js';
 import { directionsUrl } from './directions.js';
+import { mapStyle } from './map-style.js';
 
-// To change the map look or provider, change STYLE and the Content-Security-Policy
-// (src/security.js and netlify.toml: img-src and connect-src).
-export const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+// The look of the map is in map-style.js. To change the provider, change its address there and the
+// Content-Security-Policy (src/security.js and netlify.toml: img-src and connect-src).
 export const DEFAULT_CENTER = { lat: -4.2634, lng: 15.2429 }; // Brazzaville, centre-ville
 /** Roads wind: distance by road = straight line × this factor. Same value as the server (src/online.js). */
 export const ROAD_FACTOR = 1.3;
@@ -28,14 +28,43 @@ export function loadMaps() {
   return lib;
 }
 
-/** A MapLibre map in `container`, centred on `center`. */
-export async function newMap(container, { center = DEFAULT_CENTER, zoom = 12, interactive = true } = {}) {
+/**
+ * Who made the map. OpenStreetMap asks for its name on the map: shown small, then folded behind the
+ * (i) after five seconds or at the first gesture, as its guidelines allow. A tap opens or closes it.
+ */
+function credits(container, map) {
+  const by = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const names = h('span', {}, by('https://www.openstreetmap.org/copyright', '© OpenStreetMap'), ' · ', by('https://openmaptiles.org/', '© OpenMapTiles'), ' · ', by('https://openfreemap.org', 'OpenFreeMap'));
+  const show = (on) => { clearTimeout(timer); names.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  let timer = null;
+  const btn = h('button', { type: 'button', 'aria-label': t('Sources de la carte', 'Map sources'), onclick: () => show(names.hidden) }, 'i');
+  container.append(h('div', { class: 'map-credit' }, names, btn));
+  show(true);
+  map.once('load', () => { timer = setTimeout(() => show(false), 5000); });
+  for (const ev of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart', 'click']) map.on(ev, (e) => { if (e.originalEvent) show(false); });
+}
+
+/** Turned or tilted by hand: one button puts the north back up. */
+function compass(container, map) {
+  const needle = h('i', { 'aria-hidden': 'true' });
+  const btn = h('button', { class: 'map-north', type: 'button', hidden: true, 'aria-label': t('Remettre le nord en haut', 'North up'), onclick: () => map.easeTo({ bearing: 0, pitch: 0, duration: 400 }) }, needle);
+  const draw = () => { btn.hidden = Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 0.5; needle.style.transform = `rotate(${-map.getBearing()}deg)`; };
+  map.on('rotate', draw);
+  map.on('pitch', draw);
+  container.append(btn);
+}
+
+/**
+ * A MapLibre map in `container`, centred on `center`. One finger moves it, two zoom, turn and tilt it
+ * (with a mouse: the wheel, and the right button). `north: false` leaves out the compass button.
+ */
+export async function newMap(container, { center = DEFAULT_CENTER, zoom = 12, interactive = true, north = true } = {}) {
   const ml = await loadMaps();
   const map = new ml.Map({
-    container, style: STYLE, center: [center.lng, center.lat], zoom, interactive,
-    attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxZoom: 19,
+    container, style: mapStyle({ dark: !!container.closest('.qr-dark'), lang: state.lang }), center: [center.lng, center.lat], zoom, interactive,
+    attributionControl: false, maxZoom: 19, maxPitch: 60,
   });
-  map.touchZoomRotate?.disableRotation();
+  if (interactive) { credits(container, map); if (north) compass(container, map); }
   return { ml, map };
 }
 
@@ -180,8 +209,6 @@ export function pointMap({ point = null, editable = true, kind = 'home', venue =
     map.on('load', () => {
       ready = true;
       msg.hidden = true;
-      // Small map: the map credits stay behind their (i) button.
-      el.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
       const color = accentOf(el);
       map.addSource('rings', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'rings-fill', type: 'fill', source: 'rings', paint: { 'fill-color': color, 'fill-opacity': ['case', ['get', 'last'], 0.08, 0.05] } });
@@ -217,68 +244,121 @@ export function pointMap({ point = null, editable = true, kind = 'home', venue =
   };
 }
 
+/** What the server knows of a point (src/geo.js), as for a delivery: its address and the places around it. */
+async function placeAt(p, signal, onChange) {
+  const ask = async (what) => {
+    try {
+      const res = await fetch(`/api/public/geo/${what}?lat=${p.lat}&lng=${p.lng}`, { signal });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  };
+  let named; // undefined: still asked; null: no answer
+  let places = [];
+  const tell = (done) => {
+    if (signal.aborted || named === undefined) return;
+    // The street the pin is on comes first, then the nearest named place.
+    const near = named?.line1 ? null : places.find((x) => x.here) || places.find((x) => x.metres <= 150 && x.title);
+    const label = !near ? named?.label || '' : near.here ? near.label : `Près de ${near.title}${named?.label ? `, ${named.label}` : near.detail ? `, ${near.detail}` : ''}`;
+    onChange({ label, places: places.filter((x) => x.label !== label && x !== near).slice(0, 4), done });
+  };
+  await Promise.all([
+    ask('reverse').then((r) => { named = r; tell(false); }),
+    ask('nearby').then((r) => { places = r?.places || []; tell(false); }),
+  ]);
+  tell(true);
+}
+
 /**
  * Where the venue is: a map to tap (or drag the pin), a search by name of place or area, and
  * "Ma position" when the manager is on site. Used by "Mon établissement" and "Commande en ligne".
- * Returns { el, map } (map: the pointMap, for rings). onPick(point) on every change.
+ * The address follows the point, as for a delivery: onAddress(label) once it is known.
+ * Returns { el, map, ready() } (map: the pointMap, for rings; ready: the address is known).
+ * onPick(point) on every change.
  */
-export function venuePicker({ point = null, editable = true, rings = [], onPick = () => {} } = {}) {
+export function venuePicker({ point = null, editable = true, rings = [], address = '', onPick = () => {}, onAddress = () => {} } = {}) {
   const map = pointMap({
     point, kind: 'venue', editable, venue: point, rings,
     hint: t('Touchez la carte à l’endroit de votre établissement', 'Tap the map where your venue is'),
-    onPick: (p) => { map.setRings(p, currentRings); onPick(p); },
+    onPick: (p) => { map.setRings(p, currentRings); onPick(p); name(p); },
   });
   let currentRings = rings;
   const setRings = map.setRings;
   map.setRings = (v, r) => { currentRings = r || []; setRings(v, currentRings); };
-  const place = (p, zoom = true) => {
+  /** `label`: the address, when the place was chosen by its name. */
+  const place = (p, label = '') => {
     const at = roundPoint(p);
     map.setPoint(at);
     map.setRings(at, currentRings);
-    if (zoom) map.focus();
+    map.focus();
     onPick(at);
+    name(at, label);
   };
+
+  // ---- the address under the map, and the places around the point ----
+  const line = h('b', {});
+  const row = h('div', { class: 'venue-address', role: 'status' }, icon('pin'), line);
+  const around = h('div', { class: 'venue-around', hidden: true });
+  const say = (text, quiet = false) => { line.textContent = text; row.hidden = !text; row.classList.toggle('quiet', quiet); };
+  let naming = null;
+  let known = Promise.resolve();
+  function name(p, label = '') {
+    naming?.abort();
+    const ctl = new AbortController();
+    naming = ctl;
+    around.hidden = true;
+    let told = label;
+    if (label) { say(label); onAddress(label); } else say(t('Recherche de l’adresse…', 'Finding the address…'), true);
+    known = placeAt(p, ctl.signal, (r) => {
+      if (!label) {
+        if (r.label && r.label !== told) { told = r.label; onAddress(told); }
+        if (r.label) say(r.label);
+        else if (r.done) say(t('Adresse introuvable ici', 'No address found here'), true);
+      }
+      const list = r.places.filter((x) => x.label !== told);
+      around.hidden = !list.length;
+      around.replaceChildren(...list.map((x) => h('button', { class: 'venue-near', type: 'button', onclick: () => place(x, x.label) }, x.title)));
+    });
+  }
 
   const locateBtn = h('button', { class: 'btn btn-sm', type: 'button', disabled: !editable, onclick: async () => {
     locateBtn.disabled = true;
-    try {
-      place(await locateMe());
-      note.textContent = t('Position trouvée : ajustez le point si besoin, puis enregistrez.', 'Location found: adjust the pin if needed, then save.');
-    } catch (err) { note.textContent = err.message; } finally { locateBtn.disabled = !editable; }
-  } }, icon('locate'), t('Ma position (sur place)', 'My location (on site)'));
+    try { place(await locateMe()); } catch (err) { naming?.abort(); say(err.message, true); } finally { locateBtn.disabled = !editable; }
+  } }, icon('locate'), t('Ma position', 'My location'));
 
-  const input = h('input', { type: 'search', placeholder: t('Chercher un lieu, un quartier…', 'Search a place, an area…'), 'aria-label': t('Chercher un lieu', 'Search a place'), disabled: !editable });
+  const input = h('input', { type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: t('Chercher une rue, un quartier, un lieu…', 'Search a street, an area, a place…'), 'aria-label': t('Chercher une adresse', 'Search an address'), disabled: !editable });
   const results = h('div', { class: 'venue-results', hidden: true });
   let ctl = null;
+  let timer = null;
   const search = async () => {
-    const q = input.value.trim();
-    if (q.length < 3) return;
+    clearTimeout(timer);
     ctl?.abort();
+    const q = input.value.trim();
+    if (q.length < 3) { results.hidden = true; return; }
     ctl = new AbortController();
+    const { signal } = ctl;
     results.hidden = false;
-    results.replaceChildren(h('p', { class: 'muted small' }, t('Recherche…', 'Searching…')));
+    if (!results.querySelector('button')) results.replaceChildren(h('p', { class: 'muted small' }, t('Recherche…', 'Searching…')));
     const near = map.point || DEFAULT_CENTER;
     try {
-      const res = await fetch(`/api/public/geo/search?q=${encodeURIComponent(q)}&lat=${near.lat}&lng=${near.lng}`, { signal: ctl.signal });
+      const res = await fetch(`/api/public/geo/search?q=${encodeURIComponent(q)}&lat=${near.lat}&lng=${near.lng}`, { signal });
       const list = res.ok ? (await res.json()).results || [] : [];
+      if (signal.aborted) return;
       results.replaceChildren(...(list.length ? list.slice(0, 6).map((s) => h('button', { class: 'venue-result', type: 'button', onclick: () => {
         results.hidden = true;
-        place({ lat: s.lat, lng: s.lng });
-        note.textContent = t('Lieu trouvé : déplacez le point jusqu’à votre porte, puis enregistrez.', 'Place found: drag the pin to your door, then save.');
+        input.value = '';
+        place({ lat: s.lat, lng: s.lng }, s.label || s.title);
       } }, icon('pin'), h('span', {}, h('b', {}, s.title || s.label), s.detail ? h('small', { class: 'muted' }, ` · ${s.detail}`) : null)))
         : [h('p', { class: 'muted small' }, t('Rien trouvé : touchez la carte à l’endroit de votre établissement.', 'Nothing found: tap the map where your venue is.'))]));
     } catch (err) {
       if (err.name !== 'AbortError') results.replaceChildren(h('p', { class: 'muted small' }, t('Recherche indisponible : touchez la carte à l’endroit de votre établissement.', 'Search unavailable: tap the map where your venue is.')));
     }
   };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 450); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
-  const searchBtn = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: !editable, onclick: search }, icon('search'), t('Chercher', 'Search'));
-  const note = h('span', { class: 'muted' }, t('Ou touchez la carte, puis déplacez le point pour le placer exactement.', 'Or tap the map, then drag the pin to place it exactly.'));
+  say(point ? address : '');
 
   const el = h('div', { class: 'venue-picker' },
-    editable ? h('div', { class: 'venue-search' }, input, searchBtn) : null,
-    results,
-    map.el,
-    editable ? h('div', { class: 'sk-map-actions' }, locateBtn, note) : null);
-  return { el, map };
+    editable ? h('div', { class: 'venue-search' }, h('label', { class: 'venue-find' }, icon('search'), input), locateBtn) : null,
+    results, map.el, row, around);
+  return { el, map, ready: () => Promise.race([known, new Promise((ok) => { setTimeout(ok, 6000); })]), reset: (text) => { naming?.abort(); around.hidden = true; say(text); } };
 }

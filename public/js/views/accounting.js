@@ -1,10 +1,12 @@
 // The accounting space (src/accounting.js): what was sold, collected and counted, to read; the
 // expenses, to write down; everything as an Excel file. The accountant's account opens this alone.
 import { get, post, put, del, state, t, lbl, fmtMoney, fmtDate, fmtDateTime, fmtTime, isoDay, serviceDay, METHOD_LABEL, ROLE_LABEL } from '../core.js';
-import { h, icon, pageHead, kpi, dateRange, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, download, filePick, fieldControl, readFileField, readImageField } from '../ui.js';
+import { h, icon, pageHead, dateRange, cardHead, listRows, tile, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, download, filePick, fieldControl, readFileField, readImageField } from '../ui.js';
 import { isIOS } from '../platform.js';
 import { jobName } from './team.js';
 import { printInvoice } from './hospitality.js';
+import { ledgerPage } from './ledger.js';
+import { hero, columns, splitBar, payMethods, daysBetween, dayMonth, longDay, monthName } from './figures.js';
 
 const PROVIDER = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
 const methodName = (x) => PROVIDER[x.provider] || lbl(METHOD_LABEL[x.method]) || x.method;
@@ -36,26 +38,28 @@ function periodBar(onChange) {
   const quick = h('div', { class: 'segmented' });
   const draw = () => {
     [from.value, to.value] = range();
+    pick.update();
     clear(quick).append(...PRESETS.map(([key, label]) => h('button', { type: 'button', class: `seg${chosen.key === key ? ' on' : ''}`, 'aria-pressed': String(chosen.key === key), onclick: () => { chosen = { key }; draw(); onChange(); } }, label())));
   };
-  draw();
-  return h('div', { class: 'toolbar' }, quick, dateRange(from, to, () => {
+  const pick = dateRange(from, to, () => {
     if (!from.value || !to.value) return;
     if (from.value > to.value) return toast(t('La date de début est après la date de fin.', 'The start date is after the end date.'), 'err');
     chosen = { from: from.value, to: to.value };
     draw();
     onChange();
-  }));
+  });
+  draw();
+  return h('div', { class: 'toolbar' }, quick, pick);
 }
 
 /* ---------- Excel ---------- */
-async function exportExcel(base, btn, days = range()) {
+async function exportExcel(base, btn, days = range(), ohada = false) {
   btn.disabled = true;
   try {
-    const res = await fetch(`${base}/accounting/export?${query(days)}`, { headers: { Authorization: `Bearer ${state.token}` } });
+    const res = await fetch(`${base}/accounting/${ohada ? 'ledger/' : ''}export?${query(days)}`, { headers: { Authorization: `Bearer ${state.token}` } });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message || t('Export impossible', 'Export failed'));
     const [from, to] = days;
-    const name = `${t('comptabilite', 'accounts')}-${from}_${to}.xlsx`;
+    const name = `${ohada ? 'ohada' : t('comptabilite', 'accounts')}-${from}_${to}.xlsx`;
     const file = new File([await res.blob()], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     // iPhone and iPad: the share sheet (Files, Mail, WhatsApp…); an installed app has no downloads there.
     if (isIOS && navigator.canShare?.({ files: [file] })) {
@@ -75,6 +79,7 @@ const PAGES = {
   'acc-invoices': { title: () => t('Factures émises', 'Invoices issued'), draw: invoices },
   'acc-expenses': { title: () => t('Dépenses', 'Expenses'), draw: expenses },
   'acc-salaries': { title: () => t('Salaires', 'Salaries'), draw: salaries },
+  'acc-ohada': { title: () => t('Livres OHADA', 'OHADA books'), draw: (c) => ledgerPage({ ...c, query: query() }) },
 };
 
 export async function accountingPage(ctx) {
@@ -92,49 +97,70 @@ export async function accountingPage(ctx) {
   };
   ctx.content.append(
     pageHead(page.title(),
-      h('button', { class: 'btn', type: 'button', onclick: (e) => exportExcel(base, e.currentTarget, ctx.page === 'acc-salaries' ? monthDays(month) : range()) }, icon('download'), t('Export Excel', 'Excel export')),
+      h('button', { class: 'btn', type: 'button', onclick: (e) => exportExcel(base, e.currentTarget, ctx.page === 'acc-salaries' ? monthDays(month) : range(), ctx.page === 'acc-ohada') }, icon('download'), t('Export Excel', 'Excel export')),
       ctx.page === 'acc-expenses' ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => expenseForm(base, null, load) }, icon('plus'), t('Ajouter une dépense', 'Add an expense')) : null),
     ctx.page === 'acc-salaries' ? monthBar(load) : periodBar(load), host);
   await load();
 }
 
-const card = (title, ...body) => h('div', { class: 'card' }, title ? h('div', { class: 'card-head' }, h('h3', {}, title)) : null, ...body);
+const card = (title, iconName, ...body) => h('div', { class: 'card' }, title ? cardHead(iconName, title) : null, ...body);
 const shownOnly = (rows, count) => (count > rows.length ? h('p', { class: 'muted small' }, t(`Les ${rows.length} plus récents sur ${count}. L’export Excel les contient tous.`, `The latest ${rows.length} of ${count}. The Excel export has them all.`)) : null);
 const money = (label, get_) => ({ label, className: 'right', render: (r) => fmtMoney(get_(r)) });
+
+/** Day by day; month by month when the period is long. lists: one per series, [{ date, total }]. */
+function perPeriod(lists) {
+  const [from, to] = range();
+  const days = daysBetween(from, to);
+  const long = days.length > 62;
+  const key = (d) => (long ? d.slice(0, 7) : d);
+  const sums = lists.map((list) => { const m = new Map(); for (const x of list) m.set(key(x.date), (m.get(key(x.date)) || 0) + x.total); return m; });
+  return [...new Set(days.map(key))].map((k) => ({
+    label: long ? new Date(`${k}-15T12:00:00`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { month: 'short' }).replace('.', '') : dayMonth(k),
+    title: long ? monthName(k) : longDay(k), values: sums.map((m) => m.get(k) || 0) }));
+}
+const byMethod = (p) => payMethods(p.totals.filter((x) => x.total > 0).map((x) => ({ key: x.provider || x.method, value: x.total, note: [t(`${x.payments} ${x.payments > 1 ? 'paiements' : 'paiement'}`, `${x.payments} ${x.payments > 1 ? 'payments' : 'payment'}`), x.refunded ? `${t('remboursé', 'refunded')} ${fmtMoney(x.refunded)}` : null].filter(Boolean).join(' · ') })));
 
 async function summary({ ctx, base, load }) {
   const [s, p, e] = await Promise.all(['sales', 'payments', 'expenses'].map((x) => get(`${base}/accounting/${x}?${query()}`)));
   const go = (page) => `#/app/${ctx.mod.id}/${page}`;
   return [
-    h('div', { class: 'kpis kpis-4' },
-      kpi({ label: t('Vendu (TTC)', 'Sold (incl. tax)'), value: fmtMoney(s.totals.total), iconName: 'chart', href: go('acc-sales') }),
-      kpi({ label: t('Encaissé', 'Received'), value: fmtMoney(p.total), iconName: 'cash', href: go('acc-payments') }),
-      kpi({ label: t('Dépenses payées', 'Expenses paid'), value: fmtMoney(e.paidOut), iconName: 'wallet', href: go('acc-expenses') }),
-      kpi({ label: t('Encaissé moins dépenses', 'Received less expenses'), value: fmtMoney(p.total - e.paidOut), iconName: 'dashboard', alert: p.total < e.paidOut })),
-    h('div', { class: 'acc-two' },
-      card(t('Entrées par moyen de paiement', 'Money in, by payment method'), bars(p.totals.map((x) => [methodName(x), x.total]))),
-      card(t('Dépenses par catégorie', 'Expenses by category'), bars(e.kinds.map((x) => [lbl(e.labels[x.kind]), x.total])))),
+    hero({
+      label: t('Reste après dépenses', 'Left after expenses'), value: fmtMoney(p.total - e.paidOut),
+      side: [
+        { label: t('Vendu', 'Sold'), value: fmtMoney(s.totals.total), href: go('acc-sales') },
+        { label: t('Encaissé', 'Received'), value: fmtMoney(p.total), href: go('acc-payments') },
+        { label: t('Dépenses payées', 'Expenses paid'), value: fmtMoney(e.paidOut), href: go('acc-expenses') }],
+    }),
+    card(t('Entrées et sorties d’argent', 'Money in and out'), 'chart',
+      p.total || e.paidOut ? columns(perPeriod([p.days, e.paidDays]), { series: [{ name: t('Encaissé', 'Received') }, { name: t('Dépenses', 'Expenses') }], height: 210 }) : empty(t('Rien sur cette période.', 'Nothing in this period.'), 'chart')),
     e.due.length ? dueCard(base, e, load) : null,
+    h('div', { class: 'acc-two' },
+      card(t('Entrées par moyen de paiement', 'Money in, by payment method'), 'wallet', p.totals.length ? byMethod(p) : empty(t('Aucun encaissement.', 'No payments.'), 'cash')),
+      card(t('Dépenses par catégorie', 'Expenses by category'), 'tag', e.kinds.length ? bars(e.kinds.map((x) => [lbl(e.labels[x.kind]), x.total])) : (() => {
+        const none = empty(t('Aucune dépense.', 'No expenses.'), 'wallet');
+        none.append(h('button', { class: 'btn', type: 'button', onclick: () => expenseForm(base, null, load) }, icon('plus'), t('Ajouter une dépense', 'Add an expense')));
+        return none;
+      })())),
   ];
 }
 function bars(rows) {
-  if (!rows.length) return h('p', { class: 'muted' }, t('Rien sur cette période.', 'Nothing in this period.'));
-  const max = Math.max(...rows.map(([, v]) => v), 1);
-  return h('div', { class: 'acc-bars' }, ...rows.map(([label, v]) => h('div', {}, h('span', {}, label), h('b', {}, fmtMoney(v)), h('i', {}, h('span', { style: { width: `${Math.max(0, (v / max) * 100)}%` } })))));
+  const total = rows.reduce((n, [, v]) => n + v, 0) || 1;
+  return h('div', { class: 'acc-bars' }, ...rows.map(([label, v]) => h('div', {}, h('span', {}, label), h('span', { class: 'pay-sum' }, h('b', {}, fmtMoney(v)), h('small', {}, `${Math.round((v / total) * 100)} %`)), h('i', {}, h('span', { style: { width: `${(v / total) * 100}%` } })))));
 }
 
 async function sales({ base }) {
   const s = await get(`${base}/accounting/sales?${query()}`);
   if (!s.days.length) return [empty(t('Aucune vente sur cette période.', 'No sales in this period.'), 'chart')];
   return [
-    h('div', { class: 'kpis kpis-4' },
-      kpi({ label: t('Total HT', 'Total before tax'), value: fmtMoney(s.totals.net) }), kpi({ label: t('TVA', 'Tax'), value: fmtMoney(s.totals.tax) }),
-      kpi({ label: t('Total TTC', 'Total incl. tax'), value: fmtMoney(s.totals.total) }), kpi({ label: t('Remises et offerts', 'Discounts and offered'), value: fmtMoney(s.totals.discounts) })),
-    card(null, table([
+    hero({ label: t('Total des ventes TTC', 'Total sales incl. tax'), value: fmtMoney(s.totals.total), side: [
+      { label: t('Total HT', 'Total before tax'), value: fmtMoney(s.totals.net) }, { label: t('TVA', 'Tax'), value: fmtMoney(s.totals.tax) },
+      { label: t('Remises et offerts', 'Discounts and offered'), value: fmtMoney(s.totals.discounts) }, { label: t('Factures', 'Invoices'), value: s.totals.invoices }],
+    chart: columns(perPeriod([s.days]), { light: true, height: 150 }) }),
+    card(t('Par journée', 'By day'), 'calendar', table([
       { label: t('Journée', 'Day'), render: (r) => fmtDate(r.date) },
       { label: t('Factures', 'Invoices'), className: 'right', render: (r) => r.invoices },
       money(t('HT', 'Before tax'), (r) => r.net), money(t('TVA', 'Tax'), (r) => r.tax), money(t('TTC', 'Incl. tax'), (r) => r.total), money(t('Remises', 'Discounts'), (r) => r.discounts),
-    ], [...s.days].reverse())),
+    ], [...s.days].reverse(), { line: (r) => ({ title: fmtDate(r.date), sub: [t(`${r.invoices} ${r.invoices > 1 ? 'factures' : 'facture'}`, `${r.invoices} ${r.invoices > 1 ? 'invoices' : 'invoice'}`), `${t('TVA', 'Tax')} ${fmtMoney(r.tax)}`].join(' · '), value: fmtMoney(r.total), note: r.discounts ? `− ${fmtMoney(r.discounts)}` : null }) })),
   ];
 }
 
@@ -142,31 +168,48 @@ async function payments({ base }) {
   const p = await get(`${base}/accounting/payments?${query()}`);
   if (!p.rows.length) return [empty(t('Aucun encaissement sur cette période.', 'No payments in this period.'), 'cash')];
   return [
-    card(t('Par moyen de paiement', 'By payment method'), table([
-      { label: t('Moyen', 'Method'), render: (r) => h('b', {}, methodName(r)) },
-      { label: t('Paiements', 'Payments'), className: 'right', render: (r) => r.payments },
-      money(t('Reçu', 'Received'), (r) => r.received), money(t('Remboursé', 'Refunded'), (r) => r.refunded), money(t('Total', 'Total'), (r) => r.total),
-    ], p.totals), h('p', { class: 'acc-total' }, h('span', {}, t('Total encaissé', 'Total received')), h('b', {}, fmtMoney(p.total)))),
-    card(t('Détail', 'Details'), shownOnly(p.rows, p.count), table([
+    hero({ label: t('Total encaissé', 'Total received'), value: fmtMoney(p.total), side: [
+      { label: t('Paiements', 'Payments'), value: p.count }, { label: t('Remboursé', 'Refunded'), value: fmtMoney(p.totals.reduce((n, x) => n + x.refunded, 0)) }],
+    chart: columns(perPeriod([p.days]), { light: true, height: 150 }) }),
+    card(t('Par moyen de paiement', 'By payment method'), 'wallet', byMethod(p)),
+    card(t('Détail', 'Details'), 'cash', shownOnly(p.rows, p.count), table([
       { label: t('Date', 'Date'), render: (r) => fmtDateTime(r.at) },
       { label: t('Commande', 'Order'), render: (r) => `${r.order} · ${r.place}` },
       { label: t('Moyen', 'Method'), render: (r) => methodName(r) },
       { label: t('Référence', 'Reference'), render: (r) => r.reference || '—' },
       { label: t('Reçu par', 'Received by'), render: (r) => r.by || '—' },
       { label: t('Montant', 'Amount'), className: 'right', render: (r) => (r.refund ? h('span', { class: 'gap-short' }, `− ${fmtMoney(-r.amount)}`) : fmtMoney(r.amount)) },
-    ], p.rows)),
+    ], p.rows, { line: (r) => ({ title: r.place || r.order, sub: [r.order, methodName(r), r.reference].filter(Boolean).join(' · '), tags: [h('small', {}, [fmtDateTime(r.at), r.by].filter(Boolean).join(' · '))], value: r.refund ? h('span', { class: 'gap-short' }, `− ${fmtMoney(-r.amount)}`) : fmtMoney(r.amount) }) })),
   ];
 }
 
 async function closings({ base }) {
   const days = await get(`${base}/accounting/closings?${query()}`);
   if (!days.length) return [empty(t('Aucune journée sur cette période.', 'No day in this period.'), 'lock')];
-  return [card(null, table([
-    { label: t('Journée', 'Day'), render: (r) => fmtDate(r.date) },
-    money(t('Encaissé', 'Received'), (r) => r.total), money(t('dont espèces', 'in cash'), (r) => r.cash),
-    { label: t('Caisse', 'Till'), render: (r) => h('span', { class: 'acc-badges' }, r.gap === null ? null : badge(gapText(r.gap), gapTone(r.gap)), r.waiting ? badge(t('À compter', 'Not counted'), 'grey') : null, r.gap === null && !r.waiting ? '—' : null) },
-    { label: '', className: 'right', render: (r) => (r.people.length ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => closingDetail(r) }, icon('eye'), t('Voir', 'View')) : '') },
-  ], days))];
+  const loc = state.lang === 'en' ? 'en-GB' : 'fr-FR';
+  const top = Math.max(1, ...days.map((d) => d.total));
+  const waiting = days.filter((d) => d.waiting).length;
+  const gaps = days.filter((d) => d.gap !== null).reduce((n, d) => n + d.gap, 0);
+  const row = (r) => {
+    const d = new Date(`${r.date}T12:00:00`);
+    return h(r.people.length ? 'button' : 'div', { class: 'day-row', type: r.people.length ? 'button' : null, onclick: r.people.length ? () => closingDetail(r) : null },
+      h('span', { class: 'day-date' }, h('b', {}, String(d.getDate())), h('small', {}, d.toLocaleDateString(loc, { weekday: 'short' }).replace('.', ''))),
+      h('span', { class: 'day-main' },
+        h('span', { class: 'day-bar', style: { width: `${(r.total / top) * 100}%` }, 'aria-hidden': 'true' }, h('i', { style: { flexGrow: String(Math.max(0, r.cash)) } }), h('i', { class: 'rest', style: { flexGrow: String(Math.max(0, r.total - r.cash)) } })),
+        h('small', {}, `${t('Espèces', 'Cash')} ${fmtMoney(r.cash)}`)),
+      h('span', { class: 'day-end' }, h('b', {}, fmtMoney(r.total)), r.waiting ? h('small', { class: 'day-state' }, t('À compter', 'Not counted')) : r.gap !== null ? h('small', { class: `day-state ${gapTone(r.gap)}` }, gapText(r.gap)) : null),
+      r.people.length ? icon('next', 'mg-row-go') : h('span', {}));
+  };
+  // Month by month when the period is long.
+  const months = new Map();
+  for (const d of days) { const k = d.date.slice(0, 7); months.set(k, [...(months.get(k) || []), d]); }
+  return [
+    hero({ label: t('Encaissé', 'Received'), value: fmtMoney(days.reduce((n, d) => n + d.total, 0)), side: [
+      { label: t('En espèces', 'In cash'), value: fmtMoney(days.reduce((n, d) => n + d.cash, 0)) },
+      { label: t('Écarts de caisse', 'Till differences'), value: gaps ? gapText(gaps) : fmtMoney(0) },
+      { label: t('Journées à compter', 'Days to count'), value: waiting }] }),
+    h('div', { class: 'day-key' }, h('span', {}, h('i', {}), t('Espèces', 'Cash')), h('span', {}, h('i', { class: 'rest' }), t('Autres paiements', 'Other payments'))),
+    ...[...months].map(([m, list]) => h('section', { class: 'card day-list' }, months.size > 1 ? h('h3', {}, monthName(m)) : null, ...list.map(row)))];
 }
 function closingDetail(d) {
   openModal({ title: t(`Clôture du ${fmtDate(d.date)}`, `Closing of ${fmtDate(d.date)}`), wide: true, body: h('div', { class: 'stack' }, table([
@@ -174,55 +217,59 @@ function closingDetail(d) {
     money(t('Attendu', 'Expected'), (r) => r.expected),
     { label: t('Compté', 'Counted'), className: 'right', render: (r) => (r.counted === null ? '—' : fmtMoney(r.counted)) },
     { label: t('Écart', 'Difference'), className: 'right', render: (r) => (r.gap === null ? '—' : badge(gapText(r.gap), gapTone(r.gap))) },
+    ...(d.people.some((r) => r.since) ? [money(t('Encaissé depuis', 'Taken since'), (r) => r.since)] : []),
     { label: t('Compté par', 'Counted by'), render: (r) => (r.countedAt ? `${r.countedBy} · ${fmtTime(r.countedAt)}` : '—') },
-  ], d.people)) });
+  ], d.people, { line: (r) => ({ title: r.name || t('Non signé', 'Not signed'), sub: `${t('Attendu', 'Expected')} ${fmtMoney(r.expected)}`, tags: r.countedAt ? [h('small', {}, `${r.countedBy} · ${fmtTime(r.countedAt)}`)] : null, value: r.counted === null ? '—' : fmtMoney(r.counted), note: r.gap === null ? null : badge(gapText(r.gap), gapTone(r.gap)) }) })) });
 }
 
 async function invoices({ ctx, base }) {
   const r = await get(`${base}/accounting/invoices?${query()}`);
   if (!r.rows.length) return [empty(t('Aucune facture sur cette période.', 'No invoices in this period.'), 'invoice')];
-  return [card(null, shownOnly(r.rows, r.count), table([
+  return [card(null, null, shownOnly(r.rows, r.count), table([
     { label: t('Numéro', 'Number'), render: (x) => h('b', {}, x.number) },
     { label: t('Date', 'Date'), render: (x) => fmtDateTime(x.at) },
     { label: t('Client', 'Customer'), render: (x) => x.customer || t('Comptoir', 'Walk-in') },
     money(t('HT', 'Before tax'), (x) => x.net), money(t('TVA', 'Tax'), (x) => x.tax), money(t('TTC', 'Incl. tax'), (x) => x.total),
     { label: '', className: 'right', render: (x) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => printInvoice(ctx, x.id) }, icon('eye'), t('Voir', 'View')) },
-  ], r.rows))];
+  ], r.rows, { line: (x) => ({ title: x.number, sub: `${x.customer || t('Comptoir', 'Walk-in')} · ${fmtDateTime(x.at)}`, value: fmtMoney(x.total), note: x.tax ? `${t('TVA', 'Tax')} ${fmtMoney(x.tax)}` : null, onclick: () => printInvoice(ctx, x.id) }) }))];
 }
 
 /* ---------- Expenses ---------- */
 const late = (e) => e.left > 0 && e.dueDate && e.dueDate < isoDay();
 const stateOf = (e) => (e.left <= 0 ? badge(t('Payée', 'Paid'), 'ok') : badge(e.paid > 0 ? t(`Reste ${fmtMoney(e.left)}`, `${fmtMoney(e.left)} left`) : t('À payer', 'To pay'), late(e) ? 'danger' : 'warn'));
-const whatFor = (labels) => (e) => h('div', { class: 'acc-what' }, h('b', {}, e.supplier || e.label || lbl(labels[e.kind])), h('small', {}, [lbl(labels[e.kind]), e.supplier ? e.label : ''].filter(Boolean).join(' · ')));
 
 async function expenses({ base, load }) {
   const e = await get(`${base}/accounting/expenses?${query()}`);
+  if (!e.rows.length) return [e.due.length ? dueCard(base, e, load) : null, h('div', { class: 'card' }, empty(t('Aucune dépense sur cette période.', 'No expenses in this period.'), 'wallet'))];
+  const left = e.rows.reduce((n, r) => n + r.left, 0);
+  const days = new Map();
+  for (const r of e.rows) days.set(r.date, [...(days.get(r.date) || []), r]);
   return [
+    hero({ label: t('Dépenses de la période', 'Expenses of the period'), value: fmtMoney(e.total), side: [
+      { label: t('Payé', 'Paid'), value: fmtMoney(e.total - left) }, { label: t('Reste à payer', 'Left to pay'), value: fmtMoney(left) }, { label: t('Dépenses', 'Expenses'), value: e.rows.length }] }),
     e.due.length ? dueCard(base, e, load) : null,
-    e.rows.length ? card(t('Dépenses de la période', 'Expenses of the period'), table([
-      { label: t('Date', 'Date'), render: (r) => fmtDate(r.date) },
-      { label: t('Dépense', 'Expense'), render: whatFor(e.labels) },
-      { label: t('État', 'State'), render: stateOf },
-      money(t('Montant', 'Amount'), (r) => r.amount),
-      { label: '', className: 'right', render: (r) => h('div', { class: 'gap acc-actions' },
-        r.proof ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => showProof(base, r) }, icon('image'), t('Justificatif', 'Receipt')) : null,
-        h('button', { class: 'icon-btn', type: 'button', title: t('Modifier', 'Edit'), 'aria-label': t('Modifier la dépense', 'Edit the expense'), onclick: () => expenseForm(base, r, load, e) }, icon('edit'))) },
-    ], e.rows), h('p', { class: 'acc-total' }, h('span', {}, t('Total des dépenses', 'Total expenses')), h('b', {}, fmtMoney(e.total))))
-      : empty(t('Aucune dépense sur cette période.', 'No expenses in this period.'), 'wallet'),
+    card(t('Où part l’argent', 'Where the money goes'), 'tag', splitBar(e.kinds.map((x) => ({ name: lbl(e.labels[x.kind]), value: x.total })))),
+    h('div', { class: 'exp-days' }, ...[...days].map(([d, rows]) => h('section', {}, h('div', { class: 'mg-group-head' }, h('h3', {}, longDay(d)), rows.length > 1 ? h('span', {}, fmtMoney(rows.reduce((n, r) => n + r.amount, 0))) : null),
+      listRows(rows.map((r) => ({
+        lead: tile(icon(KIND_ICON[r.kind] || 'receipt')), title: r.supplier || r.label || lbl(e.labels[r.kind]), sub: [lbl(e.labels[r.kind]), r.supplier ? r.label : ''].filter(Boolean).join(' · '),
+        value: fmtMoney(r.amount), note: r.left > 0 ? stateOf(r) : null, onclick: () => expenseForm(base, r, load, e),
+        actions: r.proof ? [h('button', { class: 'icon-btn', type: 'button', title: t('Justificatif', 'Receipt'), 'aria-label': t('Justificatif', 'Receipt'), onclick: () => showProof(base, r) }, icon('image'))] : null,
+      })))))),
   ];
 }
+const KIND_ICON = { goods: 'box', rent: 'home', utilities: 'flame', phone: 'mobile', transport: 'scooter', repairs: 'gear', equipment: 'briefcase', salaries: 'users', taxes: 'building', fees: 'doc', other: 'receipt' };
+/** What is owed, one card per supplier, the most urgent first. */
 function dueCard(base, e, load) {
-  return card(t(`À payer : ${fmtMoney(e.dueTotal)}`, `To pay: ${fmtMoney(e.dueTotal)}`), table([
-    { label: t('Fournisseur', 'Supplier'), render: whatFor(e.labels) },
-    { label: t('À payer avant le', 'Due by'), render: (r) => (r.dueDate ? h('span', { class: late(r) ? 'gap-short' : '' }, fmtDate(r.dueDate), late(r) ? t(' · en retard', ' · late') : '') : '—') },
-    money(t('Reste', 'Left'), (r) => r.left),
-    { label: '', className: 'right', render: (r) => h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => payForm(base, r, load) }, t('Payer', 'Pay')) },
-  ], e.due));
+  return h('section', { class: 'owe' }, h('div', { class: 'till-title' }, h('h3', {}, t('À payer', 'To pay')), h('span', { class: 'till-due' }, fmtMoney(e.dueTotal))),
+    h('div', { class: 'due-grid' }, ...e.due.map((r) => h('article', { class: `due${late(r) ? ' late' : ''}` },
+      h('div', { class: 'due-top' }, icon(KIND_ICON[r.kind] || 'receipt'), h('b', {}, r.supplier || r.label || lbl(e.labels[r.kind]))),
+      h('div', { class: 'due-sum' }, h('b', {}, fmtMoney(r.left)), h('small', {}, r.dueDate ? `${t(`Avant le ${fmtDate(r.dueDate)}`, `By ${fmtDate(r.dueDate)}`)}${late(r) ? t(' · en retard', ' · late') : ''}` : lbl(e.labels[r.kind]))),
+      h('button', { class: 'btn btn-soft', type: 'button', onclick: () => payForm(base, r, load) }, t('Payer', 'Pay'))))));
 }
 
 /** Two or more choices side by side; returns the node and the current value. */
 function choice(options, value, onChange) {
-  const el = h('div', { class: 'segmented acc-choice' });
+  const el = h('div', { class: `segmented acc-choice n${options.length}` });
   const draw = () => clear(el).append(...options.map(([v, label]) => h('button', { type: 'button', class: `seg${v === value ? ' on' : ''}`, 'aria-pressed': String(v === value), onclick: () => { value = v; draw(); onChange?.(); } }, label)));
   draw();
   return { el, value: () => value };
@@ -269,7 +316,7 @@ async function expenseForm(base, e, load, known) {
       load();
     } catch (err) { explain(err); save.disabled = false; }
   } }, t('Enregistrer', 'Save'));
-  const remove = e ? h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => {
+  const remove = e ? h('button', { class: 'btn btn-ghost mg-delete', type: 'button', onclick: async () => {
     if (!await confirmDialog(t('Supprimer cette dépense ? Elle ne comptera plus dans les totaux.', 'Delete this expense? It will no longer count in the totals.'), { okLabel: t('Supprimer', 'Delete') })) return;
     try { await del(`${base}/accounting/expenses/${e.id}`); modal.close(); toast(t('Dépense supprimée', 'Expense deleted')); load(); } catch (err) { toastError(err); }
   } }, icon('trash'), t('Supprimer', 'Delete')) : null;
@@ -290,7 +337,6 @@ async function expenseForm(base, e, load, known) {
 }
 
 /* ---------- Salaries ---------- */
-const monthName = (m) => { const s = new Date(`${m}-15T12:00:00Z`).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
 function monthBar(onChange) {
   month ||= serviceDay().slice(0, 7);
   const label = h('b', { 'aria-live': 'polite' }, monthName(month));
@@ -311,27 +357,25 @@ async function salaries({ base, load }) {
   const s = await get(`${base}/accounting/salaries?month=${month}`);
   // The owner's own salary: only if they want one. Nobody else sees this choice.
   const mine = s.me && s.rows.find((p) => p.id === s.me.id && p.salary);
-  const own = s.me && !mine ? h('div', { class: 'card acc-own' }, h('div', {}, h('b', {}, t('Votre salaire', 'Your salary')), h('p', { class: 'muted small' }, t('Facultatif. Pour l’instant, vous ne vous versez pas de salaire.', 'Optional. For now, you do not pay yourself a salary.'))),
+  const own = s.me && !mine ? h('div', { class: 'card acc-own' }, tile(icon('wallet')), h('div', {}, h('b', {}, t('Votre salaire', 'Your salary')), h('p', { class: 'muted small' }, t('Facultatif', 'Optional'))),
     h('button', { class: 'btn', type: 'button', onclick: () => salaryForm(base, { ...s.me, own: true }, load) }, t('Me verser un salaire', 'Pay myself a salary'))) : null;
   if (!s.rows.length) return [own, empty(t('Personne dans l’équipe. Le propriétaire ajoute l’équipe dans « Équipe & codes PIN ».', 'Nobody in the team. The owner adds the team in “Team & PIN codes”.'), 'users')];
   const missing = s.rows.filter((p) => !p.salary && p.active && !p.owner).length;
   return [
-    h('div', { class: 'kpis kpis-4' },
-      kpi({ label: t('Salaires du mois', 'Salaries of the month'), value: fmtMoney(s.totals.salary) }), kpi({ label: t('Déjà payé', 'Already paid'), value: fmtMoney(s.totals.paid) }),
-      kpi({ label: t('Reste à payer', 'Left to pay'), value: fmtMoney(s.totals.left) }), kpi({ label: t('Primes', 'Bonuses'), value: fmtMoney(s.totals.bonus) })),
-    missing ? h('div', { class: 'notice' }, icon('users'), h('span', {}, owner
-      ? t(`${missing} ${missing > 1 ? 'personnes n’ont' : 'personne n’a'} pas encore de salaire. Touchez « Fixer le salaire ».`, `${missing} without a salary yet. Tap “Set the salary”.`)
-      : t(`${missing} ${missing > 1 ? 'personnes n’ont' : 'personne n’a'} pas encore de salaire. Le propriétaire doit le fixer depuis son compte.`, `${missing} without a salary yet. The owner sets it from their account.`))) : null,
-    card(null, table([
-      { label: t('Personne', 'Person'), render: (p) => h('div', { class: 'acc-what' }, h('b', {}, p.name), h('small', {}, jobOf(p)),
-        ...p.payments.map((x) => h('small', {}, `${x.bonus ? t('Prime de', 'Bonus of') : t('Payé', 'Paid')} ${fmtMoney(x.amount)} · ${fmtDate(x.date)}`))) },
-      { label: t('Salaire', 'Salary'), className: 'right', render: (p) => (p.salary ? fmtMoney(p.salary) : '—') },
-      money(t('Payé', 'Paid'), (p) => p.paid),
-      { label: t('Reste', 'Left'), className: 'right', render: (p) => (!p.salary ? badge(t('À fixer', 'Not set'), 'grey') : p.left ? fmtMoney(p.left) : badge(t('Payé', 'Paid'), 'ok')) },
-      { label: '', className: 'right', render: (p) => (!p.active ? '' : h('div', { class: 'gap acc-actions' },
-        owner ? h('button', { class: `btn btn-sm${p.salary ? '' : ' btn-primary'}`, type: 'button', onclick: () => salaryForm(base, { ...p, own: p.id === s.me?.id }, load) }, p.salary ? t('Changer', 'Change') : t('Fixer le salaire', 'Set the salary')) : null,
-        h('button', { class: `btn btn-sm${p.left ? ' btn-primary' : ''}`, type: 'button', onclick: () => salaryPay(base, p, load) }, p.left ? t('Payer', 'Pay') : t('Prime', 'Bonus')))) },
-    ], s.rows)),
+    hero({ label: t(`Reste à payer, ${monthName(month).toLowerCase()}`, `Left to pay, ${monthName(month)}`), value: fmtMoney(s.totals.left), side: [
+      { label: t('Salaires du mois', 'Salaries of the month'), value: fmtMoney(s.totals.salary) }, { label: t('Déjà payé', 'Already paid'), value: fmtMoney(s.totals.paid) }, { label: t('Primes', 'Bonuses'), value: fmtMoney(s.totals.bonus) }],
+    chart: s.totals.salary ? h('span', { class: 'fig-gauge light' }, h('i', { style: { width: `${Math.min(100, (s.totals.paid / s.totals.salary) * 100)}%` } })) : null }),
+    missing && !owner ? h('div', { class: 'notice' }, icon('users'), h('span', {}, t(`${missing} ${missing > 1 ? 'personnes n’ont' : 'personne n’a'} pas encore de salaire. Le propriétaire doit le fixer depuis son compte.`, `${missing} without a salary yet. The owner sets it from their account.`))) : null,
+    h('div', { class: 'team-grid' }, ...s.rows.map((p) => h('article', { class: `card team-card pay-card${p.active ? '' : ' off'}` },
+      h('div', { class: 'team-top' }, tile(p.name.slice(0, 1).toUpperCase(), 'round'), h('div', { class: 'team-info' }, h('b', {}, p.name), h('small', {}, jobOf(p))),
+        p.salary && !p.left ? badge(t('Payé', 'Paid'), 'ok') : null),
+      p.salary ? h('div', { class: 'pay-line' }, h('b', {}, fmtMoney(p.salary)), h('small', {}, p.left ? t(`Reste ${fmtMoney(p.left)}`, `${fmtMoney(p.left)} left`) : ''),
+        h('span', { class: 'fig-gauge' }, h('i', { style: { width: `${Math.min(100, ((p.salary - p.left) / p.salary) * 100)}%` } }))) : h('div', { class: 'pay-line none' }, h('small', {}, t('Salaire à fixer', 'Salary not set'))),
+      p.payments.length ? h('div', { class: 'pay-done' }, ...p.payments.map((x) => h('small', {}, h('span', {}, `${x.bonus ? t('Prime', 'Bonus') : t('Payé', 'Paid')} · ${fmtDate(x.date)}`), h('span', {}, fmtMoney(x.amount))))) : null,
+      p.active ? h('div', { class: 'team-actions' },
+        p.left ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => salaryPay(base, p, load) }, t('Payer', 'Pay')) : null,
+        owner ? h('button', { class: `btn${p.salary ? '' : ' btn-soft'}`, type: 'button', onclick: () => salaryForm(base, { ...p, own: p.id === s.me?.id }, load) }, p.salary ? t('Changer', 'Change') : t('Fixer le salaire', 'Set the salary')) : null,
+        p.left ? null : h('button', { class: 'btn', type: 'button', onclick: () => salaryPay(base, p, load) }, t('Prime', 'Bonus'))) : null))),
     own,
   ];
 }

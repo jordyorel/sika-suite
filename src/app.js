@@ -7,7 +7,8 @@ import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature } from './plans.js';
 import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
 import { registerAdRoutes } from './ads.js';
-// import { registerDirectoryRoutes } from './directory.js'; // MISE DE CÔTÉ : appli Sika pour les clients
+import { followedOrders } from './guest-push.js';
+import { registerDirectoryRoutes } from './directory.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,8 +26,9 @@ import { PREFIX, invoicePrefixOf } from './invoice-number.js';
 import { accountPhone, phoneKey, findAccount, isRetired, ACCOUNT_ROLES } from './accounts.js';
 import { restaurant } from './modules/restaurant.js';
 import { bar } from './modules/bar.js';
+import { hotel } from './modules/hotel.js';
 
-export const MODULES = { restaurant, bar };
+export const MODULES = { restaurant, bar, hotel };
 
 /** Changes whenever the code of the management pages does. */
 function pageVersion(publicDir) {
@@ -49,6 +51,7 @@ export const ESTABLISHMENT_TYPES = {
   bar: { module: 'bar', label: { fr: 'Bar', en: 'Bar' } },
   lounge: { module: 'bar', label: { fr: 'Lounge bar', en: 'Lounge bar' } },
   nightclub: { module: 'bar', label: { fr: 'Boîte de nuit', en: 'Nightclub' } },
+  hotel: { module: 'hotel', label: { fr: 'Hôtel', en: 'Hotel' } },
 };
 /** Type of a company; older companies only had a module list. */
 export const establishmentType = (c) => (ESTABLISHMENT_TYPES[c.establishmentType] ? c.establishmentType
@@ -87,8 +90,10 @@ export const publicCompany = (c) => ({
   subscription: subscriptionOf(c),
   // Guest page (QR ordering): ordering from the table is on unless explicitly turned off.
   qrOrdering: c.qrOrdering !== false,
+  appVisible: c.appVisible !== false,
+  remotePrices: c.remotePrices !== false,
   accentColor: c.accentColor || '', description: c.description || '', hours: c.hours || '',
-  publicUrl: c.publicUrl || '', hasLogo: !!c.logo, hasCover: !!c.cover,
+  publicUrl: siteAddress(c.publicUrl), hasLogo: !!c.logo, hasCover: !!c.cover,
   qrStyle: qrStyleOf(c),
   theme: themeOf(c),
   mobileMoney: mobileMoneyOf(c),
@@ -98,6 +103,7 @@ export const publicCompany = (c) => ({
   profile: venueProfile(c),
   screenIdle: screenIdleOf(c),
   guestLate: guestLateOf(c),
+  hotelId: c.hotelId || null, // the hotel this restaurant or bar belongs to (src/hotel-bill.js)
   demo: !!c.demo,
   // Interactive demo: this visitor's private copy of the demo venue (src/sandbox.js).
   sandbox: !!c.sandbox,
@@ -113,7 +119,7 @@ export const THEME_PATTERNS = ['none', 'dots', 'grid', 'diagonal', 'waves'];
  */
 export const THEME_DEFAULTS = {
   epure: { preset: 'epure', primary: '#171717', secondary: '#1F4A3C', background: '#F4F4F1' },
-  nuit: { preset: 'nuit', primary: '#F5F3EE', secondary: '#3FA37A', background: '#0E0E10' },
+  nuit: { preset: 'nuit', primary: '#F5F3EE', secondary: '#3FA37A', background: '#24262D' },
 };
 export const themeOf = (c) => {
   const th = c.theme || {};
@@ -180,6 +186,12 @@ export function clientIp(req) {
   if (fwd.length) return fwd[fwd.length - 1].slice(0, 64);
   return peer;
 }
+
+/**
+ * The address the QR codes start with. A venue easily pastes its whole public link here
+ * (…/r/le-mbongui): only the site is kept, or the codes would open nothing.
+ */
+const siteAddress = (v) => String(v || '').trim().replace(/[?#].*$/, '').replace(/\/(r|t)(\/.*)?$/, '').replace(/\/+$/, '');
 
 export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null, geo = createGeo() }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
@@ -560,6 +572,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (b.address !== undefined) company.address = String(b.address).slice(0, 300);
     if (b.phone !== undefined) company.phone = String(b.phone).slice(0, 40);
     if (b.qrOrdering !== undefined) company.qrOrdering = b.qrOrdering !== false && b.qrOrdering !== 'false';
+    if (b.appVisible !== undefined) company.appVisible = b.appVisible !== false && b.appVisible !== 'false';
+    if (b.remotePrices !== undefined) company.remotePrices = b.remotePrices !== false && b.remotePrices !== 'false';
     if (b.description !== undefined) company.description = String(b.description).slice(0, 400);
     if (b.hours !== undefined) company.hours = String(b.hours).slice(0, 200);
     if (b.accentColor !== undefined) {
@@ -568,7 +582,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       if (company.theme) company.theme.primary = company.accentColor || '#6d28d9'; // one main colour everywhere
     }
     if (b.publicUrl !== undefined) {
-      const u = String(b.publicUrl || '').trim().replace(/\/+$/, '');
+      const u = siteAddress(b.publicUrl);
       if (u && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(u)) throw new HttpError(400, 'validation', 'Adresse invalide / Invalid URL', { fields: { publicUrl: 'option' } });
       company.publicUrl = u;
     }
@@ -630,7 +644,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     }
     if (b.online !== undefined) {
       company.online = parseOnline(b.online, company, store.listCompanies());
-      if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
+      if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', venueProfile(company).type === 'hotel' ? 'Un hôtel ne vend pas de commandes en ligne : ses chambres se réservent dans l’appli Sika. / A hotel takes no online orders: its rooms are booked in the Sika app.' : 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
     }
     if (b.screenIdle !== undefined) company.screenIdle = screenIdleOf({ screenIdle: b.screenIdle });
     if (b.guestLate !== undefined) company.guestLate = guestLateOf({ guestLate: b.guestLate });
@@ -737,9 +751,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
 
   registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue });
   registerAdRoutes(router, { store, needSuper });
-  // MISE DE CÔTÉ : liste des établissements de l'appli Sika pour les clients, pas encore en service
-  // (voir l'en-tête de public/js/views/client-app.js).
-  // registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
+  // The venues, their nights and their dishes, as the Sika app for guests (Expo) lists them.
+  registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {
@@ -808,6 +821,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }
   const siteView = (c, current) => ({
     id: c.id, name: c.name, establishmentType: establishmentType(c), address: c.address || '', current: c.id === current,
+    module: enabledModules(c)[0]?.id, hotelId: c.hotelId || null, hasLogo: !!c.logo, hasCover: !!c.cover,
   });
   const needOwner = (ctx) => {
     if (ctx.user.role !== 'owner') throw new HttpError(403, 'forbidden', 'Réservé au propriétaire / Owner only');
@@ -829,6 +843,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
     if (sitesOf(ctx.user).length >= 20) throw new HttpError(409, 'too_many_sites', 'Maximum 20 établissements / At most 20 venues');
+    // Opened from a hotel: its restaurant or its bar, whose bills can go on the guests' rooms.
+    const ofHotel = b.ofHotel === true;
+    if (ofHotel && (venueProfile(ctx.company).type !== 'hotel' || type === 'hotel')) throw new HttpError(409, 'not_a_hotel', 'Ouvrez d’abord l’hôtel / Open the hotel first');
     const head = store.getCompany(ctx.company.id);
     head.groupId ||= head.id;
     store.saveCompany(head);
@@ -836,13 +853,30 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       name, currency: head.currency, taxRate: head.taxRate || 0, language: head.language || 'fr',
       plan: head.plan || 'trial', trialEndsAt: head.trialEndsAt || null, subscription: head.subscription ? { ...head.subscription } : undefined,
       establishmentType: type, modules: modulesFor(type), counters: {}, groupId: head.groupId,
-      address: String(b.address || '').trim().slice(0, 300),
+      address: String(b.address || '').trim().slice(0, 300) || (ofHotel ? head.address || '' : ''), // Under the same roof: the same place on the map.
+      ...(ofHotel ? { hotelId: head.id, ...(onlineOf(head).origin ? { online: { origin: onlineOf(head).origin } } : {}) } : {}),
     });
     const user = store.getUser(ctx.user.id);
     user.siteIds = [...new Set([user.companyId, ...(user.siteIds || []), site.id])];
     store.saveUser(user);
     ctx.log = { action: 'site.created', detail: site.name };
     return new Reply(201, siteView(site, ctx.company.id));
+  });
+
+  // A restaurant or a bar the owner already has, attached to the hotel that is open, or detached from it.
+  router.add('PUT', '/api/sites/:sid/hotel', (ctx) => {
+    needOwner(ctx);
+    if (venueProfile(ctx.company).type !== 'hotel') throw new HttpError(409, 'not_a_hotel', 'Ouvrez d’abord l’hôtel / Open the hotel first');
+    const site = sitesOf(ctx.user).find((c) => c.id === ctx.params.sid && venueProfile(c).type !== 'hotel');
+    if (!site) throw new HttpError(404, 'not_found', 'Établissement introuvable / Venue not found');
+    const hotel = store.getCompany(ctx.company.id);
+    if (ctx.body?.linked === true) {
+      if (!hotel.groupId) { hotel.groupId = site.groupId || hotel.id; store.saveCompany(hotel); }
+      Object.assign(site, { hotelId: hotel.id, groupId: hotel.groupId });
+    } else if (site.hotelId === hotel.id) delete site.hotelId;
+    store.saveCompany(site);
+    ctx.log = { action: 'site.hotel', detail: `${site.name} · ${site.hotelId ? hotel.name : '—'}` };
+    return siteView(site, ctx.company.id);
   });
 
   router.add('POST', '/api/sites/:sid/switch', (ctx) => {
@@ -954,9 +988,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // =========================================================================
   // Shared screens of the venue (src/screens.js)
   // =========================================================================
-  const SCREEN_NAMES = { floor: 'POS serveurs', bar: 'Bar / caisse', kitchen: 'Cuisine' };
+  const SCREEN_NAMES = { floor: 'POS serveurs', bar: 'Bar / caisse', kitchen: 'Cuisine', desk: 'Réception', housekeeping: 'Ménage' };
   /** Modes that make sense here: no kitchen screen in a venue without a kitchen. */
-  const modesOf = (company) => Object.keys(SCREEN_MODES).filter((m) => m !== 'kitchen' || venueProfile(company).kitchen);
+  const modesOf = (company) => Object.keys(SCREEN_MODES).filter((m) => !!SCREEN_MODES[m].hotel === (venueProfile(company).type === 'hotel') && (m !== 'kitchen' || venueProfile(company).kitchen));
   const screenMode = (company, mode) => {
     if (!modesOf(company).includes(mode)) throw new HttpError(400, 'validation', 'Mode d’écran invalide / Invalid screen mode', { fields: { mode: 'option' } });
     return mode;
@@ -1062,6 +1096,19 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     m.routes?.(router);
     m.publicRoutes?.(router, limits.qr);
   }
+  // After the request that saved it; a notification never makes that request fail.
+  store.on('change', (e) => {
+    const m = Object.values(MODULES).find((x) => x.storageKey('orders') === e.collection);
+    if (m) setImmediate(() => { try { m.orderChanged(store, e.companyId, e.id); } catch (err) { console.error('[sika-suite] guest push:', err.message); } });
+  });
+
+  // While a run is on the way, time alone moves it: the phones following it are updated each minute.
+  const guestTimer = setInterval(() => {
+    for (const c of store.listCompanies()) for (const f of followedOrders(store, c.id)) {
+      try { MODULES[f.module]?.orderChanged?.(store, c.id, f.orderId); } catch (err) { console.error('[sika-suite] guest push:', err.message); }
+    }
+  }, 60e3);
+  guestTimer.unref?.();
 
   // =========================================================================
   // Module collections: generic, schema-driven CRUD
@@ -1236,7 +1283,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   }
 
   // Late orders and the day's report, on the managers' phones: server.js calls it every half minute.
-  handle.watch = createWatch({ store, modulesOf: enabledModules, allowed: (c) => hasFeature(c, 'supervision'), subscribed: (cid) => anySubscriber(store, cid) });
+  const watchVenues = createWatch({ store, modulesOf: enabledModules, allowed: (c) => hasFeature(c, 'supervision'), subscribed: (cid) => anySubscriber(store, cid) });
+  handle.watch = () => {
+    // First the riders: their screen shows the run even when no phone takes notifications.
+    for (const c of store.listCompanies()) if (hasFeature(c, 'delivery')) enabledModules(c)[0]?.callRiders?.(store, c);
+    watchVenues();
+  };
   return handle;
   async function handle(req, res) {
     try {
@@ -1252,6 +1304,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
         // The page itself reads this address: it is how it knows the code was scanned (src/visit.js).
         if (table) return serveStatic(req, res, '/');
+        // Codes already printed after the public link instead of the site: /r/le-mbongui/t/….
+        const under = /^\/r\/[a-z0-9-]{3,40}(\/t\/[a-z]+\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
+        if (under) { res.writeHead(302, { Location: under[1], ...SECURITY_HEADERS }); return res.end(); }
         // Joining a demo copy from another device (code shown as a QR in the demo banner).
         const join = /^\/d\/([A-Za-z0-9_-]{8,40})\/?$/.exec(pathname);
         if (join) { res.writeHead(302, { Location: `/#/demo/rejoindre/${join[1]}`, ...SECURITY_HEADERS }); return res.end(); }

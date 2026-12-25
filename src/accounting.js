@@ -8,6 +8,7 @@ import { MAX_FILE_BYTES } from './collections.js';
 import { tillByPerson } from './people.js';
 import { nightOf } from './venue.js';
 import { workbook } from './xlsx.js';
+import { registerLedger, requireOpenMonth } from './ledger.js';
 
 export const ACCOUNTING = 'core.accounting';
 /** Setting a salary: the owner alone ('*'). No role is given this one. */
@@ -27,7 +28,7 @@ export const EXPENSE_KINDS = {
   other: { fr: 'Autre', en: 'Other' },
 };
 export const PAID_WITH = ['cash', 'mobile', 'transfer', 'card'];
-const METHOD = { cash: 'Espèces', card: 'Carte', mobile: 'Mobile Money', transfer: 'Virement', voucher: 'Bon / avoir' };
+const METHOD = { cash: 'Espèces', card: 'Carte', mobile: 'Mobile Money', transfer: 'Virement', voucher: 'Bon / avoir', room: 'Note de la chambre' };
 const PROVIDER = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
 const SIGNED = {
   'order.cancelled': 'Commande annulée', 'order.item_cancelled': 'Article retiré', 'order.refunded': 'Remboursement',
@@ -112,20 +113,26 @@ export function registerAccounting(r, { id, base, S }) {
     return dates.map((date) => {
       const list = paid.get(date) || [];
       const people = tillByPerson([{ paid: list }], date, counts.filter((c) => c.date === date), staff)
-        .map((x) => ({ name: x.name, expected: x.expected, counted: x.count?.counted ?? null, gap: x.count?.gap ?? null, countedBy: x.count?.by || '', countedAt: x.count?.at || null }));
+        .map((x) => ({ name: x.name, expected: x.expected, counted: x.count?.counted ?? null, gap: x.count?.gap ?? null, since: x.count?.since || 0, countedBy: x.count?.by || '', countedAt: x.count?.at || null }));
       const cash = sum(list.filter((x) => x.method === 'cash'), (x) => x.amount);
       const total = sum(list, (x) => x.amount);
       const done = people.filter((x) => x.counted !== null);
-      return { date, total, cash, other: round2(total - cash), people, waiting: people.some((x) => x.expected && x.counted === null), gap: done.length ? sum(done, (x) => x.gap) : null };
+      return { date, total, cash, other: round2(total - cash), people, waiting: people.some((x) => (x.expected && x.counted === null) || x.since), gap: done.length ? sum(done, (x) => x.gap) : null };
     });
   }
 
+  /** [{ date, amount }] added up day by day, for the charts. */
+  const perDay = (list) => {
+    const days = new Map();
+    for (const x of list) days.set(x.date, round2((days.get(x.date) || 0) + x.amount));
+    return [...days].map(([date, total]) => ({ date, total })).sort((a, b) => a.date.localeCompare(b.date));
+  };
   r.add('GET', `${base}/accounting/sales`, (ctx) => { open(ctx); return salesOf(ctx, period(ctx)); });
   r.add('GET', `${base}/accounting/payments`, (ctx) => {
     open(ctx);
     const out = paymentsOf(ctx, period(ctx));
     // The page shows the latest ones; the Excel file has them all.
-    return { ...out, count: out.rows.length, rows: out.rows.reverse().slice(0, 300) };
+    return { ...out, days: perDay(out.rows.map((x) => ({ date: nightOf(x.at), amount: x.amount }))), count: out.rows.length, rows: out.rows.reverse().slice(0, 300) };
   });
   r.add('GET', `${base}/accounting/invoices`, (ctx) => {
     open(ctx);
@@ -183,6 +190,7 @@ export function registerAccounting(r, { id, base, S }) {
     if (e.proof) ctx.store.remove(S('proofs'), ctx.company.id, e.proof.id);
     e.proof = proof ? { id: ctx.store.insert(S('proofs'), { companyId: ctx.company.id, expenseId: e.id, ...proof }).id, name: proof.name } : null;
   }
+  const openMonth = (ctx, ...days) => requireOpenMonth(ctx.store, S, ctx.company.id, ...days);
   const say = (e) => [EXPENSE_KINDS[e.kind].fr, e.supplier, e.label].filter(Boolean).join(' · ');
 
   r.add('GET', `${base}/accounting/expenses`, (ctx) => {
@@ -193,10 +201,11 @@ export function registerAccounting(r, { id, base, S }) {
     const kinds = Object.keys(EXPENSE_KINDS).map((k) => ({ kind: k, total: sum(rows.filter((e) => e.kind === k), (e) => e.amount) })).filter((k) => k.total).sort((a, b) => b.total - a.total);
     // Debts do not stop at the end of the month: whatever the period.
     const due = all.filter((e) => e.left > 0).sort((a, b) => (a.dueDate || '9').localeCompare(b.dueDate || '9') || a.date.localeCompare(b.date));
+    const out = all.flatMap((e) => e.payments).filter((x) => p.in(x.date));
     return {
       from: p.from, to: p.to, rows, kinds, total: sum(rows, (e) => e.amount), due,
       // What really left the till or the bank in the period, whatever the date of the bill.
-      paidOut: sum(all.flatMap((e) => e.payments).filter((x) => p.in(x.date)), (x) => x.amount), dueTotal: sum(due, (e) => e.left),
+      paidOut: sum(out, (x) => x.amount), paidDays: perDay(out), dueTotal: sum(due, (e) => e.left),
       labels: EXPENSE_KINDS, suppliers: [...new Set(all.map((e) => e.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')),
     };
   });
@@ -210,6 +219,7 @@ export function registerAccounting(r, { id, base, S }) {
     const data = readExpense(b);
     const payment = b.payment ? { ...readPayment(b.payment, data.amount, data.date), by: ctx.user.name, at: new Date().toISOString() } : null;
     const proof = readProof(b);
+    openMonth(ctx, data.date, payment?.date);
     const e = ctx.store.insert(S('expenses'), { companyId: ctx.company.id, ...data, payments: payment ? [payment] : [], proof: null, createdBy: ctx.user.name, ...(key ? { clientKey: key } : {}) });
     if (proof) { saveProof(ctx, e, proof); ctx.store.save(S('expenses'), e); }
     ctx.log = { action: 'expense.created', detail: `${say(e)} · ${e.amount}` };
@@ -221,6 +231,8 @@ export function registerAccounting(r, { id, base, S }) {
     const data = readExpense(ctx.body || {});
     if (data.amount < paidOf(e)) throw new HttpError(409, 'already_paid', 'Le montant est plus petit que ce qui est déjà payé / The amount is below what is already paid');
     const proof = readProof(ctx.body);
+    // A closed month keeps its figures; the details and the receipt can still be completed.
+    if (['date', 'kind', 'amount', 'tax'].some((k) => (e[k] || 0) !== (data[k] || 0))) openMonth(ctx, e.date, data.date);
     const before = e.amount;
     Object.assign(e, data, { updatedBy: ctx.user.name });
     saveProof(ctx, e, proof);
@@ -234,6 +246,7 @@ export function registerAccounting(r, { id, base, S }) {
     const left = view(e).left;
     if (left <= 0) throw new HttpError(409, 'already_paid', 'Dépense déjà payée / Expense already paid');
     const payment = { ...readPayment(ctx.body || {}, left, today()), by: ctx.user.name, at: new Date().toISOString() };
+    openMonth(ctx, payment.date);
     e.payments = [...(e.payments || []), payment];
     ctx.store.save(S('expenses'), e);
     ctx.log = { action: 'expense.paid', detail: `${say(e)} · ${payment.amount}` };
@@ -243,6 +256,7 @@ export function registerAccounting(r, { id, base, S }) {
   r.add('DELETE', `${base}/accounting/expenses/:eid`, (ctx) => {
     open(ctx);
     const e = load(ctx);
+    openMonth(ctx, e.date, ...(e.payments || []).map((x) => x.date));
     Object.assign(e, { removedAt: new Date().toISOString(), removedBy: ctx.user.name });
     ctx.store.save(S('expenses'), e);
     ctx.log = { action: 'expense.removed', detail: `${say(e)} · ${e.amount}` };
@@ -255,6 +269,8 @@ export function registerAccounting(r, { id, base, S }) {
     if (!proof) throw new HttpError(404, 'not_found', 'Justificatif introuvable / Receipt not found');
     return { name: proof.name, data: proof.data };
   });
+
+  registerLedger(r, { base, S, open, period, realDay, invoicesOf, closingsOf, alive, say });
 
   // ---- salaries ----------------------------------------------------------------------------------
   // The owner sets what each person earns a month; the accountant pays, in one go or by advances. Each
@@ -341,6 +357,7 @@ export function registerAccounting(r, { id, base, S }) {
     if (!bonus && left <= 0) throw new HttpError(409, 'already_paid', 'Salaire déjà payé pour ce mois / Salary already paid for this month');
     if (bonus && !amountOf(b.amount)) throw bad({ amount: 'number' });
     const payment = { ...readPayment(b, bonus ? 1e10 : left, today()), by: ctx.user.name, at: new Date().toISOString() };
+    openMonth(ctx, payment.date);
     ctx.store.insert(S('expenses'), {
       companyId: ctx.company.id, date: payment.date, kind: 'salaries', supplier: p.name, label: `${bonus ? 'Prime' : payment.amount < left ? 'Avance sur salaire' : 'Salaire'} ${month.slice(5)}/${month.slice(0, 4)}`,
       reference: '', amount: payment.amount, tax: 0, dueDate: null, payments: [payment], proof: null, createdBy: ctx.user.name, personId: p.id, month, ...(bonus ? { bonus } : {}), ...(key ? { clientKey: key } : {}),
@@ -374,8 +391,8 @@ export function registerAccounting(r, { id, base, S }) {
       { name: 'Encaissements', head: ['Date', 'Heure', 'Commande', 'Lieu', 'Moyen', 'Référence', 'Montant', 'Reçu par'],
         rows: pays.rows.map((x) => [day(x.at), hour(x.at), x.order, x.place, PROVIDER[x.provider] || METHOD[x.method] || x.method, x.reference, x.amount, x.by]),
         total: ['Total', '', '', '', '', '', pays.total, ''] },
-      { name: 'Clôtures', head: ['Journée', 'Personne', 'Espèces attendues', 'Espèces comptées', 'Écart', 'Compté par'],
-        rows: closingsOf(ctx, p).flatMap((d) => d.people.map((x) => [d.date, x.name || 'Non signé', x.expected, x.counted, x.gap, x.countedBy])) },
+      { name: 'Clôtures', head: ['Journée', 'Personne', 'Espèces attendues', 'Espèces comptées', 'Écart', 'Encaissé depuis le comptage', 'Compté par'],
+        rows: closingsOf(ctx, p).flatMap((d) => d.people.map((x) => [d.date, x.name || 'Non signé', x.expected, x.counted, x.gap, x.counted === null ? null : x.since, x.countedBy])) },
       { name: 'Remises et annulations', head: ['Date', 'Heure', 'Action', 'Commande', 'Article', 'Montant', 'Motif', 'Serveur', 'Validé par'],
         rows: signed.map((a) => [day(a.at), hour(a.at), SIGNED[a.action], a.number, a.item, a.amount, a.note || a.reason, a.server, a.userName]) },
       { name: 'Dépenses', head: ['Date', 'Catégorie', 'Fournisseur', 'Détail', 'N° de pièce', 'Montant', 'dont TVA', 'Payé', 'Reste à payer', 'Payé par', 'Justificatif', 'Saisi par'],

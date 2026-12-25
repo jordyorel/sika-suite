@@ -18,7 +18,7 @@ export const ROLES = {
   manager: {
     label: { fr: 'Gérant', en: 'Manager' },
     // Also runs the team (core.users), below their own rank only: see /api/members.
-    perms: ['restaurant.*', 'bar.*', 'core.settings', 'core.supervise', 'core.users'],
+    perms: ['restaurant.*', 'bar.*', 'hotel.*', 'core.settings', 'core.supervise', 'core.users'],
     assignable: true,
   },
   cashier: {
@@ -60,7 +60,7 @@ export const ROLES = {
   },
   employee: {
     label: { fr: 'Employé (lecture)', en: 'Employee (read only)' },
-    perms: ['restaurant.read', 'bar.read'],
+    perms: ['restaurant.read', 'bar.read', 'hotel.read'],
     assignable: false,
   },
 };

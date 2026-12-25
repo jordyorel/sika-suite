@@ -9,6 +9,7 @@ const TYPES = [
   { id: 'bar', icon: 'bar', fr: 'Bar', en: 'Bar', d: 'Boissons, consommations, caisse', dEn: 'Drinks, tabs, cashier' },
   { id: 'lounge', icon: 'cocktail', fr: 'Lounge bar', en: 'Lounge bar', d: 'Cocktails, bouteilles, VIP', dEn: 'Cocktails, bottles, VIP' },
   { id: 'nightclub', icon: 'star', fr: 'Boîte de nuit', en: 'Nightclub', d: 'Bouteilles, tables VIP, soirées', dEn: 'Bottles, VIP tables, events' },
+  { id: 'hotel', icon: 'bed', fr: 'Hôtel', en: 'Hotel', d: 'Chambres, planning, réservations, ménage', dEn: 'Rooms, planning, bookings, housekeeping' },
 ];
 
 export function renderAuth(root, mode, { go, rerender }) {

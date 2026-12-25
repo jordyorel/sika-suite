@@ -186,7 +186,7 @@ test('guest page look: "Sika épuré" by default, "Nuit" for nightclubs, the man
   assert.equal(plain.background, '#F4F4F1');
   const club = themeOf({ establishmentType: 'nightclub' });
   assert.equal(club.preset, 'nuit');
-  assert.equal(club.background, '#0E0E10');
+  assert.equal(club.background, '#24262D');
   // A colour chosen in "Apparence" (or the older main colour) is kept as it was.
   const chosen = themeOf({ establishmentType: 'nightclub', theme: { preset: 'tropical', primary: '#0f9d58', background: '#f3fbf6', font: 'poppins' } });
   assert.deepEqual([chosen.preset, chosen.primary, chosen.background, chosen.font], ['tropical', '#0f9d58', '#f3fbf6', 'poppins']);

@@ -60,6 +60,8 @@ export const fmtDateTime = (d) => (d ? `${fmtDate(d)} · ${fmtTime(d)}` : '—')
 export const isoDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 864e5).toISOString().slice(0, 10);
 /** Day of service: until 6 a.m. it is still the evening before (server: nightOf in src/venue.js). */
 export const serviceDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 864e5 - 5 * 3600e3).toISOString().slice(0, 10);
+/** The day of service a moment belongs to. */
+export const serviceDayOf = (iso) => new Date(new Date(iso).getTime() - 5 * 3600e3).toISOString().slice(0, 10);
 export const elapsed = (iso) => {
   if (!iso) return '';
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -72,6 +74,7 @@ export const METHOD_LABEL = {
   mobile: { fr: 'Mobile money', en: 'Mobile money' },
   transfer: { fr: 'Virement', en: 'Bank transfer' },
   voucher: { fr: 'Bon / avoir', en: 'Voucher' },
+  room: { fr: 'Note de la chambre', en: 'Guest’s room' },
 };
 
 export const ROLE_LABEL = {
@@ -80,6 +83,7 @@ export const ROLE_LABEL = {
   waiter: { fr: 'Serveur', en: 'Waiter' }, kitchen: { fr: 'Cuisinier', en: 'Cook' },
   barman: { fr: 'Barman', en: 'Bartender' }, driver: { fr: 'Livreur', en: 'Rider' }, accountant: { fr: 'Comptable', en: 'Accountant' },
   screen_floor: { fr: 'Écran serveurs', en: 'Waiters’ screen' }, screen_bar: { fr: 'Écran bar / caisse', en: 'Bar / till screen' }, screen_kitchen: { fr: 'Écran cuisine', en: 'Kitchen screen' },
+  screen_desk: { fr: 'Écran réception', en: 'Front desk screen' }, screen_housekeeping: { fr: 'Écran ménage', en: 'Housekeeping screen' },
   hr: { fr: 'Responsable RH', en: 'HR manager' }, employee: { fr: 'Employé', en: 'Employee' },
 };
 
@@ -149,6 +153,11 @@ export function fieldErrorText(err) {
     return [k, text];
   }));
 }
+
+/** An order for later: "ven. 12:30", or null. It counts as waiting from the time to begin it. */
+export const laterText = (o) => (o.scheduled ? `${new Date(o.scheduled.for).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'short' })} ${fmtTime(o.scheduled.for)}` : null);
+export const waitsSince = (o, at) => (o.scheduled?.start > at ? o.scheduled.start : at);
+export const tooEarly = (o) => !!o.scheduled && Date.parse(o.scheduled.start) > Date.now();
 
 /** Where an order goes: its table, or delivery, or takeaway with who it is for (the guest's table, or a name). */
 export function placeOf(o) {

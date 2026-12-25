@@ -8,21 +8,29 @@
 //   nightclub   no kitchen, no delivery or online orders: everything is made at the bar. VIP
 //               tables, bottle service, events and bookings for a night. Guests still order
 //               from their table's QR code.
+//   hotel       its own module (src/modules/hotel.js): rooms, stays, housekeeping. No tables, no kitchen.
 
 /** Products made behind the bar; everything else goes to the kitchen. */
 export const DRINK_KINDS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
 
 export function venueType(c) {
-  if (['restaurant', 'bar', 'lounge', 'nightclub'].includes(c?.establishmentType)) return c.establishmentType;
+  if (['restaurant', 'bar', 'lounge', 'nightclub', 'hotel'].includes(c?.establishmentType)) return c.establishmentType;
   return (c?.modules || []).includes('restaurant') ? 'restaurant' : 'bar';
 }
 
 export function venueProfile(c) {
   const type = venueType(c);
   if (type === 'nightclub') return { type, kitchen: false, delivery: false, online: false, events: true };
+  if (type === 'hotel') return { type, kitchen: false, delivery: false, online: false, events: false };
   if (type === 'restaurant') return { type, kitchen: true, delivery: true, online: true, events: false };
   return { type, kitchen: c.kitchen ?? type === 'lounge', delivery: true, online: true, events: true };
 }
+
+/**
+ * A nightclub can keep its prices for the guests who are there: from afar (the Sika app, its public
+ * page) the menu then comes without them. At a scanned table they always show, since guests order.
+ */
+export const pricesKept = (c) => venueType(c) === 'nightclub' && c.remotePrices === false;
 
 /** Where an item is prepared: the venue's choice on the product, else by its type. No kitchen: the bar. */
 export function stationFor(company, product) {

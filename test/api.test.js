@@ -226,6 +226,7 @@ test('following the stock from the product: created, linked, updated, and shown 
   await call('PUT', `${P}/${made.body.id}`, { token: owner, body: { name: 'Vin de palme frais' } });
   assert.equal((await stockOf()).qty, 4);
   await call('PUT', `${P}/${made.body.id}`, { token: owner, body: { stockQty: 20 } });
+  assert.equal((await stockOf()).fullQty, 20); // the gauge starts again from the last refill
   assert.equal((await stockOf()).qty, 20);
   // Cancelled: the bottles come back.
   assert.equal((await call('POST', `/api/m/restaurant/orders/${sold.body.id}/cancel`, { token: owner, body: { reason: 'mistake' } })).status, 200);
@@ -1051,6 +1052,13 @@ test('deliveries: phone and address required, fee on the bill, rider and status 
   const run = (body) => call('PATCH', `/api/m/restaurant/orders/${early.body.id}/delivery`, { token: waiter, body });
   const someone = store.listUsers(early.body.companyId)[0];
   assert.equal((await run({ driverId: someone.id })).body.delivery.driver, someone.name);
+  // A rider only written in the team (no account) is in the list too, and can be given the run.
+  const serge = (await call('POST', '/api/m/restaurant/staff', { token: owner, body: { name: 'Serge', role: 'driver', active: true } })).body;
+  const cook = (await call('POST', '/api/m/restaurant/staff', { token: owner, body: { name: 'Mado', role: 'cook', active: true } })).body;
+  assert.deepEqual((await call('GET', '/api/m/restaurant/riders', { token: waiter })).body.filter((x) => ['Serge', 'Mado'].includes(x.name)).map((x) => x.id), [serge.id]);
+  const given = (await run({ driverId: serge.id })).body.delivery;
+  assert.deepEqual([given.driverId, given.driver], [serge.id, 'Serge']);
+  assert.equal((await run({ driverId: cook.id })).status, 400);
   assert.equal((await run({ status: 'on_the_way' })).body.delivery.status, 'on_the_way');
   const handed = (await run({ status: 'delivered' })).body;
   assert.deepEqual([handed.status, handed.delivery.status, handed.paidAmount], ['paid', 'delivered', closed.total]);
@@ -1122,6 +1130,7 @@ test('premium: detailed comparison, forecasts and monthly review with advice', a
   const r = await call('GET', `/api/m/restaurant/monthly-review?month=${month}`, { token: owner });
   assert.equal(r.status, 200);
   assert.ok(r.body.orders > 0);
+  assert.equal((await call('GET', '/api/m/restaurant/monthly-review', { token: owner })).body.month, month); // opens on the current month
   assert.ok(r.body.advice.length > 0);
   assert.ok(r.body.advice.every((a) => a.fr && a.en && a.level));
   assert.equal((await call('GET', '/api/m/restaurant/forecast', { token: waiter })).status, 403);
@@ -1703,7 +1712,7 @@ test('online ordering: public page by address, takeaway, prepaid delivery held f
   const tb = (await call('POST', '/api/m/restaurant/tables', { token: tk, body: { name: 'T9', seats: 2 } })).body;
   const qrKey = (await call('GET', '/api/m/restaurant/qr-codes', { token: tk })).body.find((x) => x.id === tb.id).key;
   const tmenu = (await call('GET', `${api}/menu?table=${qrKey}`)).body;
-  assert.deepEqual(tmenu.tableModes, { takeaway: true, delivery: true });
+  assert.deepEqual(tmenu.tableModes, { takeaway: true }); // in the venue: no home delivery offered
   const pack = await call('POST', `${api}/order`, { body: { mode: 'takeaway', tableId: qrKey, payment: 'counter', clientKey: key('f'), items: [{ productId: water, qty: 1 }] } });
   assert.equal(pack.status, 201);
   assert.equal(pack.body.batch.mode, 'takeaway');
@@ -1895,12 +1904,27 @@ test('riders: a ready run goes first to the nearest rider on duty, then to all; 
   assert.equal((await call('PATCH', `/api/m/restaurant/orders/${oid}/delivery`, { token: far, body: { take: true } })).body.delivery.driver, 'Far Rider');
   assert.equal((await call('PATCH', `/api/m/restaurant/orders/${oid}/delivery`, { token: near, body: { take: true } })).body.error.code, 'already_taken');
 
+  // The guest follows the order in the notifications: one per step, then silently as the rider gets nearer.
+  const news = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { if (!String(url).startsWith('https://fcm.googleapis.com/')) return realFetch(url, opts); news.push(String(url)); return new Response(null, { status: 201 }); };
+  const phone = { endpoint: 'https://fcm.googleapis.com/fcm/send/guest', keys: { p256dh: Buffer.concat([Buffer.from([4]), (await import('node:crypto')).createECDH('prime256v1').generateKeys().subarray(1)]).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') }, path: '/r/chez/suivi' };
+  const follow = `${api}/track/${placed.body.trackingKey}/follow`;
+  assert.equal((await call('POST', follow, { body: { ...phone, endpoint: 'https://evil.example.com/x' } })).status, 400);
+  assert.equal((await call('POST', follow, { body: { ...phone, path: '//evil.example.com' } })).status, 400);
+  assert.equal((await call('POST', `${api}/track/${'z'.repeat(32)}/follow`, { body: phone })).status, 404);
+  assert.equal((await call('POST', follow, { body: phone })).status, 200);
+  assert.equal(Buffer.from((await call('GET', `${api}/push-key`)).body.publicKey, 'base64url').length, 65);
+  const said = async () => { await new Promise((r) => setTimeout(r, 40)); return news.splice(0).length; };
+
   // On the way: the guest sees where their rider is, and only then.
   const track = placed.body.trackingKey;
   let guest = (await call('GET', `${api}/track/${track}`)).body;
   assert.equal(guest.delivery.riderAt, null);
   await call('PATCH', `/api/m/restaurant/orders/${oid}/delivery`, { token: far, body: { status: 'on_the_way' } });
+  assert.equal(await said(), 1, 'on the way');
   await call('POST', '/api/m/restaurant/rider/position', { token: far, body: { lat: venue.lat - 0.008, lng: venue.lng + 0.006 } });
+  assert.equal(await said(), 0, 'no second one within the minute');
   guest = (await call('GET', `${api}/track/${track}`)).body;
   assert.deepEqual([guest.delivery.riderAt.lat, guest.delivery.riderAt.lng], [venue.lat - 0.008, venue.lng + 0.006]);
   assert.deepEqual(guest.delivery.location, point);
@@ -1911,6 +1935,9 @@ test('riders: a ready run goes first to the nearest rider on duty, then to all; 
   await call('PATCH', `/api/m/restaurant/orders/${oid}/delivery`, { token: far, body: { status: 'delivered' } });
   guest = (await call('GET', `${api}/track/${track}`)).body;
   assert.equal(guest.delivery.riderAt, null);
+  assert.equal(await said(), 1, 'delivered');
+  assert.equal((await call('POST', follow, { body: phone })).status, 409);
+  globalThis.fetch = realFetch;
   assert.equal((await call('GET', `/api/m/restaurant/orders/${oid}`, { token: tk })).body.delivery.riderAt, undefined);
 
   // No rider on duty with a position: the run is for everyone at once.
@@ -2349,6 +2376,17 @@ test('online ordering: offered from a table QR code too; unpaid prepaid orders e
   assert.equal((await call('GET', `${api}/track/${ta.body.trackingKey}`)).body.status, 'received');
 });
 
+
+test('QR codes: the public link pasted as their address still gives codes that open', async () => {
+  const pasted = await call('PUT', '/api/company', { token: owner, body: { publicUrl: 'https://mon-mac.example.net/r/le-mbongui/' } });
+  assert.equal(pasted.body.publicUrl, 'https://mon-mac.example.net');
+  assert.equal((await call('PUT', '/api/company', { token: owner, body: { publicUrl: 'https://example.net/sika' } })).body.publicUrl, 'https://example.net/sika');
+  await call('PUT', '/api/company', { token: owner, body: { publicUrl: '' } });
+  const code = '/t/restaurant/00000000-0000-4000-8000-000000000000/mgxGLRWgN5YbFIQStsxzX';
+  const r = await fetch(`${base}/r/le-mbongui${code}`, { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), code);
+});
 
 test('table QR codes use a plain path that opens the app (nothing after "#" to lose)', async () => {
   const cid = '6d1158ca-ff99-49e6-9b6e-02d3a6478041';

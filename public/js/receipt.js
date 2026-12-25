@@ -24,7 +24,7 @@ export const receiptSettings = (company) => ({
   drawer: company?.receipt?.drawer !== false,
 });
 
-const payLabel = (p) => p.provider ? (PROVIDER[p.provider] || p.provider) : lbl(METHOD_LABEL[p.method]) || p.method;
+const payLabel = (p) => p.provider ? (PROVIDER[p.provider] || p.provider) : `${lbl(METHOD_LABEL[p.method]) || p.method}${p.room ? ` ${p.room}` : ''}`;
 
 /** Receipt data from a full invoice (order paid in full). */
 export function invoiceReceipt(inv) {
@@ -39,6 +39,8 @@ export function invoiceReceipt(inv) {
     subtotal: inv.subtotal, tax: inv.tax, taxRate: inv.taxRate, total: inv.total,
     payments: (inv.payments || []).map((p) => ({ label: payLabel(p), amount: p.amount, reference: p.reference })),
     change: inv.change || 0,
+    // A hotel's: what the guest had at its restaurant, invoiced there and paid here.
+    ...(inv.venues?.length ? { also: inv.venues.map((x) => ({ label: `${x.name} ${x.number}`, amount: x.amount })), toPay: inv.toPay } : {}),
   };
 }
 
@@ -161,6 +163,7 @@ ${r.lines.length ? `<hr>${r.lines.map((l) => `<div class="row line"><span><span 
 <hr>
 ${cut(r)}${r.subtotal !== undefined && r.tax ? row(t('Sous-total HT', 'Subtotal'), esc(fmtMoney(r.subtotal)), 'small') + row(`${t('TVA', 'Tax')} ${esc(r.taxRate || 0)} %`, esc(fmtMoney(r.tax)), 'small') : ''}
 ${row(r.remaining !== undefined ? t('Payé', 'Paid') : t('TOTAL', 'TOTAL'), esc(fmtMoney(r.total)), 'total')}
+${(r.also || []).map((x) => row(esc(x.label), esc(fmtMoney(x.amount)))).join('')}${r.also ? row(t('À payer', 'To pay'), `<b>${esc(fmtMoney(r.toPay))}</b>`) : ''}
 ${r.payments.map((p) => row(esc(p.label), esc(fmtMoney(p.amount)), 'small') + (p.reference ? row(t('Réf.', 'Ref.'), `<span class="ref">${esc(p.reference)}</span>`, 'small') : '')).join('')}
 ${r.change > 0 ? row(t('Rendu monnaie', 'Change'), esc(fmtMoney(r.change)), 'small') : ''}
 ${r.remaining !== undefined ? row(t('Reste à payer', 'Balance due'), `<b>${esc(fmtMoney(r.remaining))}</b>`) : ''}

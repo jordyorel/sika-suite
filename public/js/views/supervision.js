@@ -2,6 +2,7 @@
 // The figures come from src/supervision.js; the bell lets each manager choose their alerts.
 import { get, put, state, t, lbl, fmtMoney, fmtNum, fmtTime, unitLabel, elapsed, ROLE_LABEL } from '../core.js';
 import { h, icon, loading, empty, clear, openModal, toastError } from '../ui.js';
+import { hero, facts, columns } from './figures.js';
 import { pushStatus, togglePush } from '../push.js';
 import { jobName } from './team.js';
 
@@ -11,7 +12,8 @@ const FEW_MOVES = 5;
 const nameIsNumber = (name) => /^(table|t)?\s*\d+$/i.test(name.trim());
 const shortName = (name) => name.replace(/^table\s+/i, '');
 /** "La table 7", or the name the venue gave: "Terrasse 2". */
-const theTable = (name) => (nameIsNumber(name) ? t(`La table ${name.replace(/\D/g, '')}`, `Table ${name.replace(/\D/g, '')}`) : name);
+const isHotel = () => state.meta?.company?.profile?.type === 'hotel';
+const theTable = (name) => (isHotel() ? t(`La chambre ${name}`, `Room ${name}`) : nameIsNumber(name) ? t(`La table ${name.replace(/\D/g, '')}`, `Table ${name.replace(/\D/g, '')}`) : name);
 const plural = (n, one, many) => (n > 1 ? many : one);
 const placeOf = (o) => o.table || [o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'), (o.type !== 'delivery' && o.from) || o.name].filter(Boolean).join(' · ');
 
@@ -30,7 +32,7 @@ export async function supervisionPage({ content, ctl, company }) {
   bar?.querySelector(':scope > .gap')?.append(h('button', { class: 'icon-btn sup-bell', type: 'button', 'aria-label': t('Choisir mes alertes', 'Choose my alerts'), title: t('Choisir mes alertes', 'Choose my alerts'), onclick: () => data && alertsSheet() }, icon('bell')));
 
   const [money, watch, room, team, moves] = ['money', 'watch', 'room', 'team', 'moves'].map((k) => h('section', { class: `sup-${k}` }));
-  const page = h('div', { class: 'sup' }, h('div', { class: 'sup-main' }, money, room, moves), h('div', { class: 'sup-side' }, watch, team));
+  const page = h('div', { class: 'sup' }, money, h('div', { class: 'sup-main' }, room, moves), h('div', { class: 'sup-side' }, watch, team));
   const host = h('div', {}, loading());
   content.append(host);
 
@@ -60,18 +62,23 @@ export async function supervisionPage({ content, ctl, company }) {
     const day = at.toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'long' });
     const time = fmtTime(data.generatedAt);
     const diff = lastWeek ? Math.round(((today - lastWeek) / lastWeek) * 100) : null;
-    const versus = diff === null ? null
-      : diff === 0 ? t(`Comme ${day} dernier à ${time}`, `Same as last ${day} at ${time}`)
-        : diff > 0 ? t(`${fmtNum(diff)} % de plus que ${day} dernier à ${time}`, `${fmtNum(diff)}% more than last ${day} at ${time}`)
-          : t(`${fmtNum(-diff)} % de moins que ${day} dernier à ${time}`, `${fmtNum(-diff)}% less than last ${day} at ${time}`);
-    clear(money).append(
-      h('div', { class: 'sup-day' }, h('span', {}, t('Encaissé aujourd’hui', 'Collected today')), amount(today), versus ? h('span', {}, versus) : null),
-      h('div', { class: 'sup-open' }, h('span', {}, t('Encore sur les tables', 'Still on the tables')), h('b', {}, fmtMoney(onTables))));
-  }
-  /** The figure large, its currency small beside it. */
-  function amount(n) {
-    const [, num, cur] = fmtMoney(n).match(/^(.*\d)\s*(\D*)$/) || [null, fmtMoney(n), ''];
-    return h('strong', {}, num, cur ? h('small', {}, ` ${cur}`) : null);
+    const { count, hours } = data.takings;
+    // From the first sale of the service to now.
+    const start = hours.findIndex((x) => x.total > 0);
+    const now = (at.getHours() + 18) % 24; // the service starts at 6 a.m.
+    const from = Math.max(0, Math.min(start < 0 ? now : start, now) - 1);
+    const span = hours.slice(Math.min(from, Math.max(0, now - 5)), now + 1);
+    const taken = data.tables.filter((x) => x.state !== 'free').length;
+    clear(money).append(hero({
+      label: t('Encaissé aujourd’hui', 'Collected today'), value: fmtMoney(today), trend: diff,
+      note: lastWeek ? t(`par rapport à ${day} dernier à ${time}`, `against last ${day} at ${time}`) : null,
+      side: [{ label: isHotel() ? t('Reste à payer sur place', 'Still due in house') : t('Encore sur les tables', 'Still on the tables'), value: fmtMoney(onTables) }, { label: t('Factures', 'Invoices'), value: count }, { label: t('Panier moyen', 'Average ticket'), value: fmtMoney(count ? Math.round(today / count) : 0) }],
+      chart: start < 0 ? null : columns(span.map((x) => ({ label: t(`${x.hour} h`, `${x.hour}:00`), title: t(`De ${x.hour} h à ${(x.hour + 1) % 24} h`, `${x.hour}:00 to ${(x.hour + 1) % 24}:00`), value: x.total })), { light: true, height: 130 }),
+    }), facts([
+      { icon: isHotel() ? 'bed' : 'table', label: isHotel() ? t('Chambres occupées', 'Rooms taken') : t('Tables occupées', 'Tables taken'), value: t(`${taken} sur ${data.tables.length}`, `${taken} of ${data.tables.length}`), share: data.tables.length ? taken / data.tables.length : 0 },
+      { icon: 'cash', label: t('À encaisser', 'To collect'), value: data.tables.filter((x) => x.state === 'pay').length },
+      isHotel() ? null : { icon: 'clock', label: t('En retard', 'Late'), value: data.tables.filter((x) => x.state === 'late').length + data.away.length, alert: data.tables.some((x) => x.state === 'late') || data.away.length > 0 },
+      isHotel() ? null : { icon: 'box', label: t('Stock bas', 'Low stock'), value: data.lowStock.length, alert: data.lowStock.length > 0 }]));
   }
 
   function drawWatch() {
@@ -91,10 +98,10 @@ export async function supervisionPage({ content, ctl, company }) {
     const pay = data.tables.filter((x) => x.state === 'pay');
     if (pay.length) {
       const sum = pay.reduce((s, x) => s + x.due, 0);
-      row('cash', pay.length === 1 ? t(`${theTable(pay[0].name)} est à encaisser`, `${theTable(pay[0].name)} is ready to pay`) : t(`${pay.length} tables à encaisser`, `${pay.length} tables ready to pay`),
-        `${pay.length > 1 && pay.length < 5 ? `${pay.every((x) => nameIsNumber(x.name)) ? 'Tables ' : ''}${pay.map((x) => shortName(x.name)).join(', ')} · ` : ''}${fmtMoney(sum)}`,
+      row('cash', pay.length === 1 ? t(`${theTable(pay[0].name)} est à encaisser`, `${theTable(pay[0].name)} is ready to pay`) : (isHotel() ? t(`${pay.length} chambres à encaisser`, `${pay.length} rooms ready to pay`) : t(`${pay.length} tables à encaisser`, `${pay.length} tables ready to pay`)),
+        `${pay.length > 1 && pay.length < 5 ? `${pay.every((x) => nameIsNumber(x.name)) ? (isHotel() ? t('Chambres ', 'Rooms ') : 'Tables ') : ''}${pay.map((x) => shortName(x.name)).join(', ')} · ` : ''}${fmtMoney(sum)}`,
         pay.length === 1 ? () => tableSheet(pay[0])
-          : () => listSheet(t(`${pay.length} tables à encaisser`, `${pay.length} tables ready to pay`), t('Tout est servi, reste à encaisser', 'All served, still to pay'), pay.map((x) => [x.name, fmtMoney(x.due)]), t('Ouvrir la caisse', 'Open the till'), to('cashier'), fmtMoney(sum)));
+          : () => listSheet(isHotel() ? t(`${pay.length} chambres à encaisser`, `${pay.length} rooms ready to pay`) : t(`${pay.length} tables à encaisser`, `${pay.length} tables ready to pay`), isHotel() ? t('Départ aujourd’hui, reste à encaisser', 'Leaving today, still to pay') : t('Tout est servi, reste à encaisser', 'All served, still to pay'), pay.map((x) => [x.name, fmtMoney(x.due)]), t('Ouvrir la caisse', 'Open the till'), to('cashier'), fmtMoney(sum)));
     }
     if (data.momo.length) {
       const n = data.momo.length;
@@ -120,15 +127,16 @@ export async function supervisionPage({ content, ctl, company }) {
       late: (x) => elapsed(x.since), pay: () => t('À encaisser', 'To pay'),
     };
     const tile = (x) => {
-      const kids = [h('b', { class: shortName(x.name).length > 4 ? 'long' : null }, shortName(x.name)), h('span', {}, SAY[x.state](x))];
+      const kids = [h('b', { class: shortName(x.name).length > 4 ? 'long' : null }, shortName(x.name)), h('span', {}, SAY[x.state](x)), x.vip ? h('em', {}, 'VIP') : null];
       const label = `${x.name}, ${SAY[x.state](x)}`;
       return x.state === 'free' ? h('div', { class: 'sup-table free' }, ...kids)
         : h('button', { class: `sup-table ${x.state}`, type: 'button', 'aria-label': label, onclick: () => tableSheet(x) }, ...kids);
     };
     clear(room).append(
-      h('div', { class: 'sup-title' }, h('h2', {}, t('La salle', 'The room')), list.length ? h('span', {}, t(`${busy} ${plural(busy, 'table', 'tables')} sur ${list.length} ${plural(busy, 'occupée', 'occupées')}`, `${busy} of ${list.length} tables taken`)) : null),
-      list.length ? h('div', { class: 'sup-tables' }, ...list.map(tile))
-        : h('div', { class: 'sup-card' }, h('p', { class: 'sup-none' }, t('Aucune table pour le moment.', 'No table yet.'))));
+      h('div', { class: 'sup-title' }, h('h2', {}, isHotel() ? t('Les chambres', 'The rooms') : t('La salle', 'The room')), list.length ? h('span', {}, isHotel() ? t(`${busy} sur ${list.length} ${plural(busy, 'occupée', 'occupées')}`, `${busy} of ${list.length} taken`) : t(`${busy} ${plural(busy, 'table', 'tables')} sur ${list.length} ${plural(busy, 'occupée', 'occupées')}`, `${busy} of ${list.length} tables taken`)) : null),
+      list.length ? h('div', { class: 'sup-card sup-room-card' }, h('div', { class: 'sup-tables' }, ...list.map(tile)),
+        h('div', { class: 'sup-legend' }, ...[['late', t('En retard', 'Late')], ['pay', t('À encaisser', 'To collect')], ['busy', t('Occupée', 'Taken')], ['free', t('Libre', 'Free')]].filter(([k]) => list.some((x) => (k === 'busy' ? ['busy', 'paid', 'guest'].includes(x.state) : x.state === k))).map(([k, name]) => h('span', {}, h('i', { class: k }), name))))
+        : h('div', { class: 'sup-card' }, h('p', { class: 'sup-none' }, isHotel() ? t('Aucune chambre pour le moment.', 'No room yet.') : t('Aucune table pour le moment.', 'No table yet.'))));
   }
 
   function drawTeam() {
@@ -147,13 +155,16 @@ export async function supervisionPage({ content, ctl, company }) {
       discount: t('Remise', 'Discount'), offered: t('Offert', 'Free item'), discountRemoved: t('Remise enlevée', 'Discount taken off'), handedOver: t('Commande donnée', 'Order handed over'),
       pinBlocked: t('Code bloqué', 'Code blocked'), unverified: t('Code non vérifié', 'Code not verified'),
     };
+    const MARK = { guest: 'qr', order: 'receipt', added: 'plus', paid: 'cash', partial: 'cash', momo: 'mobile', cancelled: 'close', itemCancelled: 'close', refunded: 'cash', discount: 'tag', offered: 'heart', discountRemoved: 'tag', handedOver: 'users', pinBlocked: 'lock', unverified: 'lock' };
+    const MONEY_IN = ['paid', 'partial', 'momo'];
     const ALERT = ['cancelled', 'itemCancelled', 'refunded', 'pinBlocked', 'unverified'];
     const who = (m) => [m.kind === 'pinBlocked' ? '' : placeOf(m), m.item, m.kind === 'guest' ? (m.table ? m.name : '') || t('par le client', 'by the guest') : m.by ? t(`par ${m.by}`, `by ${m.by}`) : ''].filter(Boolean).join(', ');
     // A guest's order placed from the online page did not come from a table's QR.
     const what = (m) => (m.kind === 'guest' && !m.table ? t('Commande en ligne', 'Online order') : WHAT[m.kind]);
     const list = allMoves ? data.moves : data.moves.slice(0, FEW_MOVES);
     clear(moves).append(h('h2', {}, t('Derniers mouvements', 'Latest moves')), h('div', { class: 'sup-card' }, ...(list.length ? list.map((m) => h('div', { class: `sup-move${ALERT.includes(m.kind) ? ' lost' : ''}` },
-      h('time', {}, fmtTime(m.at)), h('span', { class: 'sup-txt' }, h('b', {}, what(m)), h('small', {}, who(m))), m.amount ? h('b', { class: 'sup-sum' }, fmtMoney(m.amount)) : null))
+      h('span', { class: `sup-ico${MONEY_IN.includes(m.kind) ? ' in' : ''}` }, icon(MARK[m.kind] || 'receipt')), h('span', { class: 'sup-txt' }, h('b', {}, what(m)), h('small', {}, who(m))),
+      h('span', { class: 'sup-end' }, m.amount ? h('b', { class: 'sup-sum' }, `${MONEY_IN.includes(m.kind) ? '+ ' : ''}${fmtMoney(m.amount)}`) : null, h('time', {}, fmtTime(m.at)))))
       : [h('p', { class: 'sup-none' }, t('Rien pour l’instant aujourd’hui.', 'Nothing yet today.'))]),
     data.moves.length > FEW_MOVES ? h('button', { class: 'sup-more', type: 'button', onclick: () => { allMoves = !allMoves; drawMoves(); } }, allMoves ? t('Voir moins', 'Show less') : t('Tout voir', 'See all')) : null));
   }
@@ -186,11 +197,12 @@ export async function supervisionPage({ content, ctl, company }) {
   function tableSheet(x) {
     const o = x.orders.find((y) => y.open) || x.orders[0];
     const sub = x.state === 'late' ? lateText(x.since, x.waiting, x.orders)
+      : isHotel() ? t(`${o.by}, arrivé à ${fmtTime(o.openedAt)}`, `${o.by}, arrived at ${fmtTime(o.openedAt)}`)
       : x.state === 'pay' ? t('Tout est servi, reste à encaisser', 'All served, still to pay')
         : x.state === 'paid' ? t('Déjà payée, il reste des articles à servir', 'Already paid, some items are still to serve')
           : x.state === 'guest' ? t('Un client est à table, sans commande pour l’instant.', 'A guest is at the table, no order yet.')
             : o.by ? t(`Prise par ${o.by} à ${fmtTime(o.openedAt)}`, `Taken by ${o.by} at ${fmtTime(o.openedAt)}`) : t(`Ouverte à ${fmtTime(o.openedAt)}`, `Opened at ${fmtTime(o.openedAt)}`);
-    sheet(nameIsNumber(x.name) ? `Table ${x.name.replace(/\D/g, '')}` : x.name, sub, orderLines(x.orders), x.state === 'guest' ? null : t('Ouvrir la commande', 'Open the order'), to(`pos?table=${x.id}`));
+    sheet(isHotel() ? theTable(x.name) : nameIsNumber(x.name) ? `Table ${x.name.replace(/\D/g, '')}` : x.name, sub, orderLines(x.orders), x.state === 'guest' ? null : isHotel() ? t('Ouvrir les séjours', 'Open the stays') : t('Ouvrir la commande', 'Open the order'), to(isHotel() ? 'stays?when=inhouse' : `pos?table=${x.id}`));
   }
   function awaySheet(x) {
     const n = x.order.items.filter((i) => i.status === 'new').reduce((s, i) => s + i.qty, 0);

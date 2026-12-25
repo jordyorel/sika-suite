@@ -130,7 +130,7 @@ export async function appearancePage({ content, company, refreshMeta, query }) {
   const mini = (th) => {
     const { vars } = themeVars(th);
     const r = RADII[th.radius] || RADII.soft;
-    return h('span', { class: 'mg-mini', style: { background: th.background, backgroundImage: vars['--qr-pattern'] } },
+    return h('span', { class: 'mg-mini', style: { background: vars['--qr-bg'], backgroundImage: vars['--qr-pattern'] } },
       h('img', { src: cover, alt: '' }),
       h('b', { style: { color: vars['--ink'], fontFamily: vars['--qr-title-font'] } }, company.name),
       h('small', { style: { color: vars['--muted'] } }, company.hours || company.address || t('Votre établissement', 'Your venue')),
@@ -183,7 +183,7 @@ export async function appearancePage({ content, company, refreshMeta, query }) {
   const modeSeg = h('div');
   modeSeg.refresh = () => clear(modeSeg).append(segmented([['light', t('Clair', 'Light')], ['dark', t('Sombre', 'Dark')]],
     isDark(theme.background) ? 'dark' : 'light', (v) => {
-      theme.background = v === 'dark' ? '#121212' : '#f6f5f9';
+      theme.background = v === 'dark' ? '#24262d' : '#f6f5f9';
       colors.background.set(theme.background); drawShapes(); adjusted();
     }, t('Mode', 'Mode')));
 

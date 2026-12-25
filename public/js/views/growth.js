@@ -1,10 +1,11 @@
 // Pro screens: margins per dish, deliveries, customer list and SMS promotions.
-import { get, post, patch, put, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay } from '../core.js';
-import { h, icon, pageHead, kpi, kpiValue, dateRange, badge, empty, loading, openModal, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
+import { get, post, patch, put, t, lbl, unitLabel, fmtMoney, fmtDate, fmtDateTime, fmtTime, elapsed, waitsSince, tooEarly, serviceDay } from '../core.js';
+import { h, icon, pageHead, kpi, dateRange, cardHead, badge, laterBadge, empty, loading, openModal, toast, toastError, clear, table, download, csvEscape } from '../ui.js';
 import { canUse } from './nav.js';
-import { openPayment, openRefund, canRefund } from './hospitality.js';
+import { openPayment, openRefund, canRefund, rankList } from './hospitality.js';
 import { segmented } from './appearance.js';
 import { saveBar, phoneFrame, phoneEmpty } from './manage-parts.js';
+import { hero, facts, columns, monthNav, monthName, dayMonth, longDay, daysBetween } from './figures.js';
 import { venuePicker, routeButton, fmtKm } from '../map.js';
 
 const apiBase = (mod) => `/api/m/${mod.id}`;
@@ -21,10 +22,12 @@ export function periodPicker(onChange, { fromDays = -29 } = {}) {
   const from = h('input', { type: 'date', 'aria-label': t('Du', 'From'), value: serviceDay(fromDays) });
   const to = h('input', { type: 'date', 'aria-label': t('Au', 'To'), value: serviceDay(0) });
   const presets = [[t('7 jours', '7 days'), -6], [t('30 jours', '30 days'), -29], [t('90 jours', '90 days'), -89], [t('Ce mois', 'This month'), null]];
+  const range = dateRange(from, to, () => { segs.forEach((x) => x.classList.remove('on')); onChange(); });
   const segs = presets.map(([label, a]) => {
     const el = h('button', { class: `seg${a === fromDays ? ' on' : ''}`, type: 'button', onclick: () => {
       from.value = a === null ? `${serviceDay().slice(0, 7)}-01` : serviceDay(a);
       to.value = serviceDay(0);
+      range.update();
       segs.forEach((x) => x.classList.toggle('on', x === el));
       onChange();
     } }, label);
@@ -32,7 +35,7 @@ export function periodPicker(onChange, { fromDays = -29 } = {}) {
   });
   const node = h('div', { class: 'toolbar' },
     h('div', { class: 'segmented' }, ...segs),
-    dateRange(from, to, () => { segs.forEach((x) => x.classList.remove('on')); onChange(); }));
+    range);
   return { node, get from() { return from.value; }, get to() { return to.value; } };
 }
 
@@ -62,20 +65,18 @@ async function margins(ctx) {
       current = await get(`${apiBase(mod)}/margins?from=${period.from}&to=${period.to}`);
       const r = current;
       const tone = (p) => (p == null ? 'grey' : p < 30 ? 'danger' : p < 55 ? 'warn' : 'ok');
-      // The gross margin leads, with its rate; sales and ingredient cost side by side under it.
-      const hero = kpi({ label: t('Marge brute', 'Gross margin'), value: fmtMoney(r.totals.margin), iconName: 'wallet' });
-      if (r.totals.marginPct != null) hero.append(h('div', { class: 'hero-trend' }, h('span', { class: 'chip-trend up' }, pct(r.totals.marginPct)), h('span', {}, t('de marge sur les ventes', 'margin on sales'))));
       clear(out).append(
-        h('div', { class: 'kpis report-kpis report-kpis-2' },
-          hero,
-          kpi({ label: t('Ventes (plats chiffrés)', 'Sales (costed dishes)'), value: fmtMoney(r.totals.revenue), iconName: 'cash' }),
-          kpi({ label: t('Coût des ingrédients', 'Ingredient cost'), value: fmtMoney(r.totals.cost), iconName: 'box' })),
+        hero({
+          label: t('Marge brute', 'Gross margin'), value: fmtMoney(r.totals.margin),
+          note: r.totals.marginPct == null ? null : t(`${pct(r.totals.marginPct)} de marge sur les ventes`, `${pct(r.totals.marginPct)} margin on sales`),
+          side: [{ label: t('Ventes (plats chiffrés)', 'Sales (costed dishes)'), value: fmtMoney(r.totals.revenue) }, { label: t('Coût des ingrédients', 'Ingredient cost'), value: fmtMoney(r.totals.cost) }],
+        }),
         r.missingCost ? h('a', { class: 'notice notice-link', href: `#/app/${mod.id}/products` }, icon('bell'), h('span', {},
           h('b', {}, t(`${r.missingCost} produit${r.missingCost > 1 ? 's' : ''} sans coût. `, `${r.missingCost} product${r.missingCost > 1 ? 's' : ''} without cost. `)),
-          t('Indiquez leur coût de revient dans Produits & prix pour voir leur marge.', 'Enter their cost in Products & prices to see their margin.')),
+          t('Ajoutez leur coût de revient.', 'Add their cost.')),
           h('span', { class: 'notice-go' }, '›')) : null,
         // Phone: one short block per dish. Computer: the full table.
-        h('div', { class: 'card only-narrow' }, h('div', { class: 'card-head' }, h('h3', {}, t('Par plat', 'Per dish'))),
+        h('div', { class: 'card only-narrow' }, cardHead('tag', t('Par plat', 'Per dish')),
           r.products.length ? marginList(r.products, tone) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'chart')),
         h('div', { class: 'card only-wide' }, table([
           { label: t('Produit', 'Product'), render: (p) => p.name },
@@ -85,9 +86,7 @@ async function margins(ctx) {
           { label: t('Taux', 'Rate'), className: 'right', render: (p) => badge(pct(p.marginPct), tone(p.marginPct)) },
           { label: t('Vendus', 'Sold'), className: 'right', render: (p) => p.qty },
           { label: t('Marge totale', 'Total margin'), className: 'right', render: (p) => (p.margin == null ? '—' : h('b', {}, fmtMoney(p.margin))) },
-        ], r.products)),
-        h('p', { class: 'muted small' }, t('Coût d’une portion = coût unitaire de l’article de stock lié × quantité utilisée, sinon le coût saisi sur le produit. Les ventes gardent le coût du jour où elles ont eu lieu.',
-          'Cost of a serving = unit cost of the linked stock item × quantity used, otherwise the cost typed on the product. Sales keep the cost of the day they happened.')));
+        ], r.products)));
     } catch (err) { toastError(err); }
   }
 
@@ -127,6 +126,7 @@ async function deliveries(ctx) {
 
   // While a rider is being picked or a name typed, the list is not drawn again under the finger.
   let picking = 0;
+  const typed = new Map(); // names being typed (order → text): kept when the list is drawn again
   const busy = () => list.contains(document.activeElement) && document.activeElement.matches('select, input') && Date.now() - picking < 60e3;
   async function refresh() {
     try {
@@ -134,9 +134,13 @@ async function deliveries(ctx) {
       if (busy()) return;
       const open = rows.filter((o) => o.status !== 'cancelled' && !['delivered', 'cancelled'].includes(o.delivery?.status));
       const done = rows.filter((o) => !open.includes(o));
+      const kept = new Set([...list.querySelectorAll('.run-items[open]')].map((x) => x.closest('article').dataset.id)); // unfolded by hand: stay so
+      const stage = (o) => (o.delivery?.status === 'on_the_way' ? 2 : !o.awaitingPayment && o.items.every((i) => ['ready', 'served', 'cancelled'].includes(i.status)) ? 1 : 0);
+      const n = [0, 1, 2].map((k) => open.filter((o) => stage(o) === k).length);
       clear(list).append(
-        open.length ? h('div', { class: 'delivery-grid' }, ...open.map(card)) : empty(rider ? t('Aucune course pour le moment.', 'No run for now.') : t('Aucune livraison en cours.', 'No delivery in progress.'), 'scooter'),
-        done.length ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Livrées récemment', 'Recently delivered'))),
+        open.length && !rider ? h('div', { class: 'run-count' }, ...[t('En cuisine', 'In the kitchen'), t('Prêtes à partir', 'Ready to go'), t('En route', 'On the way')].map((x, i) => h('div', {}, h('b', {}, String(n[i])), h('small', {}, x)))) : '',
+        open.length ? h('div', { class: 'delivery-grid' }, ...open.map((o) => { const el = card(o); el.dataset.id = o.id; if (kept.has(o.id)) el.querySelector('.run-items').open = true; return el; })) : empty(rider ? t('Aucune course pour le moment.', 'No run for now.') : t('Aucune livraison en cours.', 'No delivery in progress.'), 'scooter'),
+        done.length ? h('div', { class: 'card' }, cardHead('check', t('Livrées récemment', 'Recently delivered')),
           table([
             { label: t('Commande', 'Order'), render: (o) => o.number },
             { label: t('Client', 'Customer'), render: (o) => o.delivery.name || '—' },
@@ -144,7 +148,7 @@ async function deliveries(ctx) {
             { label: t('Livrée à', 'Delivered at'), render: (o) => (o.delivery.deliveredAt ? fmtDateTime(o.delivery.deliveredAt) : '—') },
             { label: t('Total', 'Total'), className: 'right', render: (o) => fmtMoney(o.total) },
             { label: t('Paiement', 'Payment'), render: (o) => (o.status === 'cancelled' ? badge(t('Annulée', 'Cancelled'), '') : o.status === 'paid' ? badge(t('Encaissée', 'Paid'), 'ok') : badge(t('À encaisser', 'To collect'), 'warn')) },
-          ], done)) : null);
+          ], done, { line: (o) => ({ title: o.delivery.name || t('Client', 'Customer'), sub: [o.number, o.delivery.driver, o.delivery.deliveredAt ? fmtDateTime(o.delivery.deliveredAt) : null].filter(Boolean).join(' · '), value: fmtMoney(o.total), note: o.status === 'cancelled' ? badge(t('Annulée', 'Cancelled')) : o.status === 'paid' ? badge(t('Encaissée', 'Paid'), 'ok') : badge(t('À encaisser', 'To collect'), 'warn') }) })) : '');
     } catch (err) { toastError(err); }
   }
 
@@ -173,14 +177,17 @@ async function deliveries(ctx) {
     // Who delivers: the venue's riders, or a name typed in.
     let assign = null;
     if (!rider) {
+      const other = d.driver && !riders.some((r) => r.id === d.driverId); // no longer in the team, or typed by hand
       if (riders.length) {
         const sel = h('select', { 'aria-label': t('Livreur', 'Rider'), onfocus: () => { picking = Date.now(); }, onchange: () => set({ driverId: sel.value }) },
           h('option', { value: '' }, t('— Choisir un livreur —', '— Pick a rider —')),
+          other ? h('option', { value: d.driverId || 'typed', selected: true, disabled: true }, d.driver) : null,
           ...riders.map((r) => h('option', { value: r.id, selected: r.id === d.driverId }, r.name)));
-        assign = h('label', { class: `rider-pick${d.driverId ? ' on' : ''}` }, icon('scooter'), sel);
+        assign = h('label', { class: `rider-pick${d.driverId || d.driver ? ' on' : ''}` }, icon('scooter'), sel);
       } else {
-        const driver = h('input', { value: d.driver || '', placeholder: t('Nom du livreur', 'Rider name'), 'aria-label': t('Livreur', 'Rider'), onfocus: () => { picking = Date.now(); } });
-        assign = h('div', { class: 'gap mt' }, driver, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => set({ driver: driver.value }) }, t('Enregistrer', 'Save')));
+        const keep = () => { const name = driver.value.trim(); if (name !== (d.driver || '')) { typed.delete(o.id); set({ driver: name }); } };
+        const driver = h('input', { value: typed.get(o.id) ?? (d.driver || ''), enterkeyhint: 'done', autocomplete: 'off', oninput: () => { typed.set(o.id, driver.value); picking = Date.now(); }, onchange: keep, placeholder: t('Nom du livreur', 'Rider name'), 'aria-label': t('Livreur', 'Rider'), onfocus: () => { picking = Date.now(); } });
+        assign = h('div', { class: 'gap mt' }, driver, h('button', { class: 'btn btn-sm', type: 'button', onclick: keep }, t('Enregistrer', 'Save')));
       }
     }
     const actions = [];
@@ -195,34 +202,35 @@ async function deliveries(ctx) {
       else if (d.status === 'pending') actions.push(h('button', { class: 'btn btn-primary', type: 'button', disabled: rider ? !ready : !(d.driverId || d.driver), onclick: () => set({ status: 'on_the_way' }) }, icon('scooter'), rider ? t('Je pars', 'I’m leaving') : d.driverId || d.driver ? t('Le livreur part', 'Rider leaves') : t('Choisissez d’abord un livreur', 'Pick a rider first')));
       else if (d.status === 'on_the_way') actions.push(h('button', { class: 'btn btn-primary', type: 'button', onclick: () => set({ status: 'delivered' }) }, icon('check'), t('Livrée', 'Delivered')));
     }
+    // For later: the venue calls its riders when it wants to, by picking one above or by offering the run.
+    if (o.scheduled && !rider && !o.awaitingPayment && d.status === 'pending' && !d.driverId && !d.driver && !d.calledAt && riders.some((r) => r.account)) actions.push(h('button', { class: 'btn btn-soft', type: 'button', onclick: () => set({ offer: true }) }, icon('bell'), t('Proposer aux livreurs', 'Offer to the riders')));
     if (canPay && canRefund(o)) actions.push(h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => openRefund(ctx, o, { onDone: refresh }) }, t('Annuler et rembourser', 'Cancel and refund')));
     if (canPay && o.status === 'open' && due > 0 && (!o.awaitingPayment || tillFirst)) actions.push(h('button', { class: 'btn btn-soft', type: 'button', onclick: () => openPayment(ctx, o.id, { onDone: refresh }) }, icon('cash'), t('Encaisser', 'Take payment')));
     const offerNote = offeredToMe
       ? h('div', { class: 'run-offer' }, icon('bell'), h('span', {}, h('b', {}, t('Course proposée à vous', 'Run offered to you')), ` · ${d.offer.km != null ? `~${fmtKm(d.offer.km)} · ` : ''}${t(`encore ${offerLeft} s`, `${offerLeft} s left`)}`))
       : !rider && offerLeft > 0 ? h('div', { class: 'run-offer soft' }, icon('scooter'), h('span', {}, t(`Proposée à ${d.offer.name} (le plus proche) · encore ${offerLeft} s`, `Offered to ${d.offer.name} (nearest) · ${offerLeft} s left`)))
         : null;
-    return h('div', { class: `card delivery-card${offeredToMe ? ' offered' : ''}` },
+    // Where the run stands, in three steps; what still blocks it is written above.
+    const at = d.status === 'on_the_way' ? 2 : ready && !o.awaitingPayment ? 1 : 0;
+    const steps = h('div', { class: 'run-steps', role: 'img', 'aria-label': state.textContent }, ...[t('En cuisine', 'In the kitchen'), t('Prête', 'Ready'), t('En route', 'On the way')].map((x, i) => h('span', { class: i < at ? 'done' : i === at ? 'on' : '' }, h('i', {}), x)));
+    const count = live.reduce((n, i) => n + i.qty, 0);
+    return h('article', { class: `card delivery-card${offeredToMe ? ' offered' : ''}` },
       offerNote,
-      h('div', { class: 'card-head' },
-        h('div', {}, h('h3', {}, `${o.number} · ${d.name || t('Client', 'Customer')}`), h('span', { class: 'muted small' }, `${fmtTime(o.openedAt)} · ${elapsed(o.openedAt)}${o.source === 'online' ? ` · ${t('en ligne', 'online')}` : ''}`)),
-        state),
-      h('div', { class: 'stack small' },
-        h('div', { class: 'gap' }, icon('home'), h('span', {}, h('b', {}, place), d.distanceKm ? ` · ~${fmtKm(d.distanceKm)}` : '', landmark ? h('small', { class: 'muted', style: { display: 'block' } }, `${t('Repère', 'Landmark')} : ${landmark}`) : null,
-          d.zone && d.zone !== place ? h('small', { class: 'muted', style: { display: 'block' } }, `${t('Zone de livraison (prix)', 'Delivery area (price)')} : ${d.zone}`) : null)),
-        d.location ? h('div', { class: 'gap muted' }, icon('pin'), t('Point placé par le client sur la carte', 'Pin placed by the customer on the map')) : null,
-        h('div', { class: 'delivery-route' },
-          d.phone ? h('a', { class: 'btn btn-sm', href: `tel:${d.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${d.phone}`, `Call ${d.phone}`)) : null,
-          route),
-        route ? null : h('div', { class: 'gap muted', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } }, icon('pin'), t('Pas de point sur la carte : appelez le client pour qu’il vous guide.', 'No pin on the map: call the customer to guide you.')),
-        h('div', {}, live.map((i) => `${i.qty} × ${i.name}`).join(', ')),
-        h('div', { class: 'gap', style: { justifyContent: 'space-between' } },
-          h('span', { class: 'muted' }, d.fee ? t(`dont livraison ${fmtMoney(d.fee)}`, `incl. delivery ${fmtMoney(d.fee)}`) : t('Livraison offerte', 'Free delivery')),
-          h('b', {}, fmtMoney(o.total))),
-        o.awaitingPayment ? h('span', { class: 'muted' }, tillFirst ? t('Le client est sur place : il paie à la caisse, puis la cuisine commence.', 'The guest is at the venue: they pay at the till, then the kitchen starts.') : t('Mobile Money envoyé par le client : à confirmer dans Caisse avant de lancer la cuisine.', 'Mobile money sent by the customer: confirm it in Cashier before cooking.'))
-          : due <= 0 ? badge(t('Déjà payée', 'Already paid'), 'ok') : badge(t(`À encaisser à la livraison : ${fmtMoney(due)}`, `To collect on delivery: ${fmtMoney(due)}`), 'warn'),
-        d.driver && !rider ? h('span', { class: 'muted' }, `${t('Livreur', 'Rider')} : ${d.driver}`, d.riderAt && d.status === 'on_the_way' ? ` · ${t('position partagée', 'sharing position')}` : '') : null),
+      h('div', { class: 'run-top' }, h('div', {}, h('h3', {}, d.name || t('Client', 'Customer')), h('small', {}, [o.number, tooEarly(o) ? null : elapsed(waitsSince(o, o.openedAt)), o.source === 'online' ? t('en ligne', 'online') : null].filter(Boolean).join(' · '))),
+        h('div', { class: 'run-sum' }, h('b', {}, fmtMoney(o.total)), due <= 0 ? h('small', { class: 'paid' }, t('Déjà payée', 'Already paid')) : o.awaitingPayment ? null : h('small', {}, due < o.total ? t(`à encaisser : ${fmtMoney(due)}`, `to collect: ${fmtMoney(due)}`) : t('à encaisser', 'to collect')))),
+      o.scheduled ? h('div', { class: 'run-later' }, laterBadge(o), d.calledAt && !rider && !d.driverId && !d.driver && d.status === 'pending' ? h('small', {}, t(`Proposée aux livreurs à ${fmtTime(d.calledAt)}`, `Offered to riders at ${fmtTime(d.calledAt)}`)) : null) : null,
+      o.awaitingPayment ? h('div', { class: 'run-wait' }, state, h('small', {}, tillFirst ? t('Le client est sur place : il paie à la caisse, puis la cuisine commence.', 'The guest is at the venue: they pay at the till, then the kitchen starts.') : t('Mobile Money envoyé par le client : à confirmer dans Caisse avant de lancer la cuisine.', 'Mobile money sent by the customer: confirm it in Cashier before cooking.'))) : steps,
+      h('div', { class: 'run-place' }, icon('pin'), h('span', {}, h('b', {}, place),
+        landmark ? h('small', {}, `${t('Repère', 'Landmark')} : ${landmark}`) : null,
+        d.zone && d.zone !== place ? h('small', {}, `${t('Zone', 'Area')} : ${d.zone}`) : null,
+        h('small', {}, [d.distanceKm ? `~${fmtKm(d.distanceKm)}` : null, d.fee ? t(`livraison ${fmtMoney(d.fee)}`, `delivery ${fmtMoney(d.fee)}`) : t('livraison offerte', 'free delivery')].filter(Boolean).join(' · ')),
+        route ? null : h('small', {}, t('Pas de point sur la carte : appelez le client pour qu’il vous guide.', 'No pin on the map: call the customer to guide you.')))),
+      d.phone || route ? h('div', { class: 'delivery-route' },
+        d.phone ? h('a', { class: 'btn', href: `tel:${d.phone.replace(/\s+/g, '')}` }, icon('phone'), t(`Appeler ${d.phone}`, `Call ${d.phone}`)) : null, route) : null,
+      h('details', { class: 'run-items', open: rider }, h('summary', {}, t(`${count} article${count > 1 ? 's' : ''}`, `${count} item${count > 1 ? 's' : ''}`), icon('down')), h('ul', {}, ...live.map((i) => h('li', {}, h('b', {}, String(i.qty)), i.name)))),
       assign,
-      actions.length ? h('div', { class: 'gap mt' }, ...actions) : null);
+      d.driver && !rider && (!riders.length || d.riderAt) ? h('small', { class: 'muted' }, `${t('Livreur', 'Rider')} : ${d.driver}`, d.riderAt && d.status === 'on_the_way' ? ` · ${t('position partagée', 'sharing position')}` : '') : null,
+      actions.length ? h('div', { class: 'run-actions' }, ...actions) : null);
   }
 
   await refresh();
@@ -240,6 +248,12 @@ function dutyPanel(base, ctl) {
   let watch = null;
   let last = null;
   let timer = null;
+  let awake = null; // the screen stays on: a locked phone no longer gives its position to a web page
+  const keepAwake = async () => {
+    if (!on || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+    try { const lock = await navigator.wakeLock.request('screen'); if (!on || watch == null) lock.release(); else awake = lock; } catch { /* low battery: the phone refuses */ }
+  };
+  document.addEventListener('visibilitychange', keepAwake);
   const status = h('small', { class: 'muted' });
   const toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': t('En service', 'On duty') });
   const el = h('div', { class: 'card duty-card' },
@@ -264,8 +278,11 @@ function dutyPanel(base, ctl) {
     }, (err) => show(err.code === 1 ? t('Position refusée : autorisez la localisation pour ce site.', 'Location refused: allow location for this site.') : t('Position introuvable (GPS ?)', 'Position not found (GPS?)'), 'warn-text'),
     { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     timer = setInterval(send, 10000);
+    keepAwake();
   }
   function stop(tell) {
+    awake?.release().catch(() => {});
+    awake = null;
     if (watch != null) navigator.geolocation.clearWatch(watch);
     clearInterval(timer);
     watch = null; timer = null; last = null;
@@ -280,7 +297,7 @@ function dutyPanel(base, ctl) {
   });
   if (on) start(); else show(t('Hors service', 'Off duty'));
   // Leaving the screen stops the sharing (it starts again when the rider comes back, if on duty).
-  ctl.onLeave(() => { if (on) stop(false); });
+  ctl.onLeave(() => { document.removeEventListener('visibilitychange', keepAwake); if (on) stop(false); });
   return { el };
 }
 
@@ -294,6 +311,13 @@ const TARGETS = {
 
 /** Ready ideas: the message to complete, and who it is for. The server puts the venue's name in front. */
 const promoIdeas = (company) => {
+  if (company.establishmentType === 'hotel') {
+    return [
+      { icon: 'tag', name: t('Réduction', 'Discount'), hint: t('-20 % sur les nuits de semaine', '20% off weeknights'), target: 'all', text: t('-20 % sur les nuits du dimanche au jeudi, ce mois-ci. Montrez ce SMS à la réception.', '20% off nights from Sunday to Thursday, this month. Show this SMS at the desk.') },
+      { icon: 'heart', name: t('Week-end à deux', 'Weekend for two'), hint: t('Petit-déjeuner offert', 'Free breakfast'), target: 'all', text: t('Ce week-end : petit-déjeuner offert pour toute chambre réservée. Appelez-nous.', 'This weekend: free breakfast with any room booked. Call us.') },
+      { icon: 'bed', name: t('On vous attend', 'We miss you'), hint: t('Pour ceux qui ne reviennent plus', 'For those who stopped coming'), target: 'lapsed', text: t('Cela fait longtemps ! Une chambre plus grande vous est offerte à votre prochain séjour, sur présentation de ce SMS.', 'It has been a while! Free upgrade on your next stay when you show this SMS.') },
+    ];
+  }
   const drinks = company.establishmentType !== 'restaurant';
   return [
     { icon: 'tag', name: t('Réduction', 'Discount'), hint: t('-20 % ce jeudi soir', '20% off this Thursday'), target: 'all',
@@ -376,44 +400,11 @@ async function promos(ctx) {
       d.provider?.configured ? null : h('small', {}, t('L’envoi sera actif quand le fournisseur SMS sera branché.', 'Sending starts once the SMS provider is connected.'))), send));
 }
 
-export { fmtDate };
-
-/* ============================== Charts ============================== */
-const SERIES_COLORS = ['var(--p-600, #7c3aed)', '#f59e0b', '#0ea5e9', '#16a34a', '#e11d48', '#64748b'];
-/** Simple SVG line chart: series = [{ label, values: [n…] }], labels = x labels. */
-export function lineChart(series, labels, { money = true } = {}) {
-  // Drawn at the phone's own scale, so the axis text stays readable instead of shrinking.
-  const narrow = window.innerWidth < 700;
-  const W = narrow ? 340 : 640; const H = narrow ? 190 : 220; const P = { l: narrow ? 36 : 46, r: 8, t: 12, b: 24 };
-  const max = Math.max(1, ...series.flatMap((s) => s.values));
-  const n = Math.max(2, labels.length);
-  const x = (i) => P.l + (i * (W - P.l - P.r)) / (n - 1);
-  const y = (v) => H - P.b - (v / max) * (H - P.t - P.b);
-  const ns = 'http://www.w3.org/2000/svg';
-  const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'line-chart', role: 'img' });
-  for (let k = 0; k <= 4; k++) {
-    const v = (max * k) / 4;
-    svg.append(el('line', { x1: P.l, x2: W - P.r, y1: y(v), y2: y(v), stroke: '#e5e7eb' }));
-    const tx = el('text', { x: P.l - 6, y: y(v) + 4, 'text-anchor': 'end' }); tx.textContent = compactNum(v); svg.append(tx);
-  }
-  const step = Math.ceil(labels.length / (narrow ? 6 : 10));
-  labels.forEach((l, i) => { if (i % step) return; const tx = el('text', { x: x(i), y: H - 8, 'text-anchor': 'middle' }); tx.textContent = l; svg.append(tx); });
-  series.forEach((s, si) => {
-    const pts = s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-    svg.append(el('polyline', { points: pts, fill: 'none', stroke: s.color || SERIES_COLORS[si % SERIES_COLORS.length], 'stroke-width': 2.5, 'stroke-dasharray': s.dashed ? '6 5' : '', 'stroke-linejoin': 'round' }));
-    s.values.forEach((v, i) => {
-      const c = el('circle', { cx: x(i), cy: y(v), r: narrow && s.values.length > 14 ? 0 : 3, fill: s.color || SERIES_COLORS[si % SERIES_COLORS.length] });
-      const title = el('title', {}); title.textContent = `${s.label} · ${labels[i]} : ${money ? fmtMoney(v) : v}`; c.append(title);
-      svg.append(c);
-    });
-  });
-  const legend = h('div', { class: 'legend' }, ...series.map((s, si) => h('span', {}, h('i', { style: { background: s.color || SERIES_COLORS[si % SERIES_COLORS.length] } }), s.label)));
-  return h('div', {}, svg, legend);
+/** One line per day: its name, a bar, its amount. */
+function dayBars(rows) {
+  const top = Math.max(1, ...rows.map((r) => r.value));
+  return h('div', { class: 'day-bars' }, ...rows.map((r) => h('div', {}, h('span', {}, h('b', {}, r.name), r.note ? h('small', {}, r.note) : null), h('i', {}, h('span', { style: { width: `${(r.value / top) * 100}%` } })), h('b', {}, fmtMoney(r.value)))));
 }
-const compactNum = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : `${Math.round(v)}`);
-export const trend = (pctChange) => (pctChange == null ? h('span', { class: 'muted small' }, t('pas de comparaison', 'no comparison'))
-  : h('span', { class: pctChange >= 0 ? 'trend-up' : 'trend-down' }, `${pctChange >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(pctChange))} %`));
 
 /* ============================== Forecasts ============================== */
 const WEEKDAY = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(t('fr-FR', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'short' });
@@ -424,7 +415,7 @@ async function forecast(ctx) {
   content.append(pageHead(t('Prévisions', 'Forecasts')), out);
   try {
     const f = await get(`${apiBase(mod)}/forecast?days=7`);
-    const conf = { good: [t('Fiable', 'Reliable'), 'ok'], medium: [t('Moyenne', 'Medium'), 'warn'], low: [t('Faible : encore peu d’historique', 'Low: little history yet'), 'danger'] }[f.confidence];
+    const conf = { good: [t('Fiable', 'Reliable'), 'ok'], medium: [t('Moyenne', 'Medium'), 'warn'], low: [t('Peu d’historique', 'Little history'), 'danger'] }[f.confidence];
     const busiest = f.days.reduce((a, b) => (b.revenue > a.revenue ? b : a), f.days[0]);
     clear(out).append(
       h('div', { class: 'kpis' },
@@ -432,75 +423,91 @@ async function forecast(ctx) {
         kpi({ label: t('Commandes attendues', 'Expected orders'), value: f.totals.orders, iconName: 'receipt' }),
         kpi({ label: t('Jour le plus chargé', 'Busiest day'), value: busiest?.revenue ? WEEKDAY(busiest.date).split(' ')[0] : '—', iconName: 'calendar' }),
         kpi({ label: t('Historique utilisé', 'History used'), value: `${f.historyDays} ${t('jours', 'days')}`, iconName: 'clock' })),
-      h('div', { class: 'gap' }, h('span', { class: 'muted small' }, t('Fiabilité :', 'Reliability:')), badge(conf[0], conf[1]),
-        h('span', { class: 'muted small' }, t('Moyenne pondérée des mêmes jours de la semaine sur les 8 dernières semaines (les semaines récentes comptent plus).', 'Weighted average of the same weekdays over the last 8 weeks (recent weeks count more).'))),
-      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Affluence et ventes jour par jour', 'Traffic and sales day by day'))),
-        table([
-          { label: t('Jour', 'Day'), render: (d) => WEEKDAY(d.date) },
-          { label: t('Commandes', 'Orders'), className: 'right', render: (d) => Math.round(d.orders) },
-          { label: t('Ventes', 'Sales'), className: 'right', render: (d) => fmtMoney(d.revenue) },
-          { label: t('Heure de pointe', 'Peak hour'), className: 'right', render: (d) => (d.peakHour == null ? '—' : `${d.peakHour} h`) },
-        ], f.days)),
+      h('div', { class: 'card' }, cardHead('calendar', t('Jour par jour', 'Day by day'), badge(conf[0], conf[1])),
+        dayBars(f.days.map((d) => ({ name: WEEKDAY(d.date), value: d.revenue, note: [`${Math.round(d.orders)} ${t(Math.round(d.orders) > 1 ? 'commandes' : 'commande', 'orders')}`, d.peakHour == null ? null : t(`pic vers ${d.peakHour} h`, `peak around ${d.peakHour}:00`)].filter(Boolean).join(' · ') })))),
       h('div', { class: 'grid-2' },
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Plats à prévoir (7 j)', 'Dishes to plan (7 d)'))),
+        h('div', { class: 'card' }, cardHead('kitchen', t('Plats à prévoir (7 j)', 'Dishes to plan (7 d)')),
           f.products.length ? table([
             { label: t('Produit', 'Product'), render: (p) => p.name },
             { label: t('Quantité attendue', 'Expected qty'), className: 'right', render: (p) => Math.ceil(p.qty) },
-          ], f.products) : empty(t('Pas encore assez de ventes.', 'Not enough sales yet.'), 'tag')),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Achats conseillés', 'Suggested purchases'))),
+          ], f.products, { line: (p) => ({ title: p.name, value: Math.ceil(p.qty) }) }) : empty(t('Pas encore assez de ventes.', 'Not enough sales yet.'), 'tag')),
+        h('div', { class: 'card' }, cardHead('cart', t('Achats conseillés', 'Suggested purchases')),
           f.purchases.length ? table([
             { label: t('Article', 'Item'), render: (p) => p.name },
             { label: t('En stock', 'In stock'), className: 'right nowrap', render: (p) => `${p.inStock} ${unitLabel(p.unit, p.inStock)}` },
             { label: t('À acheter', 'To buy'), className: 'right nowrap', render: (p) => (p.toBuy > 0 ? h('b', { title: `${t('Besoin', 'Need')} : ${p.need}` }, `${p.toBuy} ${unitLabel(p.unit, p.toBuy)}`) : badge(t('OK', 'OK'), 'ok')) },
-          ], f.purchases) : empty(t('Liez vos produits au stock pour obtenir la liste d’achats.', 'Link products to stock to get the shopping list.'), 'box'))),
-      h('p', { class: 'muted small' }, t('Ces prévisions sont statistiques. Un modèle d’IA pourra les affiner plus tard (météo, événements, jours fériés).', 'These forecasts are statistical. An AI model can refine them later (weather, events, holidays).')));
+          ], f.purchases, { line: (p) => ({ title: p.name, sub: t(`${p.inStock} ${unitLabel(p.unit, p.inStock)} en stock`, `${p.inStock} ${unitLabel(p.unit, p.inStock)} in stock`), note: p.toBuy > 0 ? badge(t(`Acheter ${p.toBuy}`, `Buy ${p.toBuy}`), 'warn') : badge('OK', 'ok') }) }) : empty(t('Liez vos produits au stock pour obtenir la liste d’achats.', 'Link products to stock to get the shopping list.'), 'box'))));
   } catch (err) { toastError(err); }
 }
 
 /* ============================== Monthly review ============================== */
-const MONTH = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString(t('fr-FR', 'en-GB'), { month: 'long', year: 'numeric' });
-const WD_NAME = (d) => new Date(Date.UTC(2024, 0, 7 + d, 12)).toLocaleDateString(t('fr-FR', 'en-GB'), { weekday: 'long' });
+const WD_NAME = (d, weekday = 'long') => new Date(Date.UTC(2024, 0, 7 + d, 12)).toLocaleDateString(t('fr-FR', 'en-GB'), { weekday });
+/** The subject of a piece of advice: its icon, and the screen where to act. */
+const ADVICE = {
+  sales: ['trend', 'promos'], day: ['calendar', 'promos'], hour: ['clock'], star: ['star', 'products'], margin: ['wallet', 'margins'], unsold: ['tag', 'products'],
+  cancelled: ['close', 'reports'], ticket: ['cart', 'products'], momo: ['mobile', '#/admin/settings'], stock: ['box', 'stock'], customers: ['users', 'promos'],
+};
 
 async function review(ctx) {
-  const { content, mod } = ctx;
-  const now = new Date();
-  const months = [...Array(12)].map((_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
-  const pick = h('select', { 'aria-label': t('Mois', 'Month'), onchange: () => load() }, ...months.map((m, i) => h('option', { value: m, selected: i === 1 }, `${MONTH(m)}${i === 0 ? t(' (en cours)', ' (so far)') : ''}`)));
+  const { content, mod, query } = ctx;
+  const now = serviceDay().slice(0, 7);
+  const before = (m) => { const [y, n] = m.split('-').map(Number); return new Date(Date.UTC(y, n - 2, 1)).toISOString().slice(0, 7); };
   const out = h('div', { class: 'stack' }, loading());
+  // The month under way; the dashboard also opens the one that has just ended.
+  const start = query?.month === 'last' ? before(now) : now;
+  const month = monthNav(start, load);
   content.append(pageHead(t('Bilan mensuel', 'Monthly review'),
-    pick, h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('print'), t('Imprimer', 'Print'))), out);
+    h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, icon('print'), t('Imprimer', 'Print'))), month.node, out);
 
-  async function load() {
+  let turn = 0;
+  async function load(m) {
+    const mine = turn += 1;
     try {
-      const r = await get(`${apiBase(mod)}/monthly-review?month=${pick.value}`);
-      const lvl = { good: 'good', bad: 'bad', warn: 'warn', info: '' };
-      clear(out).append(
-        h('div', { class: 'kpis' },
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Chiffre d’affaires', 'Revenue')), kpiValue(fmtMoney(r.revenue)), trend(r.changes.revenue)),
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Commandes', 'Orders')), h('div', { class: 'value' }, String(r.orders)), trend(r.changes.orders)),
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Panier moyen', 'Average ticket')), kpiValue(fmtMoney(r.avgTicket)), trend(r.changes.avgTicket)),
-          h('div', { class: 'kpi' }, h('div', { class: 'label' }, t('Marge brute', 'Gross margin')), h('div', { class: 'value' }, r.marginPct == null ? '—' : `${Math.round(r.marginPct)} %`), h('span', { class: 'muted small' }, t('sur les plats chiffrés', 'on costed dishes')))),
-        h('p', { class: 'muted small' }, t(`Comparé à ${MONTH(r.previousMonth)} : ${fmtMoney(r.previous.revenue)}, ${r.previous.orders} commandes.`, `Compared with ${MONTH(r.previousMonth)}: ${fmtMoney(r.previous.revenue)}, ${r.previous.orders} orders.`)),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Nos conseils pour le mois prochain', 'Our advice for next month'))),
-          r.advice.length ? h('div', {}, ...r.advice.map((a) => h('div', { class: `advice ${lvl[a.level] || ''}` }, h('span', { class: 'dot' }), h('span', {}, t(a.fr, a.en)))))
-            : empty(t('Rien à signaler.', 'Nothing to report.'), 'check')),
-        h('div', { class: 'grid-2' },
-          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Ventes par jour', 'Sales by day'))),
-            r.byDay.length ? lineChart([{ label: MONTH(r.month), values: r.byDay.map((d) => d.revenue) }], r.byDay.map((d) => d.date.slice(8))) : empty(t('Aucune vente ce mois-ci.', 'No sales this month.'), 'chart')),
-          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Moyenne par jour de la semaine', 'Average by weekday'))),
-            table([
-              { label: t('Jour', 'Day'), render: (w) => WD_NAME(w.day) },
-              { label: t('Moyenne', 'Average'), className: 'right', render: (w) => fmtMoney(w.avg) },
-            ], [1, 2, 3, 4, 5, 6, 0].map((d) => r.weekdays[d])))),
-        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h3', {}, t('Meilleures ventes', 'Best sellers'))),
-          r.topProducts.length ? table([
-            { label: t('Produit', 'Product'), render: (p) => p.name },
-            { label: t('Quantité', 'Qty'), className: 'right', render: (p) => p.qty },
-            { label: t('Ventes', 'Sales'), className: 'right', render: (p) => fmtMoney(p.revenue) },
-          ], r.topProducts) : empty(t('Aucune vente.', 'No sales.'), 'tag')));
+      const r = await get(`${apiBase(mod)}/monthly-review?month=${m}`);
+      if (mine === turn) draw(r);
     } catch (err) { toastError(err); }
   }
-  await load();
+  function draw(r) {
+    const sold = new Map(r.byDay.map((d) => [d.date, d]));
+    const [y, n] = r.month.split('-').map(Number);
+    const all = daysBetween(`${r.month}-01`, new Date(Date.UTC(y, n, 0)).toISOString().slice(0, 10));
+    const versus = `${dayMonth(`${r.previousMonth}-01`)} – ${dayMonth(r.previousTo)}`;
+    const top = hero({
+      label: r.soFar ? t(`Chiffre d’affaires, du 1er au ${dayMonth(r.to)}`, `Revenue, 1 to ${dayMonth(r.to)}`) : t('Chiffre d’affaires du mois', 'Revenue of the month'),
+      value: fmtMoney(r.revenue), trend: r.changes.revenue,
+      note: r.previous.revenue ? t(`${fmtMoney(r.previous.revenue)} du ${versus}`, `${fmtMoney(r.previous.revenue)} on ${versus}`) : null,
+      side: [
+        { label: t('Commandes', 'Orders'), value: r.orders, trend: r.changes.orders },
+        { label: t('Panier moyen', 'Average ticket'), value: fmtMoney(r.avgTicket), trend: r.changes.avgTicket },
+        { label: t('Marge brute', 'Gross margin'), value: pct(r.marginPct) }],
+      chart: r.orders ? columns(all.map((d) => ({ label: String(Number(d.slice(8))), title: longDay(d), value: sold.get(d)?.revenue || 0, off: d > r.to })), { light: true, height: 150 }) : null,
+    });
+    if (!r.orders) {
+      const none = empty(t(`Aucune vente en ${monthName(r.month).toLowerCase()}${r.soFar ? ' pour l’instant' : ''}.`, `No sales in ${monthName(r.month)}${r.soFar ? ' yet' : ''}.`), 'chart');
+      if (r.previous.orders || r.soFar) none.append(h('button', { class: 'btn btn-primary', type: 'button', onclick: () => month.set(r.previousMonth) }, t(`Voir ${monthName(r.previousMonth).toLowerCase()}`, `See ${monthName(r.previousMonth)}`)));
+      clear(out).append(top, h('div', { class: 'card' }, none));
+      return;
+    }
+    const link = (page) => (!page ? null : page.startsWith('#') ? page : `#/app/${mod.id}/${page}`);
+    clear(out).append(top,
+      facts([
+        r.bestDay ? { icon: 'calendar', label: t('Meilleur jour', 'Best day'), value: WD_NAME(r.bestDay.day), note: t(`${fmtMoney(r.bestDay.avg)} en moyenne`, `${fmtMoney(r.bestDay.avg)} on average`) } : null,
+        r.peakHour == null ? null : { icon: 'clock', label: t('Heure de pointe', 'Peak hour'), value: t(`${r.peakHour} h`, `${r.peakHour}:00`) },
+        r.topProducts[0] ? { icon: 'star', label: t('Produit star', 'Star product'), value: r.topProducts[0].name, note: t(`${r.topProducts[0].qty} vendus`, `${r.topProducts[0].qty} sold`) } : null,
+        { icon: 'users', label: t('Nouveaux clients', 'New customers'), value: r.newCustomers }]),
+      r.advice.length ? h('section', {}, h('div', { class: 'mg-group-head' }, h('h3', {}, t('Nos conseils', 'Our advice'))),
+        h('div', { class: 'advice-grid' }, ...r.advice.map((a) => {
+          const [ico, page] = ADVICE[a.kind] || ['sparkle'];
+          const href = link(page);
+          return h(href ? 'a' : 'div', { class: `card advice-card ${a.level}`, href }, h('span', { class: 'mg-tile' }, icon(ico)),
+            h('span', {}, h('b', {}, t(a.title, a.titleEn)), h('small', {}, t(a.fr, a.en))), href ? icon('next', 'mg-row-go') : null);
+        }))) : null,
+      h('div', { class: 'fig-two' },
+        h('div', { class: 'card' }, cardHead('calendar', t('Moyenne par jour de la semaine', 'Average by weekday')),
+          columns([1, 2, 3, 4, 5, 6, 0].map((d) => ({ label: WD_NAME(d, 'short').replace('.', ''), title: WD_NAME(d), value: r.weekdays[d].avg })), { height: 210 })),
+        h('div', { class: 'card' }, cardHead('star', t('Meilleures ventes', 'Best sellers')), rankList(r.topProducts))));
+  }
+  await load(start);
 }
 
 /* ============================== Online ordering (public page, takeaway, delivery) ============================== */
@@ -556,7 +563,8 @@ async function onlinePage(ctx) {
   // Where the venue is: one map for the page, kept across redraws. Needed for directions
   // (takeaway, dine-in, riders) whatever the delivery settings, and for the price by distance.
   const ringsNow = () => (o.delivery && o.pricing === 'distance' ? sortedTiers() : []);
-  const picker = venuePicker({ point: o.origin || null, editable: canEdit, rings: ringsNow(), onPick: (p) => { o.origin = p; draw(); } });
+  let address = ''; // the address of a point just chosen, saved with it (the one of "Mon établissement")
+  const picker = venuePicker({ point: o.origin || null, editable: canEdit, rings: ringsNow(), address: company.address, onPick: (p) => { o.origin = p; address = ''; draw(); }, onAddress: (label) => { address = label; drawHeads(); } });
 
   /** One area or one distance step, in its own window. `item` null: a new one. */
   function editPrice(item) {
@@ -619,7 +627,7 @@ async function onlinePage(ctx) {
     takeaway: { icon: 'bag', title: t('À emporter', 'Takeaway'), sum: () => (o.takeaway ? `${t(`Prêt en ${o.prepMinutes} min`, `Ready in ${o.prepMinutes} min`)}${o.minOrder ? `, minimum ${fmtMoney(o.minOrder)}` : ''}` : t('Non proposé', 'Not offered')) },
     delivery: { icon: 'scooter', title: t('Livraison', 'Delivery'), sum: () => (!deliveryPlan ? t('Comprise dans l’offre Pro', 'Part of the Pro plan') : o.delivery ? feeRange() : t('Non proposée', 'Not offered')) },
     hours: { icon: 'clock', title: t('Horaires', 'Hours'), sum: hoursText },
-    place: { icon: 'pin', title: t('Position', 'Location'), sum: () => (o.origin ? company.address || t('Placé sur la carte', 'On the map') : t('À placer sur la carte', 'To place on the map')) },
+    place: { icon: 'pin', title: t('Position', 'Location'), sum: () => (o.origin ? address || company.address || t('Placé sur la carte', 'On the map') : t('À placer sur la carte', 'To place on the map')) },
   };
   const BODY = {
     link: () => {
@@ -681,12 +689,15 @@ async function onlinePage(ctx) {
     live() ? phoneFrame(`/r/${encodeURIComponent(JSON.parse(saved).slug)}`, t('Aperçu de la page en ligne', 'Online page preview')).el
       : phoneEmpty('globe', h('p', {}, t('Votre page s’affichera ici une fois la commande en ligne ouverte et enregistrée.', 'Your page shows here once online ordering is on and saved.'))));
 
-  const bar = saveBar({ button: saveBtn, onSave: save, onUndo: () => { adopt(JSON.parse(saved)); picker.map.setPoint(o.origin); draw(); } });
+  const bar = saveBar({ button: saveBtn, onSave: save, onUndo: () => { adopt(JSON.parse(saved)); address = ''; picker.map.setPoint(o.origin); picker.reset(o.origin ? company.address : ''); draw(); } });
   async function save() {
     bar.busy(true);
     try {
-      const c = await put('/api/company', { online: o });
+      if (o.origin && JSON.stringify(o.origin) !== JSON.stringify(JSON.parse(saved).origin)) await picker.ready();
+      const c = await put('/api/company', { online: o, ...(address ? { address } : {}) });
       adopt(c.online);
+      company.address = c.address;
+      address = '';
       company.online = c.online;
       saved = JSON.stringify(o);
       await refreshMeta?.();

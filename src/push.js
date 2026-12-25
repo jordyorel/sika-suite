@@ -29,7 +29,7 @@ const ROLE_EVENTS = {
 };
 // …and only for a module the user works in.
 const AREA = {
-  toCook: ['kitchen', 'bar'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash'],
+  toCook: ['kitchen', 'bar'], ready: ['serve', 'pos', 'cash'], qr: ['read', 'pos', 'serve', 'cash', 'desk'],
   momo: ['cash'], toCollect: ['cash'], lowStock: ['read'], unsigned: ['read'], review: ['read'], run: ['deliver'],
   cancelled: ['read'], late: ['read'], report: ['read'],
 };
@@ -63,19 +63,26 @@ export function validEndpoint(endpoint) {
   } catch { return false; }
 }
 
-/** Saves this phone's subscription for the signed-in user (one record per phone). */
-export function subscribe(store, user, body) {
+/** The browser's subscription, checked: { endpoint, keys, lang }, or null. */
+export function validSubscription(body) {
   const endpoint = String(body?.endpoint || '');
   const p256dh = String(body?.keys?.p256dh || '');
   const auth = String(body?.keys?.auth || '');
   if (!validEndpoint(endpoint) || unb64u(p256dh).length !== 65 || unb64u(auth).length !== 16) return null;
+  return { endpoint, keys: { p256dh, auth }, lang: body?.lang === 'en' ? 'en' : 'fr' };
+}
+
+/** Saves this phone's subscription for the signed-in user (one record per phone). */
+export function subscribe(store, user, body) {
+  const sub = validSubscription(body);
+  if (!sub) return null;
+  const { endpoint } = sub;
   const id = crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 40);
   // A phone signed in with another account now belongs to the latest one.
   const old = store._get('record', SUBS, id);
   if (old && old.companyId !== user.companyId) store.remove(SUBS, old.companyId, id);
   return store.save(SUBS, {
-    id, companyId: user.companyId, userId: user.id, endpoint, keys: { p256dh, auth },
-    lang: body?.lang === 'en' ? 'en' : 'fr', createdAt: old?.createdAt || new Date().toISOString(),
+    id, companyId: user.companyId, userId: user.id, ...sub, createdAt: old?.createdAt || new Date().toISOString(),
   });
 }
 
@@ -96,7 +103,8 @@ export const pushesInFlight = () => Promise.allSettled([...inFlight]);
 /**
  * Sends an event to every phone concerned. Never throws and never waits: the request that caused
  * the event answers at once, the notifications leave right after.
- * event: { companyId, module, type, title:{fr,en}, body:{fr,en}, url, tag, except (user id), userId (only this user) }
+ * event: { companyId, module, type, title:{fr,en}, body:{fr,en}, url, tag, except (user id), userId (only this user),
+ *   ttl (seconds a phone that is off may still receive it: an hour, longer for a booking) }
  */
 export function notify(store, event) {
   try {
@@ -123,9 +131,10 @@ export function notify(store, event) {
         title: event.title[L] || event.title.fr, body: event.body?.[L] ?? event.body?.fr ?? '',
         url: event.url || '/#/app', tag: event.tag || event.type, urgent: event.type !== 'lowStock' && event.type !== 'review',
       });
-      const sending = deliver(s, payload, keys).then((status) => {
+      const sending = deliver(s, payload, keys, event.ttl).then((status) => {
         // Gone (uninstalled, permission withdrawn): forget this phone.
         if (status === 404 || status === 410) store.remove(SUBS, s.companyId, s.id);
+        else if (status >= 400) console.error(`[sika-suite] push refused: ${status} (${new URL(s.endpoint).hostname})`);
       }).catch(() => {}).finally(() => inFlight.delete(sending));
       inFlight.add(sending);
     }
@@ -135,7 +144,7 @@ export function notify(store, event) {
 }
 
 /** Posts one encrypted notification to the phone's push service. Resolves with the HTTP status. */
-export async function deliver(sub, payload, keys = null) {
+export async function deliver(sub, payload, keys = null, ttl = 3600) {
   if (!validEndpoint(sub.endpoint)) return 400;
   const body = encrypt(Buffer.from(payload), unb64u(sub.keys.p256dh), unb64u(sub.keys.auth));
   const res = await fetch(sub.endpoint, {
@@ -143,7 +152,7 @@ export async function deliver(sub, payload, keys = null) {
     headers: {
       Authorization: vapidHeader(sub.endpoint, keys),
       'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
-      TTL: '3600', Urgency: 'high',
+      TTL: String(ttl), Urgency: 'high',
     },
     body,
     redirect: 'error',

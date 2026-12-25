@@ -180,5 +180,7 @@ test('till per person: expected, counted, difference; the figures stay with the 
   assert.equal(store.list('restaurant_tillcounts', v.cid).length, 1, 'counting again replaces');
   await pay(await order(1), [{ method: 'cash', amount: 5000 }], v.leo);
   const leo = (await ok('GET', url, { token: v.owner })).till[0];
-  assert.deepEqual([leo.expected, leo.count.expected, leo.count.gap, leo.count.by], [11000, 6000, -5000, 'Patron']);
+  // Cash taken after the count is not missing: it waits for the next count.
+  assert.deepEqual([leo.expected, leo.count.expected, leo.count.gap, leo.count.since, leo.count.by], [11000, 6000, 0, 5000, 'Patron']);
+  assert.deepEqual(((c) => [c.gap, c.since])((await count(v.owner, { counted: 11000 })).body.count), [0, 0]);
 });

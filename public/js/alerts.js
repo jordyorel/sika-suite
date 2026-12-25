@@ -2,7 +2,7 @@
 // going on (/alerts), compares with the previous answer and, for each new event, plays a chime,
 // vibrates (Android), shows a banner that opens the right screen, and keeps counters on the tabs.
 // Nothing runs while the app is in the background (the phone suspends it anyway).
-import { get, t, state, fmtMoney } from './core.js';
+import { get, t, state, fmtMoney, fmtDate, fmtTime } from './core.js';
 import { h, icon, swipeAway } from './ui.js';
 
 const POLL_MS = 20_000;
@@ -12,25 +12,27 @@ const SOUND_KEY = 'sika_alert_sound';
 const ROLE_EVENTS = {
   kitchen: ['toCook'],
   barman: ['toCook', 'ready', 'qr', 'momo', 'toLeave'],
-  waiter: ['ready', 'qr', 'toLeave'],
+  waiter: ['ready', 'qr', 'toLeave', 'booking'],
   driver: ['toLeave'],
-  screen_floor: ['ready', 'qr'],
-  screen_bar: ['toCook', 'momo'],
+  screen_floor: ['ready', 'qr', 'booking'],
+  screen_bar: ['toCook', 'momo', 'booking'],
   screen_kitchen: ['toCook'],
-  cashier: ['qr', 'momo', 'toLeave'],
-  manager: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
-  admin: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
-  owner: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review'],
+  screen_desk: ['booking'],
+  screen_housekeeping: ['toClean'],
+  cashier: ['qr', 'momo', 'toLeave', 'booking'],
+  manager: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
+  admin: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
+  owner: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
-const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'] };
+const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'], housekeeping: ['toClean'] };
 
 let timer = null;
 let modId = null;
 let who = ''; // venue + account: another sign-in starts from scratch
 let prev = null;
 let busy = false;
-let counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0 };
+let counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0, requests: 0, bookings: 0, toClean: 0 };
 let currentPage = '';
 
 export const soundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
@@ -60,7 +62,7 @@ export function stopAlerts() {
   modId = null;
   who = '';
   prev = null;
-  counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0 };
+  counts = { kitchen: 0, bar: 0, ready: 0, momo: 0, toLeave: 0, requests: 0, bookings: 0, toClean: 0 };
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) poll(); });
@@ -71,7 +73,7 @@ async function poll() {
   try {
     const now = await get(`/api/m/${modId}/alerts?lang=${state.lang}`);
     // Each preparation screen its own badge (older servers: everything on the kitchen).
-    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.tables ?? now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0 };
+    counts = { kitchen: now.stations?.kitchen ?? now.cooking ?? 0, bar: now.stations?.bar ?? 0, ready: now.tables ?? now.ready?.length ?? 0, momo: now.momo?.length ?? 0, toLeave: now.toLeave?.length ?? 0, requests: now.requests?.length ?? 0, bookings: now.bookings?.length ?? 0, toClean: now.toClean?.length ?? 0 };
     applyBadges();
     if (prev) notify(diff(prev, now));
     prev = now;
@@ -104,6 +106,12 @@ function diff(before, now) {
       title: L ? 'Delivery ready to leave' : 'Livraison prête à partir',
       text: [o.number, o.name, o.rider || (L ? 'pick a rider' : 'livreur à choisir')].filter(Boolean).join(' · ') });
   }
+  // Deliveries for later: given or offered (rider), or nobody took them (team).
+  for (const o of newOnes('called')) {
+    events.push({ type: 'toLeave', urgent: true, page: 'deliveries', icon: 'scooter',
+      title: o.alone ? (L ? 'No rider yet' : 'Aucun livreur') : (L ? 'Delivery run' : 'Course à faire'),
+      text: [o.number, o.name, `${L ? 'for' : 'pour'} ${fmtTime(o.for)}`].filter(Boolean).join(' · ') });
+  }
   for (const b of newOnes('qr')) {
     events.push({ type: 'qr', urgent: true, page: 'plan', icon: 'qr',
       title: L ? 'New QR order' : 'Nouvelle commande QR',
@@ -118,6 +126,20 @@ function diff(before, now) {
     events.push({ type: 'momo', urgent: true, page: 'cashier', icon: 'cash',
       title: L ? 'Mobile money to check' : 'Paiement Mobile Money à vérifier',
       text: `${p.place} · ${fmtMoney(p.amount)} · ${L ? 'ref.' : 'réf.'} ${p.reference}` });
+  }
+  // Asked for in the Sika app: a table, or a room.
+  const bookedFor = (r) => (r.checkin ? [r.name, r.type, r.amount > 0 ? fmtMoney(r.amount) : null, `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}`]
+    : [r.name, `${fmtDate(r.date)}${L ? ' at ' : ' à '}${r.time}`, `${r.people} ${L ? (r.people > 1 ? 'guests' : 'guest') : 'pers.'}`, r.event]).filter(Boolean).join(' · ');
+  const booking = (list, page, name, title) => { for (const r of newOnes(list)) events.push({ type: 'booking', urgent: true, page, icon: name, title, text: bookedFor(r) }); };
+  const hotel = !!now.requests;
+  booking('bookings', 'reservations', 'calendar', L ? 'Table requested from the app' : 'Table demandée dans l’appli');
+  booking('requests', 'stays?when=pending', 'bed', L ? 'Room booked, payment to check' : 'Chambre réservée, paiement à vérifier');
+  booking('late', 'stays?when=past', 'alert', L ? 'Paid too late: no room left' : 'Payé trop tard : plus de chambre');
+  booking('bookingsOff', hotel ? 'stays' : 'reservations', hotel ? 'bed' : 'calendar', L ? 'Booking cancelled by the guest' : 'Réservation annulée par le client');
+  // A room to clean.
+  for (const r of newOnes('toClean')) {
+    events.push({ type: 'toClean', urgent: r.first, page: 'housekeeping', icon: 'broom',
+      title: L ? `Room ${r.name} to clean` : `Chambre ${r.name} à nettoyer`, text: r.first ? (L ? 'A guest arrives today' : 'Un client arrive aujourd’hui') : '' });
   }
   for (const s of newOnes('lowStock')) {
     events.push({ type: 'lowStock', page: 'stock', icon: 'box',
@@ -169,6 +191,9 @@ export function applyBadges() {
   set('plan', counts.ready);
   set('cashier', counts.momo);
   set('deliveries', counts.toLeave);
+  set('stays', counts.requests);
+  set('reservations', counts.bookings);
+  set('housekeeping', counts.toClean);
   // A folded category of the menu still says that something waits inside.
   for (const head of document.querySelectorAll('.side-group > button.side-section')) {
     const n = [...head.parentNode.querySelectorAll('.side-link .count-badge')].reduce((s, b) => s + (parseInt(b.textContent, 10) || 0), 0);

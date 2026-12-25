@@ -127,7 +127,7 @@ for (const type of Object.keys(TYPES)) {
     const rows = sheetsOf(Buffer.from(await (await raw('GET', `${M}/accounting/export?${q}`, A)).arrayBuffer()));
     assert.deepEqual(rows['Ventes par jour'].at(-1), ['Total', '1', '12000', '0', '12000', '1000']);
     assert.equal(rows.Encaissements.length, 4);
-    assert.deepEqual(rows['Clôtures'][1].slice(1), ['Léo', '7000', '6500', '-500', 'Gérant']);
+    assert.deepEqual(rows['Clôtures'][1].slice(1), ['Léo', '7000', '6500', '-500', '0', 'Gérant']);
     assert.ok(rows['Remises et annulations'][1].includes('Offert') && rows['Remises et annulations'][1].includes('Retard'));
   });
 }

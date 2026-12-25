@@ -11,6 +11,7 @@ import { renderPublicQr, renderPublicVenue, tableScanned } from './views/qr-publ
 import { NAV, canUse, firstPage, canOpen, shownFor } from './views/nav.js';
 import { crudPage } from './views/crud.js';
 import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
+import { hotelPage, HOTEL_PAGES } from './views/hotel.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
 import { settingsPage } from './views/admin.js';
 import { supervisionPage } from './views/supervision.js';
@@ -97,9 +98,10 @@ function moduleById(id) { return state.meta?.modules.find((m) => m.id === id) ||
 function screenShell(activeMod, activePage) {
   const { meta } = state;
   const m = meta.modules[0];
-  const labels = { plan: t('Tables', 'Tables'), watch: t('En préparation', 'In preparation'), bar: t('À préparer', 'To prepare'), cashier: t('Caisse', 'Till'), kitchen: t('Cuisine', 'Kitchen') };
+  const labels = { plan: t('Tables', 'Tables'), watch: t('En préparation', 'In preparation'), bar: t('À préparer', 'To prepare'), cashier: t('Caisse', 'Till'), kitchen: t('Cuisine', 'Kitchen'), planning: t('Planning', 'Planning'), stays: t('Réservations', 'Bookings'), housekeeping: t('Ménage', 'Housekeeping') };
   const tabs = () => (NAV[m.id] || []).filter((x) => x.page !== 'pos' && labels[x.page] && canOpen(m, x.page, meta.user.perms)).map((x) =>
     h('a', { class: `tab${activePage === x.page ? ' active' : ''}`, href: `#/app/${m.id}/${x.page}`, 'aria-current': activePage === x.page ? 'page' : null }, icon(x.icon), h('span', {}, labels[x.page])));
+  state.pageIcon = (NAV[m.id] || []).find((x) => x.page === activePage)?.icon || null;
   const list = tabs();
   const tabbar = list.length > 1 ? h('nav', { class: 'tabbar', 'aria-label': t('Raccourcis', 'Shortcuts') }, ...list) : null;
   const inner = activePage === 'pos';
@@ -110,7 +112,7 @@ function screenShell(activeMod, activePage) {
   clear(root).append(h('div', { class: `shell screen-shell${tabbar ? ' has-tabbar' : ''}` }, h('div', { class: 'main' },
     h('header', { class: 'topbar' },
       h('div', { class: 'title' },
-        inner ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour aux tables', 'Back to the tables'), onclick: goBack }, icon('arrowLeft')) : null,
+        inner ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour aux tables', 'Back to the tables'), onclick: goBack }, icon('back')) : null,
         h('h1', {}, labels[activePage] || pageTitle(activeMod, activePage))),
       tabbar ? h('nav', { class: 'screen-tabs', 'aria-label': t('Écrans', 'Screens') }, ...tabs()) : null,
       h('button', { class: 'screen-chip', type: 'button', 'aria-label': t('Réglages de cet écran', 'Settings of this screen'), onclick: () => screenMenu({ rerender, refreshMeta, go }) },
@@ -134,30 +136,84 @@ let activeGroup = null;
  */
 function sideGroups(groups) {
   const isCurrent = (g) => g.links.some((a) => a.classList.contains('active'));
+  drawGroups = [];
   if (groups.reduce((n, g) => n + g.links.length, 0) <= 8) {
+    for (const g of groups) for (const a of g.links) a.title = a.textContent;
     return groups.map((g) => h('div', { class: 'side-group open' }, h('div', { class: 'side-section' }, g.title), ...g.links));
   }
   const current = (groups.find(isCurrent) || groups[0]).id;
   if (current !== activeGroup) { activeGroup = current; openGroups = new Set([current]); }
   return groups.map((g, i) => {
-    const body = h('div', { class: 'side-fold', id: `side-group-${i}` }, h('div', {}, ...g.links));
-    const head = h('button', { class: 'side-section', type: 'button', 'aria-controls': body.id, onclick: () => {
+    const body = h('div', { class: 'side-fold', id: `side-group-${i}` }, h('div', {}, h('b', { class: 'side-fly' }, g.title), ...g.links));
+    const head = h('button', { class: 'side-section', type: 'button', 'aria-controls': body.id, 'aria-label': g.title, onclick: () => {
+      if (isRail()) { flyTo(el); return; }
       if (!openGroups.delete(g.id)) openGroups.add(g.id);
       draw();
-    } }, h('span', { class: 'side-title' }, g.title), icon('next'));
+    } }, icon(g.icon || 'layers', 'side-ico'), h('span', { class: 'side-title' }, g.title), icon('next', 'side-arrow'));
     const el = h('div', { class: `side-group${isCurrent(g) ? ' current' : ''}` }, head, body);
     const draw = () => {
-      const open = openGroups.has(g.id);
-      el.classList.toggle('open', open);
+      const open = isRail() ? el.classList.contains('fly') : openGroups.has(g.id);
+      el.classList.toggle('open', !isRail() && open);
       head.setAttribute('aria-expanded', String(open));
       body.inert = !open;
     };
+    el.redraw = draw;
+    drawGroups.push(draw);
+    // With a mouse, the screens of a category show as soon as it is pointed at.
+    let wait;
+    el.addEventListener('pointerenter', (e) => { clearTimeout(wait); if (e.pointerType === 'mouse' && isRail()) wait = setTimeout(() => flyTo(el), 60); });
+    el.addEventListener('pointerleave', (e) => { clearTimeout(wait); if (e.pointerType === 'mouse' && isRail()) wait = setTimeout(() => { if (el.classList.contains('fly')) flyTo(null); }, 220); });
     draw();
     return el;
   });
 }
 
+/* The menu reduced to one icon per category, on a computer or a wide tablet (kept on this device).
+   The screens of a category then open beside its icon. On a phone the menu is always whole. */
+const RAIL = 'sika_menu_reduced';
+const wideScreen = matchMedia('(min-width: 901px)');
+let reduced = false;
+try { reduced = localStorage.getItem(RAIL) === '1'; } catch { /* private window: whole menu */ }
+let drawGroups = [];
+const isRail = () => reduced && wideScreen.matches;
+/** Opens the screens of this category beside the reduced menu, and closes the others (null: all). */
+function flyTo(el) {
+  for (const o of document.querySelectorAll('.side-group.fly')) if (o !== el) { o.classList.remove('fly'); o.redraw?.(); }
+  if (!el) return;
+  el.classList.add('fly');
+  el.redraw();
+  const fold = el.querySelector('.side-fold');
+  fold.style.top = `${Math.max(8, Math.min(el.getBoundingClientRect().top, innerHeight - fold.offsetHeight - 8))}px`;
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('.side-group.fly')) flyTo(null); });
+document.addEventListener('keydown', (e) => {
+  const open = e.key === 'Escape' && document.querySelector('.side-group.fly > button');
+  if (open) { flyTo(null); open.focus(); }
+});
+const redrawMenu = () => { flyTo(null); for (const draw of drawGroups) draw(); };
+wideScreen.addEventListener('change', redrawMenu);
+
+/** The button that reduces the menu and opens it again. */
+function railButton() {
+  const btn = h('button', { class: 'icon-btn rail-btn', type: 'button', 'aria-controls': 'sidebar', onclick: () => {
+    reduced = !reduced;
+    try { localStorage.setItem(RAIL, reduced ? '1' : '0'); } catch { /* kept until the page is closed */ }
+    btn.closest('.shell').classList.toggle('rail', reduced);
+    redrawMenu();
+    name();
+  } }, icon('sidebar'));
+  const name = () => {
+    const label = reduced ? t('Afficher le menu', 'Show the menu') : t('Réduire le menu', 'Reduce the menu');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+    btn.setAttribute('aria-expanded', String(!reduced));
+  };
+  name();
+  return btn;
+}
+
 function shell(activeMod, activePage) {
+  state.pageIcon = null;
   if (state.meta.screen) return screenShell(activeMod, activePage);
   const meta = state.meta;
   const user = meta.user;
@@ -167,10 +223,10 @@ function shell(activeMod, activePage) {
   const groups = []; // [{ id, title, links }]: a category is shown only if one of its screens is
 
   for (const m of meta.modules) {
-    let group = { id: m.id, title: lbl(m.name) || m.name.fr, links: [] };
+    let group = { id: m.id, title: lbl(m.name) || m.name.fr, icon: { restaurant: 'dining', hotel: 'bed' }[m.id] || 'cocktail', links: [] };
     groups.push(group);
     for (const item of NAV[m.id] || []) {
-      if (item.section) { groups.push(group = { id: `${m.id}:${item.section.fr}`, title: lbl(item.section), links: [] }); continue; }
+      if (item.section) { groups.push(group = { id: `${m.id}:${item.section.fr}`, title: lbl(item.section), icon: item.icon, links: [] }); continue; }
       if (item.need && !canUse(user.perms, item.need)) continue;
       if (!shownFor(item)) continue;
       const key = item.coll || item.page;
@@ -179,6 +235,7 @@ function shell(activeMod, activePage) {
         if (!def || !def.canRead) continue;
       }
       const isActive = activeMod === m.id && activePage === key;
+      if (isActive) state.pageIcon = item.icon;
       const lockedFeature = item.coll ? m.collections[item.coll].locked?.feature : (item.feature && !hasFeature(item.feature) ? item.feature : null);
       group.links.push(h('a', {
         class: `side-link${isActive ? ' active' : ''}${lockedFeature ? ' locked' : ''}`,
@@ -198,7 +255,8 @@ function shell(activeMod, activePage) {
   if (!user.teamOnly && (user.perms.includes('*') || user.perms.includes('core.settings'))) {
     adminLinks.push(navLink('admin', 'screens', { fr: 'Écrans', en: 'Screens' }, 'mobile', activeMod, activePage));
     adminLinks.push(navLink('admin', 'settings', { fr: 'Mon établissement', en: 'My venue' }, 'gear', activeMod, activePage));
-    adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
+    // The guest page of the QR codes: a hotel has none, its rooms are in the Sika app.
+    if (company.profile?.type !== 'hotel') adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
     adminLinks.push(navLink('admin', 'subscription', { fr: 'Mon abonnement', en: 'My subscription' }, 'sparkle', activeMod, activePage));
   }
   if (user.superAdmin) {
@@ -207,7 +265,7 @@ function shell(activeMod, activePage) {
   if (user.role === 'owner' && !user.teamOnly) {
     adminLinks.push(navLink('admin', 'sites', { fr: 'Mes établissements', en: 'My venues' }, 'building', activeMod, activePage, 'multi_site'));
   }
-  groups.push({ id: 'admin', title: user.teamOnly ? t('Administration Sika', 'Sika administration') : t('Administration', 'Administration'), links: adminLinks });
+  groups.push({ id: 'admin', title: user.teamOnly ? t('Administration Sika', 'Sika administration') : t('Administration', 'Administration'), icon: 'gear', links: adminLinks });
 
   clear(sidebar).append(
     sikaBrand('#/app'),
@@ -220,14 +278,14 @@ function shell(activeMod, activePage) {
       h('div', { class: 'side-lang' }, h('span', { class: 'muted small' }, t('Langue', 'Language')), langSwitch((code) => { setLang(code); rerender(); })),
       // Live alerts (new QR order, dish ready, payment to check…): the chime can be muted here.
       // None of it concerns the accountant.
-      inService ? h('label', { class: 'check side-sound' },
+      inService ? h('label', { class: 'check switch side-sound' },
         h('input', { type: 'checkbox', checked: soundOn(), onchange: (e) => setSound(e.target.checked) }),
-        icon('bell'), t('Sons des alertes', 'Alert sounds')) : null,
+        icon('bell'), h('span', {}, t('Sons des alertes', 'Alert sounds'))) : null,
       // Real notifications on this phone, even locked (see push.js).
       inService ? pushSwitch() : null,
       // The help pages (docs-site/): a separate site, opened beside the app.
-      h('a', { class: 'side-help', href: '/docs/index.html', target: '_blank', rel: 'noopener' }, icon('doc'), t('Aide', 'Help')),
-      h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), t('Se déconnecter', 'Sign out'))));
+      h('a', { class: 'side-help', href: '/docs/index.html', target: '_blank', rel: 'noopener' }, icon('doc'), h('span', {}, t('Aide', 'Help'))),
+      h('button', { class: 'btn btn-block', type: 'button', onclick: logout }, icon('logout'), h('span', {}, t('Se déconnecter', 'Sign out')))));
 
   const overlay = h('div', { class: 'overlay-mobile hidden', onclick: () => toggleSidebar(false) });
   let menuClosed = null; // set while the menu is open
@@ -262,8 +320,9 @@ function shell(activeMod, activePage) {
         // A screen that is not in the bottom bar was opened from another one: the way back takes the
         // place of the menu button (the menu stays in the bottom bar, and opens with a slide).
         subScreen
-          ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: goBack }, icon('arrowLeft'))
+          ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour', 'Back'), onclick: goBack }, icon('back'))
           : h('button', { class: 'icon-btn burger', type: 'button', 'aria-label': t('Menu', 'Menu'), onclick: () => toggleSidebar(!sidebar.classList.contains('open')) }, icon('menu')),
+        railButton(),
         h('h1', {}, title)),
       h('div', { class: 'gap' },
         langSwitch((code) => { setLang(code); rerender(); }),
@@ -272,7 +331,7 @@ function shell(activeMod, activePage) {
 
   root.dataset.view = 'app';
   barColor('#FFFFFF');
-  clear(root).append(h('div', { class: `shell${tabbar ? ' has-tabbar' : ''}` }, sidebar, main), overlay, tabbar);
+  clear(root).append(h('div', { class: `shell${tabbar ? ' has-tabbar' : ''}${reduced ? ' rail' : ''}` }, sidebar, main), overlay, tabbar);
   // The menu is rebuilt on every page: keep where it was scrolled, and keep the active entry in view.
   sidebar.scrollTop = sideScroll;
   sidebar.querySelector('.side-link.active')?.scrollIntoView({ block: 'nearest' });
@@ -382,6 +441,7 @@ function siteSwitch(sites) {
 
 function navLink(mod, page, label, iconName, activeMod, activePage, feature) {
   const isActive = activeMod === mod && activePage === page;
+  if (isActive) state.pageIcon = iconName;
   const locked = feature && !hasFeature(feature);
   return h('a', { class: `side-link${isActive ? ' active' : ''}${locked ? ' locked' : ''}`, href: `#/admin/${page}`, 'aria-current': isActive ? 'page' : null }, icon(iconName), lbl(label), locked ? planTag(feature) : null);
 }
@@ -408,6 +468,7 @@ function pageTitle(mod, page) {
 const ACCOUNT_TABS = ['acc', 'acc-sales', 'acc-payments', 'acc-expenses']; // the accountant's
 const TAB_ORDER = {
   kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
+  hotel: ['dashboard', 'planning', 'stays', 'housekeeping', 'cashier', 'invoices', 'reports', ...ACCOUNT_TABS],
   barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
 };
 const TAB_LABELS = {
@@ -416,6 +477,9 @@ const TAB_LABELS = {
   'acc-payments': { fr: 'Encaissé', en: 'Received' },
   'acc-expenses': { fr: 'Dépenses', en: 'Expenses' },
   dashboard: { fr: 'Accueil', en: 'Home' },
+  planning: { fr: 'Planning', en: 'Planning' },
+  stays: { fr: 'Résas', en: 'Bookings' },
+  housekeeping: { fr: 'Ménage', en: 'Cleaning' },
   plan: { fr: 'Tables', en: 'Tables' },
   pos: { fr: 'Commande', en: 'Order' },
   kitchen: { fr: 'Cuisine', en: 'Kitchen' },
@@ -435,7 +499,7 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   const type = meta.company?.profile?.type;
   const both = (type === 'lounge' || type === 'restaurant') && canOpen(m, 'kitchen', perms) && canOpen(m, 'bar', perms);
   const max = both ? 5 : 4;
-  for (const key of TAB_ORDER[type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
+  for (const key of TAB_ORDER[type === 'hotel' ? 'hotel' : type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
     if (tabs.length === max) break;
     const item = (NAV[m.id] || []).find((x) => (x.coll || x.page) === key);
     if (!item || !canOpen(m, key, perms)) continue;
@@ -664,6 +728,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const navItem = (NAV[mod.id] || []).find((x) => (x.coll || x.page) === page);
   const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
   if (locked) return lockedPage(content, locked);
+  if (mod.id === 'hotel' && HOTEL_PAGES.includes(page)) return hotelPage(ctx);
   const hasCustom = ['dashboard', 'plan', 'pos', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);

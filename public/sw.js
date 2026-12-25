@@ -4,7 +4,7 @@
 // on the phone each time it loads. The network always comes first; without network the app opens
 // from this copy and shows the latest data seen, marked "X-Sika-Offline" so the app can say so.
 // Orders taken offline are not handled here: the app keeps them and sends them back (offline.js).
-const SHELL = 'sika-shell-v19';
+const SHELL = 'sika-shell-v38';
 const DATA = 'sika-api-v1';
 const NETWORK_WAIT = 6000; // a very slow network counts as none for the page files
 
@@ -80,17 +80,84 @@ async function fileFirstFromNetwork(req) {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { title: 'SIKA', body: event.data?.text() || '' }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'SIKA', {
+  event.waitUntil(show(data));
+});
+async function show(data) {
+  // The guest is looking at the order: the page itself moves.
+  if (data.guest) {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.some((w) => w.visibilityState === 'visible' && w.url.split('?')[0] === new URL(data.url, self.location.origin).href)) return;
+  }
+  const image = data.ride ? await rideCard(data.ride, data.lang).catch(() => null) : null;
+  await self.registration.showNotification(data.title || 'SIKA', {
     body: data.body || '',
+    ...(image ? { image } : {}),
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: data.tag || undefined,
-    renotify: !!data.tag,
-    requireInteraction: !!data.urgent,
-    vibrate: data.urgent ? [180, 90, 180] : [120],
+    requireInteraction: !!data.urgent || !!data.quiet,
+    // Same notification rewritten without a sound (the rider is a little nearer).
+    ...(data.quiet ? { silent: true } : { renotify: !!data.tag, vibrate: data.urgent ? [180, 90, 180] : [120] }),
     data: { url: data.url || '/#/app' },
-  }));
-});
+  });
+}
+
+/**
+ * The black card of a run, seen when the notification is pulled open (Android, computers): the
+ * motorbike on a straight line from the venue to the guest, with the kilometres.
+ * `r`: { part (0 to 1), left, total (km), mins, live }. Drawn here: nothing to download.
+ */
+async function rideCard(r, lang) {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  const W = 1024; const H = 512; const x0 = 96; const x1 = W - 96; const y = 330;
+  const c = new OffscreenCanvas(W, H);
+  const g = c.getContext('2d');
+  const fr = lang !== 'en';
+  const km = (n) => `${fr ? String(n).replace('.', ',') : n} km`;
+  const text = (s, x, at, size, color, align = 'left', weight = 600) => { g.font = `${weight} ${size}px Inter, Roboto, system-ui, sans-serif`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, at); };
+  const dot = (x, at, radius, color) => { g.beginPath(); g.arc(x, at, radius, 0, 7); g.fillStyle = color; g.fill(); };
+  g.fillStyle = '#121016'; g.fillRect(0, 0, W, H);
+  text(r.mins ? `~${r.mins} min` : (fr ? 'En route' : 'On the way'), x0 - 32, 128, 84, '#fff');
+  const left = r.total ? Math.round(r.total * (1 - r.part) * 10) / 10 : null;
+  if (left !== null) {
+    text(`${r.live ? '' : '~'}${km(r.left ?? left)}`, x1 + 32, 112, 52, '#c9b3ff', 'right');
+    text(r.live ? (fr ? 'restants' : 'to go') : (fr ? 'estimé' : 'estimated'), x1 + 32, 154, 30, '#9b94a8', 'right', 400);
+  }
+  // The way: done in violet, to go in grey, a dot at each kilometre.
+  const at = x0 + (x1 - x0) * Math.max(0.03, Math.min(0.97, r.part));
+  g.lineCap = 'round'; g.lineWidth = 14;
+  const line = (a, b, color) => { g.strokeStyle = color; g.beginPath(); g.moveTo(a, y); g.lineTo(b, y); g.stroke(); };
+  line(x0, x1, '#37323f'); line(x0, at, '#8a5cf0');
+  if (r.total) {
+    const step = [0.1, 0.2, 0.5, 1, 2, 5, 10].find((s) => r.total / s <= 6) || 20;
+    for (let k = step; k < r.total - step * 0.3; k += step) {
+      const x = x0 + ((x1 - x0) * k) / r.total;
+      dot(x, y, 5, x < at ? '#fff' : '#8d8699');
+      text(km(Math.round(k * 10) / 10), x, y + 66, 28, '#9b94a8', 'center', 400);
+    }
+  }
+  dot(x0, y, 17, '#8a5cf0'); dot(x0, y, 7, '#121016');
+  dot(x1, y, 24, '#2fbf7f'); dot(x1, y, 9, '#121016');
+  text(fr ? 'Départ' : 'Start', x0 - 32, y + 122, 30, '#9b94a8', 'left', 400);
+  text(fr ? 'Chez vous' : 'Your place', x1 + 32, y + 122, 30, '#9b94a8', 'right', 400);
+  // The motorbike of the app (public/js/ui.js, "scooter"), riding to the right.
+  g.save(); g.translate(at - 58, y - 121); g.scale(4.8, 4.8);
+  g.strokeStyle = g.fillStyle = '#fff'; g.lineJoin = 'round';
+  const wheel = (x) => { g.beginPath(); g.arc(x, 18.6, 2.9, 0, 7); g.fillStyle = '#121016'; g.fill(); g.lineWidth = 1.7; g.stroke(); g.fillStyle = '#fff'; };
+  MOTO.fill.forEach((p) => g.fill(new Path2D(p), 'evenodd'));
+  g.lineWidth = 1.7; g.stroke(new Path2D(MOTO.thin)); g.lineWidth = 2.1; g.stroke(new Path2D(MOTO.thick));
+  wheel(4.7); wheel(19.3);
+  g.restore();
+  const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return `data:image/png;base64,${btoa(s)}`;
+}
+const MOTO = {
+  thin: 'M15.6 9.6l3.7 9M14.2 9.4l2.6-.5',
+  thick: 'M11.6 8.1l3.4 1.7M9.6 12.6l3.5.9-.7 4',
+  fill: ['M12.4 1.4a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5zM13 3.3v1.1h1.8a2.5 2.5 0 0 0-.1-1.1z', 'M9.9 6.5c1.2-.4 2.6.2 2.8 1.5.1.6 0 1.1-.2 1.6l-1.3 3.6H7.9z', 'M3.7 4.2h3.4a1.3 1.3 0 0 1 1.3 1.3v4.2A1.3 1.3 0 0 1 7.1 11H3.7a1.3 1.3 0 0 1-1.3-1.3V5.5a1.3 1.3 0 0 1 1.3-1.3zM3.5 6.3v.8h3.8v-.8z', 'M2.6 13.6c0-.6.5-1 1-1h8.2c1 0 1.4.7 2.2.7.9 0 1.4-.6 2.4-.9l1.2 3c-1.6.9-2.3 2-2.6 3.8H8.7c-.2-2.4-1.9-4-4.2-4-.8 0-1.9-.5-1.9-1.6z'],
+};
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

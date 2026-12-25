@@ -11,7 +11,7 @@ import { venuePicker, pointMap } from '../map.js';
    ============================================================================ */
 const TYPES = [
   { v: 'restaurant', fr: 'Restaurant', en: 'Restaurant' }, { v: 'bar', fr: 'Bar', en: 'Bar' },
-  { v: 'lounge', fr: 'Lounge bar', en: 'Lounge bar' }, { v: 'nightclub', fr: 'Boîte de nuit', en: 'Nightclub' }];
+  { v: 'lounge', fr: 'Lounge bar', en: 'Lounge bar' }, { v: 'nightclub', fr: 'Boîte de nuit', en: 'Nightclub' }, { v: 'hotel', fr: 'Hôtel', en: 'Hotel' }];
 const typeLabel = (v) => lbl(TYPES.find((x) => x.v === v) || TYPES[0]);
 const yesNo = (v) => (v ? t('Oui', 'Yes') : t('Non', 'No'));
 
@@ -57,6 +57,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
   const point = company.online?.origin || null;
   const type = company.establishmentType || 'restaurant';
   const kitchen = !!company.profile?.kitchen;
+  const hotel = type === 'hotel'; // no table, no QR code, no kitchen: its own page holds the rest
   const bar = type === 'bar' || type === 'lounge';
 
   content.append(pageHead(t('Mon établissement', 'My venue')),
@@ -68,7 +69,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
         h(canEdit ? 'button' : 'span', { class: 'venue-logo', type: canEdit ? 'button' : null, 'aria-label': canEdit ? t('Changer le logo', 'Change the logo') : null, onclick: canEdit ? pictures : null },
           company.hasLogo ? h('img', { src: image('logo'), alt: '' }) : (company.name || '?').slice(0, 1).toUpperCase()),
         h('div', {}, h('b', {}, company.name), h('span', {}, [typeLabel(type), company.address].filter(Boolean).join(' · '))),
-        h('a', { class: 'btn btn-soft', href: '#/admin/appearance?voir=1' }, icon('eye'), t('Voir la page client', 'See the guest page')))),
+        hotel ? h('a', { class: 'btn btn-soft', href: '#/app/hotel/hotel' }, icon('bed'), t('Réglages de l’hôtel', 'Hotel settings')) : h('a', { class: 'btn btn-soft', href: '#/admin/appearance?voir=1' }, icon('eye'), t('Voir la page client', 'See the guest page')))),
     h('div', { class: 'venue-cards' },
       card('building', t('Identité', 'Identity'), () => identityPart(company),
         line(t('Type', 'Kind'), typeLabel(type)), line(t('Téléphone', 'Phone'), company.phone),
@@ -79,13 +80,14 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
           : h('div', { class: 'notice' }, icon('pin'), h('span', {}, t('Placez votre établissement sur la carte pour que les clients et livreurs vous trouvent.', 'Place your venue on the map so customers and riders can find you.'))),
         h('p', { class: 'venue-address' }, company.address || t('Adresse à renseigner', 'Address missing'))),
       card('wallet', 'Mobile Money', () => mobileMoneyPart(company), operator('mtn', 'MTN MoMo', 'mtn.jpg'), operator('airtel', 'Airtel Money', 'airtel.svg')),
-      card('mobile', t('Page client', 'Guest page'), () => guestPagePart(company),
-        line(t('Commande depuis la table', 'Order from the table'), yesNo(company.qrOrdering)), line(t('Horaires', 'Hours'), company.hours),
+      card('mobile', hotel ? t('Dans l’appli Sika', 'In the Sika app') : t('Page client', 'Guest page'), () => guestPagePart(company),
+        hotel ? line(t('Hôtel affiché', 'Hotel shown'), yesNo(company.appVisible)) : line(t('Commande depuis la table', 'Order from the table'), yesNo(company.qrOrdering)), line(t('Horaires', 'Hours'), company.hours),
+        company.profile?.type === 'nightclub' ? line(t('Prix à distance', 'Prices from afar'), company.remotePrices === false ? t('Cachés', 'Hidden') : t('Visibles', 'Shown')) : null,
         line(t('Présentation', 'Description'), company.description)),
       card('print', t('Tickets', 'Receipts'), () => receiptPart(company),
         line(t('Papier', 'Paper'), `${receipt.width} mm`), line(t('À chaque encaissement', 'On every payment'), receipt.auto ? t('Automatique', 'Automatic') : t('Sur demande', 'On request')),
-        line(t('Au bar et en cuisine', 'At the bar and in the kitchen'), yesNo(receipt.kitchen))),
-      card('kitchen', t('Fonctionnement', 'How it works'), bar ? () => kitchenPart(company) : null,
+        hotel ? null : line(t('Au bar et en cuisine', 'At the bar and in the kitchen'), yesNo(receipt.kitchen))),
+      hotel ? null : card('kitchen', t('Fonctionnement', 'How it works'), bar ? () => kitchenPart(company) : null,
         line(t('Cuisine', 'Kitchen'), yesNo(kitchen)),
         kitchen ? line(t('Plats', 'Dishes'), t('Écran Cuisine', 'Kitchen screen')) : line(t('Commandes', 'Orders'), t('Tout à l’écran Bar', 'All on the Bar screen')),
         kitchen ? line(t('Boissons', 'Drinks'), t('Écran Bar', 'Bar screen')) : line(t('Livraison et commande en ligne', 'Delivery and online ordering'), company.profile?.online ? t('Possibles', 'Available') : t('Non', 'No')))));
@@ -143,11 +145,18 @@ function placePart(company) {
   const start = company.online?.origin || null;
   let point = start;
   const form = formFor([{ name: 'address', type: 'textarea', label: { fr: 'Adresse (affichée sur les factures)', en: 'Address (shown on invoices)' } }], company);
-  const picker = venuePicker({ point, onPick: (p) => { point = p; } });
+  const text = form.node.querySelector('[name="address"]');
+  // The address follows the point, unless it is written by hand meanwhile.
+  let typed = false;
+  text.addEventListener('input', () => { typed = true; });
+  const picker = venuePicker({ point, address: company.address, onPick: (p) => { point = p; typed = false; }, onAddress: (label) => { if (!typed) text.value = label; } });
   return {
     node: h('div', {}, form.node, h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Position sur la carte', 'Location on the map')), picker.el)),
     form,
-    collect: () => ({ ...form.collect(), ...(point && (point.lat !== start?.lat || point.lng !== start?.lng) ? { online: { origin: point } } : {}) }),
+    async collect() {
+      await picker.ready(); // saved right after a tap: with the address of the new point
+      return { ...form.collect(), ...(point && (point.lat !== start?.lat || point.lng !== start?.lng) ? { online: { origin: point } } : {}) };
+    },
   };
 }
 
@@ -186,7 +195,8 @@ function receiptPart(company) {
     const preview = { ...company, receipt: { width: chosen, auto: auto.checked, footer: footer.value } };
     printReceipt(sampleReceipt(), preview, { logoUrl: receiptLogo(company, company.modules?.[0] || 'restaurant') });
   } }, icon('print'), t('Imprimer un ticket test', 'Print a test receipt'));
-  const testKitchen = h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => printKitchen({
+  const hotel = company.profile?.type === 'hotel'; // no kitchen tickets
+  const testKitchen = hotel ? null : h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => printKitchen({
     place: 'T1', order: 'CMD-000000', at: new Date().toISOString(),
     lines: [{ qty: 2, name: t('Poulet braisé', 'Grilled chicken'), note: t('Bien cuit', 'Well done') }, { qty: 1, name: t('Saka-saka', 'Saka-saka') }],
   }, { ...company, receipt: { width: chosen } }, { force: true }) }, t('Ticket cuisine test', 'Test kitchen ticket'));
@@ -202,7 +212,7 @@ function receiptPart(company) {
           h('small', { class: 'muted', style: { display: 'block' } }, t('Sans imprimante, la caisse propose d’imprimer, d’envoyer le ticket par WhatsApp ou SMS, ou de s’en passer.', 'Without one, the till offers to print, to send the receipt by WhatsApp or SMS, or to go without.'))))) : null,
       h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, auto,
         h('span', {}, t('Imprimer le ticket automatiquement à chaque encaissement (espèces, carte, MoMo ou Airtel confirmé)', 'Print the receipt automatically on every payment (cash, card, confirmed MoMo or Airtel)')))),
-      h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, kitchen,
+      hotel ? null : h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, kitchen,
         h('span', {}, t('Imprimer les tickets au bar et en cuisine', 'Print tickets at the bar and in the kitchen'),
           h('small', { class: 'muted', style: { display: 'block' } }, t('Les boissons sortent au bar et les plats en cuisine, commandes QR comprises. Chaque écran qui imprime a besoin de sa propre imprimante : indiquez-la sur l’écran lui-même, dans ses réglages (roue en haut à droite). Sans écran qui imprime, le ticket sort sur l’appareil qui envoie la commande.', 'Drinks print at the bar and dishes in the kitchen, QR orders included. Each screen that prints needs its own printer: say so on the screen itself, in its settings (wheel at the top right). Without a printing screen, the ticket comes out on the device that sends the order.'))))),
       h('label', { class: 'field wide' }, h('span', { class: 'check switch' }, drawer,
@@ -238,6 +248,7 @@ function mobileMoneyPart(company) {
   const node = h('div', {},
       h('p', { class: 'muted small' }, t('Le client paie directement sur votre compte marchand. L’argent ne passe pas par Sika. À la caisse, vérifiez le SMS reçu puis cliquez « Paiement reçu ».',
         'Guests pay straight into your merchant account. The money never goes through Sika. At the till, check the SMS you received, then click “Payment received”.')),
+      company.establishmentType === 'hotel' ? h('p', { class: 'muted small' }, t('Sans numéro marchand, aucune chambre ne peut être réservée dans l’appli : elle se paie à l’avance.', 'Without a merchant number no room can be booked in the app: it is paid for in advance.')) : null,
     form.node);
   return {
     node,
@@ -251,11 +262,14 @@ function mobileMoneyPart(company) {
 
 /** What guests see and can do after scanning the QR code of their table. */
 function guestPagePart(company) {
+  const hotel = company.profile?.type === 'hotel';
   const form = formFor([
-    { name: 'qrOrdering', type: 'bool', label: { fr: 'Les clients peuvent commander depuis leur table', en: 'Guests can order from their table' } },
+    hotel ? null : { name: 'qrOrdering', type: 'bool', label: { fr: 'Les clients peuvent commander depuis leur table', en: 'Guests can order from their table' } },
+    { name: 'appVisible', type: 'bool', label: { fr: 'Afficher l’établissement dans l’appli Sika', en: 'Show the venue in the Sika app' } },
+    ...(company.profile?.type === 'nightclub' ? [{ name: 'remotePrices', type: 'bool', label: { fr: 'Montrer les prix à distance (à table, ils s’affichent toujours)', en: 'Show prices from afar (at the table they always show)' } }] : []),
     { name: 'hours', type: 'text', label: { fr: 'Horaires (ex. Tous les jours, 11h – 23h)', en: 'Opening hours (e.g. Every day, 11am – 11pm)' } },
     { name: 'description', type: 'textarea', label: { fr: 'Courte présentation affichée aux clients', en: 'Short description shown to guests' } },
-    { name: 'publicUrl', type: 'text', label: { fr: 'Adresse des QR codes (laisser vide : adresse actuelle du site)', en: 'QR code address (leave empty: current site address)' } },
-  ], company);
+    hotel ? null : { name: 'publicUrl', type: 'text', label: { fr: 'Adresse des QR codes (laisser vide : adresse actuelle du site)', en: 'QR code address (leave empty: current site address)' } },
+  ].filter(Boolean), company);
   return { node: form.node, form, collect: () => form.collect() };
 }
