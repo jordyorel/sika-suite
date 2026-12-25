@@ -181,6 +181,7 @@ deploy/digitalocean/deploy.sh root@IP
 | `POSTGRES_PASSWORD` | mot de passe de la base, tiré au hasard à l'installation : **ne pas y toucher** |
 | `SIKA_SUPERADMINS` | e-mails de l'équipe Sika, séparés par des virgules |
 | `SIKA_DEMO` | `off` retire la démo publique |
+| `SIKA_TEST_CODE` | code à taper dans l'appli SIKA (Moi → Accès de test) pour voir les établissements test masqués ; le changer ferme l'accès à tous les téléphones |
 | `GOOGLE_MAPS_API_KEY` | facultatif |
 
 Changer de domaine : `deploy/digitalocean/deploy.sh root@IP nouveau.domaine.com`, puis réimprimer les QR codes.

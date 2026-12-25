@@ -360,6 +360,8 @@ Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` o
 
 Les nouveautés commencent dans les établissements test. Dans la fiche d'un client, « Mettre en test » (ou « Retirer des tests ») ; la liste des clients a un filtre « Test ».
 
+Un établissement test peut être masqué au public (« Afficher l'établissement dans l'appli Sika » : non). L'appli SIKA le montre encore aux téléphones où le code de test du serveur a été tapé (`SIKA_TEST_CODE`).
+
 1. Dans `src/plans.js`, écrire la nouveauté dans `FEATURES` avec `testing: true`, et l'ajouter aux offres qui la comprendront. Ses routes appellent `ctx.feature('…')`, son entrée de menu porte `feature: '…'`.
 2. Mettre en ligne : seuls les établissements test la voient. Pour les autres, rien n'apparaît, ni menu, ni cadenas, ni ligne dans les offres.
 3. Une fois validée, enlever `testing: true` et remettre en ligne : tout le monde l'a, selon son offre.

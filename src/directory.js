@@ -37,10 +37,10 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
  * from afar, but a menu, nights and tables to book). Not the demo, not internal, not hidden by the
  * venue, subscription neither suspended nor expired.
  */
-export function listedVenues(store, { enabledModules, blocked }) {
+export function listedVenues(store, { enabledModules, blocked, inApp = (c) => c.appVisible !== false }) {
   return store.listCompanies().filter((c) => {
     const o = c.online || {};
-    if (c.demo || c.internal || c.appVisible === false || blocked(c) || !enabledModules(c).length) return false;
+    if (c.demo || c.internal || !inApp(c) || blocked(c) || !enabledModules(c).length) return false;
     if (venueType(c) === 'hotel') return false; // rooms to book by date: /api/public/hotels
     return venueProfile(c).online ? !!(o.enabled && o.slug) : true;
   });
@@ -136,7 +136,7 @@ export function registerDirectoryRoutes(router, { store, enabledModules, blocked
     const point = q.lat !== undefined && q.lng !== undefined ? pointOf({ lat: q.lat, lng: q.lng }) : null;
     const text = fold(String(q.q || '').trim().slice(0, 60));
     const cat = TAGS.some((x) => x.id === q.cat) ? q.cat : '';
-    const venues = listedVenues(store, { enabledModules, blocked });
+    const venues = listedVenues(store, { enabledModules, blocked, inApp: (c) => ctx.inApp(c) });
     let cards = venues.map((c) => card(c, point));
     const tagCount = Object.fromEntries(TAGS.map((x) => [x.id, cards.filter((v) => v.tags.includes(x.id)).length]));
     if (cat) cards = cards.filter((v) => v.tags.includes(cat));
@@ -185,7 +185,7 @@ export function registerDirectoryRoutes(router, { store, enabledModules, blocked
     const guests = Math.min(20, Math.max(1, Math.round(Number(q.guests)) || 1));
     const dates = q.checkin || q.checkout ? hotel.readDates(q, { guest: true }) : null;
     const hotels = store.listCompanies()
-      .filter((c) => venueType(c) === 'hotel' && !c.demo && !c.internal && c.appVisible !== false && !blocked(c) && enabledModules(c).length && hasFeature(c, 'reservations'))
+      .filter((c) => venueType(c) === 'hotel' && !c.demo && !c.internal && ctx.inApp(c) && !blocked(c) && enabledModules(c).length && hasFeature(c, 'reservations'))
       .map((c) => ({ c, info: hotel.cardOf(store, c) })).filter((x) => x.info)
       .filter(({ c }) => !text || fold(`${c.name} ${c.address || ''}`).includes(text))
       .map(({ c, info }) => {

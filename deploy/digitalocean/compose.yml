@@ -33,6 +33,7 @@ services:
       PUBLIC_URL: https://${DOMAIN}
       SIKA_SUPERADMINS: ${SIKA_SUPERADMINS:-}
       SIKA_DEMO: ${SIKA_DEMO:-on}
+      SIKA_TEST_CODE: ${SIKA_TEST_CODE:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
     logging: *logs
 

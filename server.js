@@ -45,7 +45,7 @@ const ensureDemo = (kind = 'restaurant') => (kind === 'restaurant' ? buildDemo(s
 if (demoOn) { for (const kind of ['restaurant', 'lounge', 'nightclub']) { try { ensureDemo(kind); } catch (err) { console.error(`Démo ${kind} non créée :`, err.message); } } }
 const closed = closeRetiredAccounts(store);
 if (closed) console.log(`${closed} ancien(s) compte(s) de salle fermé(s) : ces métiers utilisent les écrans de service.`);
-const handler = createApp({ store, publicDir: path.join(root, 'public'), publicUrl, superAdmins, demo: demoOn ? { ensure: ensureDemo } : null });
+const handler = createApp({ store, publicDir: path.join(root, 'public'), publicUrl, superAdmins, testCode: process.env.SIKA_TEST_CODE, demo: demoOn ? { ensure: ensureDemo } : null });
 setInterval(() => { try { handler.watch(); } catch (err) { console.error('[sika-suite] alertes:', err.message); } }, 30_000).unref();
 const server = http.createServer((req, res) => { handler(req, res); });
 server.requestTimeout = 30_000;

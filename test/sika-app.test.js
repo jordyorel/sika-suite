@@ -12,10 +12,10 @@ let server;
 let base;
 let store;
 let app;
-const call = async (method, path, { token, body, ip } = {}) => {
+const call = async (method, path, { token, body, ip, code } = {}) => {
   const res = await fetch(base + path, {
     method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'x-forwarded-for': ip } : {}) },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'x-forwarded-for': ip } : {}), ...(code ? { 'x-sika-test': code } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -32,7 +32,7 @@ async function venue(type) {
 
 before(async () => {
   store = testStore();
-  app = createApp({ store, publicDir: new URL('../public', import.meta.url).pathname });
+  app = createApp({ store, testCode: 'ESSAI-1234-ABCD', publicDir: new URL('../public', import.meta.url).pathname });
   server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -65,6 +65,23 @@ test('Sika app: the directory lists the three kinds of venue, with their nights,
   assert.equal((await call('PUT', '/api/company', { token: club.owner, body: { appVisible: false } })).status, 200);
   found = await ids();
   assert.equal(found.venues.some((v) => v.companyId === club.company.id) || found.nights.some((x) => x.venue.companyId === club.company.id), false);
+});
+
+test('Sika app: a hidden test venue shows only with the test code of the server', async () => {
+  const [club, other, hotel] = [await venue('nightclub'), await venue('nightclub'), await venue('hotel')];
+  for (const v of [club, other, hotel]) await call('PUT', '/api/company', { token: v.owner, body: { appVisible: false } });
+  for (const v of [club, hotel]) store.saveCompany({ ...store.getCompany(v.company.id), testVenue: true });
+  const sees = async (code) => {
+    const { venues } = (await call('GET', '/api/public/directory', { code })).body;
+    return [club, other].map((v) => venues.some((x) => x.companyId === v.company.id));
+  };
+  assert.deepEqual(await sees(), [false, false]);
+  assert.deepEqual(await sees('ESSAI-0000-ABCD'), [false, false]);
+  assert.deepEqual(await sees('essai 1234 abcd'), [true, false], 'a venue hidden by its owner stays hidden');
+  await call('PUT', '/api/company', { token: hotel.owner, body: { mobileMoney: { mtn: { enabled: true, merchant: '06 555 12 34', name: 'H' } } } });
+  const bookings = async (code) => (await call('GET', `/api/public/hotel/${hotel.company.id}/rooms`, { code })).body.bookings;
+  assert.deepEqual([await bookings(), await bookings('ESSAI-1234-ABCD')], [false, true]);
+  assert.deepEqual([(await call('GET', '/api/public/test-access')).status, (await call('GET', '/api/public/test-access', { code: 'ESSAI1234ABCD' })).status], [403, 200]);
 });
 
 test('Sika app: a table is asked for, confirmed by the venue, and cancelled by the guest', async () => {

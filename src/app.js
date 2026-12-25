@@ -193,15 +193,21 @@ export function clientIp(req) {
  */
 const siteAddress = (v) => String(v || '').trim().replace(/[?#].*$/, '').replace(/\/(r|t)(\/.*)?$/, '').replace(/\/+$/, '');
 
-export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], demo = null, geo = createGeo() }) {
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo() }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
+  // Test access of the Sika app: with this code (env SIKA_TEST_CODE), the app also shows the test
+  // venues hidden from the public. The code lives on the server only, never in the app.
+  const plainCode = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const testHash = plainCode(testCode).length >= 12 ? sha256(plainCode(testCode)) : null;
+  const isTester = (req) => !!testHash && !!req.headers['x-sika-test'] && sha256(plainCode(req.headers['x-sika-test'])) === testHash;
   const version = pageVersion(publicDir);
   const router = new Router();
   const limits = {
     login: rateLimiter({ max: 10, windowMs: 15 * 60e3 }),
     register: rateLimiter({ max: 5, windowMs: 60 * 60e3 }),
+    test: rateLimiter({ max: 10, windowMs: 15 * 60e3 }),
     qr: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
     demo: rateLimiter({ max: 30, windowMs: 10 * 60e3 }),
     sandbox: rateLimiter({ max: 8, windowMs: 60 * 60e3 }),
@@ -468,6 +474,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // Meta: everything the front-end needs to build screens for this user
   // =========================================================================
   // Public page of a venue at a fixed address (/r/<slug>): which engine and which venue it is.
+  // The Sika app checks the test code someone typed.
+  router.add('GET', '/api/public/test-access', (ctx) => {
+    if (!limits.test(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives, réessayez plus tard / Too many attempts, try later');
+    if (!isTester(ctx.req)) throw new HttpError(403, 'wrong_code', 'Code de test incorrect / Wrong test code');
+    return { ok: true };
+  }, { public: true });
+
   router.add('GET', '/api/public/venue/:slug', (ctx) => {
     const slug = String(ctx.params.slug || '').toLowerCase();
     const c = store.listCompanies().find((x) => x.online?.slug === slug && x.online?.enabled && (!x.demo || isSandbox(x)));
@@ -1357,6 +1370,8 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         req, params, query: Object.fromEntries(url.searchParams), store,
         ip: clientIp(req),
         user: null, company: null, screen: null, staff: null, tokenHash: null, log: null, body: null,
+        // Is this venue shown in the Sika app to whoever asks? Hidden test venues are, with the test code.
+        inApp(c) { return c.appVisible !== false || (!!c.testVenue && isTester(req)); },
         can(p) { return !!this.user && can(permsFor(this.user.role), p); },
         need(p) { if (!this.can(p)) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied'); },
         // Offer check: the feature must be part of the venue's subscription.

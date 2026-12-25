@@ -1020,7 +1020,7 @@ function publicRoutes(r, rateLimit) {
   };
   /** The operators the hotel is paid with. Without one, nothing can be paid in advance, so nothing is booked here. */
   const waysOf = (c) => Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled).map(([k]) => k);
-  const open = (c) => hasFeature(c, 'reservations') && c.appVisible !== false && waysOf(c).length > 0;
+  const open = (ctx, c) => hasFeature(c, 'reservations') && ctx.inApp(c) && waysOf(c).length > 0;
 
   // The hotel's page: its rooms, and what is left on the dates asked for.
   r.add('GET', `${pub}/:cid/rooms`, (ctx) => {
@@ -1032,9 +1032,9 @@ function publicRoutes(r, rateLimit) {
     const quotes = dated ? new Map(offers(store, c, from, to, 1).map((o) => [o.type.id, o])) : new Map();
     const h = hotelOf(c);
     return {
-      name: c.name, currency: c.currency, bookings: open(c), pays: waysOf(c), checkinTime: h.checkin, checkoutTime: h.checkout, stars: h.stars, policy: h.policy,
+      name: c.name, currency: c.currency, bookings: open(ctx, c), pays: waysOf(c), checkinTime: h.checkin, checkoutTime: h.checkout, stars: h.stars, policy: h.policy,
       // Its restaurant and its bar: venues of their own in the app.
-      venues: venuesOf(store, c).filter((x) => x.appVisible !== false).map((x) => ({ companyId: x.id, name: x.name })),
+      venues: venuesOf(store, c).filter((x) => ctx.inApp(x)).map((x) => ({ companyId: x.id, name: x.name })),
       amenities: AMENITIES.filter((a) => h.amenities.includes(a.v)).map(({ v, fr, en }) => ({ id: v, fr, en })),
       ...(dated ? { checkin: from, checkout: to, nights: daysBetween(from, to) } : {}),
       types: typesOnApp(store, c.id).map((x) => {
@@ -1083,7 +1083,7 @@ function publicRoutes(r, rateLimit) {
     const stays = staysOf(store, c.id);
     const already = stays.filter((x) => x.tokenHash === tokenHash).sort((x, y) => x.number.localeCompare(y.number));
     if (already.length) return new Reply(200, guestView(c, already));
-    if (!open(c)) throw new HttpError(403, 'bookings_closed', 'Cet hôtel ne prend pas de réservation ici / This hotel does not take bookings here');
+    if (!open(ctx, c)) throw new HttpError(403, 'bookings_closed', 'Cet hôtel ne prend pas de réservation ici / This hotel does not take bookings here');
     if (!rateLimit(`qrbook:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
     const name = text(b.customer?.name, 60);
     const phone = normPhone(b.customer?.phone);
