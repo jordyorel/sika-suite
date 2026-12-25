@@ -17,6 +17,7 @@ export const MODES = {
   bar: { icon: 'cocktail', fr: 'Bar / caisse', en: 'Bar / till', d: 'Boissons à préparer et encaissement', dEn: 'Drinks to prepare and payments' },
   kitchen: { icon: 'kitchen', fr: 'Cuisine', en: 'Kitchen', d: 'Plats à préparer, sans code', dEn: 'Dishes to prepare, no code' },
   desk: { icon: 'key', fr: 'Réception', en: 'Front desk', d: 'Planning, réservations, arrivées, départs et caisse', dEn: 'Planning, bookings, check-in, check-out and till' },
+  counter: { icon: 'car', fr: 'Comptoir', en: 'Rental desk', d: 'Planning, départs, retours, état du parc et caisse', dEn: 'Planning, departures, returns, fleet and till' },
   housekeeping: { icon: 'broom', fr: 'Ménage', en: 'Housekeeping', d: 'Chambres à nettoyer, sans code', dEn: 'Rooms to clean, no code' },
 };
 export const modeName = (m) => t(MODES[m]?.fr, MODES[m]?.en);
@@ -140,8 +141,9 @@ export const wasScreen = () => !!localStorage.getItem(FLAG);
 export function screenMenu({ rerender, refreshMeta, go }) {
   const s = onScreen();
   const modId = state.meta.modules[0].id;
-  const hotel = state.meta.company.profile?.type === 'hotel';
-  const modes = Object.keys(MODES).filter((m) => ['desk', 'housekeeping'].includes(m) === hotel && (m !== 'kitchen' || state.meta.company.profile?.kitchen));
+  const type = state.meta.company.profile?.type;
+  const own = { hotel: ['desk', 'housekeeping'], rental: ['counter'] };
+  const modes = Object.keys(MODES).filter((m) => (own[type] ? own[type].includes(m) : !Object.values(own).flat().includes(m)) && (m !== 'kitchen' || state.meta.company.profile?.kitchen));
   const printer = h('div', { class: 'stack screen-printer' });
   refreshMeta().catch(() => {}).then(() => printerBlock(printer, s.mode)); // the option may have just been switched on
   const m = openModal({

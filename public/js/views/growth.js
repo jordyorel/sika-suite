@@ -311,6 +311,12 @@ const TARGETS = {
 
 /** Ready ideas: the message to complete, and who it is for. The server puts the venue's name in front. */
 const promoIdeas = (company) => {
+  if (company.establishmentType === 'rental') {
+    return [
+      { icon: 'tag', name: t('Réduction', 'Discount'), hint: t('-10 % en semaine', '10% off on weekdays'), target: 'all', text: t('-10 % sur toute location du lundi au jeudi, ce mois-ci. Montrez ce SMS au comptoir.', '10% off any rental from Monday to Thursday this month. Show this SMS at the desk.') },
+      { icon: 'car', name: t('Week-end', 'Weekend'), hint: t('Partir hors de la ville', 'Leave the city'), target: 'all', text: t('Un voyage ce week-end ? Réservez votre véhicule avant jeudi, avec ou sans chauffeur.', 'A trip this weekend? Book your vehicle before Thursday, with or without a driver.') },
+    ];
+  }
   if (company.establishmentType === 'hotel') {
     return [
       { icon: 'tag', name: t('Réduction', 'Discount'), hint: t('-20 % sur les nuits de semaine', '20% off weeknights'), target: 'all', text: t('-20 % sur les nuits du dimanche au jeudi, ce mois-ci. Montrez ce SMS à la réception.', '20% off nights from Sunday to Thursday, this month. Show this SMS at the desk.') },

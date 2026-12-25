@@ -78,7 +78,7 @@ export function salesList({ people, fees }) {
   const top = Math.max(1, ...people.map((p) => p.sold));
   return h('div', { class: 'pp-list' }, ...people.map((p) => h('div', { class: 'pp-row' }, face(nobody(p)),
     h('div', { class: 'pp-who' }, h('b', {}, nobody(p)), h('small', {}, [
-      state.meta?.company?.profile?.type === 'hotel' ? t(plural(p.orders, 'séjour', 'séjours'), plural(p.orders, 'stay', 'stays')) : t(plural(p.orders, 'commande', 'commandes'), plural(p.orders, 'order', 'orders')),
+      state.meta?.company?.profile?.type === 'rental' ? t(plural(p.orders, 'location', 'locations'), plural(p.orders, 'rental', 'rentals')) : state.meta?.company?.profile?.type === 'hotel' ? t(plural(p.orders, 'séjour', 'séjours'), plural(p.orders, 'stay', 'stays')) : t(plural(p.orders, 'commande', 'commandes'), plural(p.orders, 'order', 'orders')),
       p.cancelled ? `${t(plural(p.cancelled, 'annulation', 'annulations'), plural(p.cancelled, 'cancellation', 'cancellations'))} (${fmtMoney(p.cancelledAmount)})` : null,
       p.discounts ? `${t('remises', 'discounts')} ${fmtMoney(p.discounts)}` : null,
       p.offered ? `${t('offerts', 'free items')} ${fmtMoney(p.offered)}` : null].filter(Boolean).join(' · '))),

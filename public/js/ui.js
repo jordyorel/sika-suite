@@ -68,6 +68,7 @@ export const clear = (el) => {
 const ICONS = {
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
   bed: '<path d="M3 5v14M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11.5" r="2"/>',
+  car: '<path d="M3 16.5v-3.2a2 2 0 0 1 1.4-1.9L6 10.8l1.7-4A2.8 2.8 0 0 1 10.3 5h3.4a2.8 2.8 0 0 1 2.6 1.8l1.7 4 1.6.6a2 2 0 0 1 1.4 1.9v3.2H3zM6 10.8h12"/><path d="M5 16.5v2M19 16.5v2M7 13.7h.01M17 13.7h.01"/>',
   key: '<circle cx="8" cy="15.5" r="4.5"/><path d="M11.2 12.3 20 3.5M16.5 7l3 3M14 9.5l2 2"/>',
   broom: '<path d="M20 3 12.5 10.5"/><path d="M9.5 8.5 15.5 14.5 11 21 3 13z"/><path d="M6.5 16.5 8.5 14M9 19l2-2.5"/>',
   table: '<rect x="3" y="4" width="18" height="6" rx="2"/><path d="M6 10v10M18 10v10M3 14h18"/>',

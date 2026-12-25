@@ -15,10 +15,11 @@ export const SCREEN_MODES = {
   floor: { label: { fr: 'Serveurs', en: 'Waiters' }, areas: ['pos', 'serve', 'watch'] },
   bar: { label: { fr: 'Bar / caisse', en: 'Bar / till' }, areas: ['bar', 'serve', 'cash'] },
   kitchen: { label: { fr: 'Cuisine', en: 'Kitchen' }, areas: ['kitchen'] },
-  desk: { label: { fr: 'Réception', en: 'Front desk' }, areas: ['desk', 'cash'], hotel: true },
-  housekeeping: { label: { fr: 'Ménage', en: 'Housekeeping' }, areas: ['clean'], hotel: true },
+  desk: { label: { fr: 'Réception', en: 'Front desk' }, areas: ['desk', 'cash'], module: 'hotel' },
+  housekeeping: { label: { fr: 'Ménage', en: 'Housekeeping' }, areas: ['clean'], module: 'hotel' },
+  counter: { label: { fr: 'Comptoir', en: 'Rental desk' }, areas: ['desk', 'cash'], module: 'rental' },
 };
-export const screenPerms = (mode) => (SCREEN_MODES[mode]?.areas || []).flatMap((a) => (SCREEN_MODES[mode].hotel ? [`hotel.${a}`] : [`restaurant.${a}`, `bar.${a}`]));
+export const screenPerms = (mode) => (SCREEN_MODES[mode]?.areas || []).flatMap((a) => (SCREEN_MODES[mode].module ? [`${SCREEN_MODES[mode].module}.${a}`] : [`restaurant.${a}`, `bar.${a}`]));
 
 export const SCREENS = 'screens';
 const SESSION_MS = 10 * 365 * 864e5; // a screen stays signed in until the manager removes it
@@ -31,8 +32,8 @@ export const PIN_TRIES = 5;
 export const PIN_BLOCK_MS = 5 * 60e3;
 /** Who may sign what: anyone of the floor team sends an order, the till takes the money, a manager the rest. */
 const SIGNERS = {
-  order: ['server', 'barman', 'cashier', 'receptionist', 'manager'],
-  cash: ['barman', 'cashier', 'receptionist', 'manager'],
+  order: ['server', 'barman', 'cashier', 'receptionist', 'agent', 'manager'],
+  cash: ['barman', 'cashier', 'receptionist', 'agent', 'manager'],
   manager: ['manager'],
 };
 export const PIN_ROLES = SIGNERS.order;

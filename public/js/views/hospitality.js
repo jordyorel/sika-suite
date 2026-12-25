@@ -1359,7 +1359,7 @@ async function reviews(ctx) {
       items.length ? h('div', { class: 'review-list' }, ...items.slice(0, shown).map(card),
         items.length > shown ? h('button', { class: 'btn', type: 'button', style: { justifySelf: 'center' }, onclick: () => { shown += PAGE; draw(); } },
           t(`Voir plus d’avis (${items.length - shown} restants)`, `Show more reviews (${items.length - shown} left)`)) : null)
-        : empty(data.items.length ? t('Aucun avis dans ce filtre.', 'No review in this filter.') : mod.id === 'hotel' ? t('Aucun avis pour l’instant. Les clients qui réservent dans l’appli Sika donnent leur avis après leur séjour.', 'No reviews yet. Guests who book in the Sika app review their stay once it is over.') : t('Aucun avis pour l’instant. Ils arriveront après les premières commandes servies par QR code.', 'No reviews yet. They will come after the first orders served by QR code.'), 'star'));
+        : empty(data.items.length ? t('Aucun avis dans ce filtre.', 'No review in this filter.') : mod.id === 'rental' ? t('Aucun avis pour l’instant. Les clients de l’appli Sika en laissent un après leur location.', 'No review yet. Clients of the Sika app leave one after their rental.') : mod.id === 'hotel' ? t('Aucun avis pour l’instant. Les clients qui réservent dans l’appli Sika donnent leur avis après leur séjour.', 'No reviews yet. Guests who book in the Sika app review their stay once it is over.') : t('Aucun avis pour l’instant. Ils arriveront après les premières commandes servies par QR code.', 'No reviews yet. They will come after the first orders served by QR code.'), 'star'));
   }
   function card(r) {
     const replyBox = h('div', {});

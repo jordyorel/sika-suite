@@ -27,8 +27,9 @@ import { accountPhone, phoneKey, findAccount, isRetired, ACCOUNT_ROLES } from '.
 import { restaurant } from './modules/restaurant.js';
 import { bar } from './modules/bar.js';
 import { hotel } from './modules/hotel.js';
+import { rental } from './modules/rental.js';
 
-export const MODULES = { restaurant, bar, hotel };
+export const MODULES = { restaurant, bar, hotel, rental };
 
 /** Changes whenever the code of the management pages does. */
 function pageVersion(publicDir) {
@@ -52,7 +53,11 @@ export const ESTABLISHMENT_TYPES = {
   lounge: { module: 'bar', label: { fr: 'Lounge bar', en: 'Lounge bar' } },
   nightclub: { module: 'bar', label: { fr: 'Boîte de nuit', en: 'Nightclub' } },
   hotel: { module: 'hotel', label: { fr: 'Hôtel', en: 'Hotel' } },
+  // `feature`: still tried in the test venues only (src/plans.js).
+  rental: { module: 'rental', label: { fr: 'Location de véhicules', en: 'Vehicle rental' }, feature: 'rental' },
 };
+/** Can this venue be, or open, a place of this type? */
+const typeOpen = (company, type) => !!ESTABLISHMENT_TYPES[type] && isKnown(company, ESTABLISHMENT_TYPES[type].feature);
 /** Type of a company; older companies only had a module list. */
 export const establishmentType = (c) => (ESTABLISHMENT_TYPES[c.establishmentType] ? c.establishmentType
   : (c.modules || []).includes('restaurant') ? 'restaurant' : 'bar');
@@ -103,6 +108,7 @@ export const publicCompany = (c) => ({
   profile: venueProfile(c),
   screenIdle: screenIdleOf(c),
   guestLate: guestLateOf(c),
+  rentalVerified: !!c.rentalVerified, // vehicle rental: papers checked by the Sika team (src/platform.js)
   hotelId: c.hotelId || null, // the hotel this restaurant or bar belongs to (src/hotel-bill.js)
   demo: !!c.demo,
   // Interactive demo: this visitor's private copy of the demo venue (src/sandbox.js).
@@ -165,7 +171,8 @@ export { TRIAL_DAYS };
 export const trialExpired = (c) => ['expired', 'suspended'].includes(subscriptionOf(c).status);
 
 function enabledModules(company) {
-  return Object.values(MODULES).filter((m) => m.id === ESTABLISHMENT_TYPES[establishmentType(company)].module);
+  const type = establishmentType(company);
+  return typeOpen(company, type) ? Object.values(MODULES).filter((m) => m.id === ESTABLISHMENT_TYPES[type].module) : [];
 }
 
 /**
@@ -240,7 +247,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return { phone, phoneKey: phoneKey(phone) };
   };
   /** Creates a venue and its owner account (sign-up, or the Sika team creating a client). */
-  const createVenue = (b) => {
+  const createVenue = (b, { byTeam = false } = {}) => {
     const errors = {};
     const companyName = String(b.companyName || '').trim();
     const name = String(b.name || '').trim();
@@ -252,7 +259,9 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     // Accounts open with a phone number; an e-mail alone is still accepted from our own scripts.
     if (email ? !EMAIL.test(email) : !accountPhone(b.phone)) errors[email ? 'email' : 'phone'] = email ? 'email' : 'phone';
     if (password.length < 8 || password.length > 200) errors.password = 'min:8';
-    if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
+    // A kind of place still being tried: only the Sika team opens one, as a test venue.
+    const tried = !!ESTABLISHMENT_TYPES[type] && !typeOpen(null, type);
+    if (!ESTABLISHMENT_TYPES[type] || (tried && !byTeam)) errors.establishmentType = 'required';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
     if (email && store.getUserByEmail(email)) throw new HttpError(409, 'email_taken', 'Cet e-mail est déjà utilisé / Email already used');
     const login = { ...(email ? { email } : {}), ...(!email || accountPhone(b.phone) ? phoneFor(b.phone) : {}) };
@@ -267,6 +276,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       establishmentType: type,
       modules: modulesFor(type),
       counters: {},
+      ...(tried ? { testVenue: true } : {}),
     });
     const user = store.insertUser({
       companyId: company.id, name, ...login, role: 'owner', passwordHash: hashPassword(password), active: true,
@@ -531,7 +541,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       user: { ...publicUser(ctx.user), perms, superAdmin: isSuperAdmin(ctx.user), teamOnly },
       screen: ctx.screen ? screenView(ctx.screen) : null,
       roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, assignable: r.assignable })),
-      establishmentTypes: Object.entries(ESTABLISHMENT_TYPES).map(([id, x]) => ({ id, label: x.label })),
+      establishmentTypes: Object.entries(ESTABLISHMENT_TYPES).filter(([id]) => typeOpen(company, id)).map(([id, x]) => ({ id, label: x.label })),
       planFor: Object.fromEntries(Object.keys(FEATURES).filter((k) => isKnown(company, k)).map((k) => [k, planFor(k)])),
       sites: ctx.user.role === 'owner' ? sitesOf(ctx.user).map((c) => siteView(c, company.id)) : [],
       modules: (teamOnly ? [] : enabledModules(company)).map((m) => ({
@@ -657,7 +667,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     }
     if (b.online !== undefined) {
       company.online = parseOnline(b.online, company, store.listCompanies());
-      if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', venueProfile(company).type === 'hotel' ? 'Un hôtel ne vend pas de commandes en ligne : ses chambres se réservent dans l’appli Sika. / A hotel takes no online orders: its rooms are booked in the Sika app.' : 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
+      if (company.online.enabled && !venueProfile(company).online) throw new HttpError(400, 'validation', venueProfile(company).type === 'hotel' ? 'Un hôtel ne vend pas de commandes en ligne : ses chambres se réservent dans l’appli Sika. / A hotel takes no online orders: its rooms are booked in the Sika app.' : venueProfile(company).type === 'rental' ? 'Un loueur ne vend pas de commandes en ligne : ses véhicules se réservent dans l’appli Sika. / A rental company takes no online orders: its vehicles are booked in the Sika app.' : 'Pas de commande en ligne pour une boîte de nuit : vos clients commandent depuis leur table (QR code). / No online ordering for a nightclub: guests order from their table (QR code).', { fields: { enabled: 'option' } });
     }
     if (b.screenIdle !== undefined) company.screenIdle = screenIdleOf({ screenIdle: b.screenIdle });
     if (b.guestLate !== undefined) company.guestLate = guestLateOf({ guestLate: b.guestLate });
@@ -672,7 +682,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       company[key] = b[key];
     }
     if (b.establishmentType !== undefined) {
-      if (!ESTABLISHMENT_TYPES[b.establishmentType]) throw new HttpError(400, 'validation', 'Type d’établissement invalide / Invalid establishment type', { fields: { establishmentType: 'option' } });
+      if (!typeOpen(company, b.establishmentType)) throw new HttpError(400, 'validation', 'Type d’établissement invalide / Invalid establishment type', { fields: { establishmentType: 'option' } });
       // Changing type switches the engine; the data of the other one is kept, just hidden.
       company.establishmentType = b.establishmentType;
       company.modules = modulesFor(b.establishmentType);
@@ -853,12 +863,12 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const type = String(b.establishmentType || '');
     const errors = {};
     if (name.length < 2 || name.length > 120) errors.name = 'required';
-    if (!ESTABLISHMENT_TYPES[type]) errors.establishmentType = 'required';
+    if (!typeOpen(ctx.company, type)) errors.establishmentType = 'required';
     if (Object.keys(errors).length) throw new HttpError(400, 'validation', 'Champs invalides / Invalid fields', { fields: errors });
     if (sitesOf(ctx.user).length >= 20) throw new HttpError(409, 'too_many_sites', 'Maximum 20 établissements / At most 20 venues');
     // Opened from a hotel: its restaurant or its bar, whose bills can go on the guests' rooms.
     const ofHotel = b.ofHotel === true;
-    if (ofHotel && (venueProfile(ctx.company).type !== 'hotel' || type === 'hotel')) throw new HttpError(409, 'not_a_hotel', 'Ouvrez d’abord l’hôtel / Open the hotel first');
+    if (ofHotel && (venueProfile(ctx.company).type !== 'hotel' || ['hotel', 'rental'].includes(type))) throw new HttpError(409, 'not_a_hotel', 'Ouvrez d’abord l’hôtel / Open the hotel first');
     const head = store.getCompany(ctx.company.id);
     head.groupId ||= head.id;
     store.saveCompany(head);
@@ -866,6 +876,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       name, currency: head.currency, taxRate: head.taxRate || 0, language: head.language || 'fr',
       plan: head.plan || 'trial', trialEndsAt: head.trialEndsAt || null, subscription: head.subscription ? { ...head.subscription } : undefined,
       establishmentType: type, modules: modulesFor(type), counters: {}, groupId: head.groupId,
+      ...(typeOpen(null, type) ? {} : { testVenue: true }), // still being tried
       address: String(b.address || '').trim().slice(0, 300) || (ofHotel ? head.address || '' : ''), // Under the same roof: the same place on the map.
       ...(ofHotel ? { hotelId: head.id, ...(onlineOf(head).origin ? { online: { origin: onlineOf(head).origin } } : {}) } : {}),
     });
@@ -880,7 +891,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('PUT', '/api/sites/:sid/hotel', (ctx) => {
     needOwner(ctx);
     if (venueProfile(ctx.company).type !== 'hotel') throw new HttpError(409, 'not_a_hotel', 'Ouvrez d’abord l’hôtel / Open the hotel first');
-    const site = sitesOf(ctx.user).find((c) => c.id === ctx.params.sid && venueProfile(c).type !== 'hotel');
+    const site = sitesOf(ctx.user).find((c) => c.id === ctx.params.sid && !['hotel', 'rental'].includes(venueProfile(c).type));
     if (!site) throw new HttpError(404, 'not_found', 'Établissement introuvable / Venue not found');
     const hotel = store.getCompany(ctx.company.id);
     if (ctx.body?.linked === true) {
@@ -913,7 +924,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new HttpError(400, 'invalid_date', 'Dates invalides / Invalid dates');
     return {
       from, to,
-      sites: sitesOf(ctx.user).map((c) => {
+      sites: sitesOf(ctx.user).filter((c) => enabledModules(c).length).map((c) => {
         const m = enabledModules(c)[0];
         const r = m.salesReport(store, c.id, from, to);
         return { ...siteView(c, ctx.company.id), revenue: r.revenue, orders: r.orders, avgTicket: r.avgTicket, cancelled: r.cancelled, byDay: r.byDay, top: r.topProducts[0]?.name || null };
@@ -1003,7 +1014,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   // =========================================================================
   const SCREEN_NAMES = { floor: 'POS serveurs', bar: 'Bar / caisse', kitchen: 'Cuisine', desk: 'Réception', housekeeping: 'Ménage' };
   /** Modes that make sense here: no kitchen screen in a venue without a kitchen. */
-  const modesOf = (company) => Object.keys(SCREEN_MODES).filter((m) => !!SCREEN_MODES[m].hotel === (venueProfile(company).type === 'hotel') && (m !== 'kitchen' || venueProfile(company).kitchen));
+  const modesOf = (company) => Object.keys(SCREEN_MODES).filter((m) => (SCREEN_MODES[m].module || '') === (['hotel', 'rental'].includes(venueProfile(company).type) ? venueProfile(company).type : '') && (m !== 'kitchen' || venueProfile(company).kitchen));
   const screenMode = (company, mode) => {
     if (!modesOf(company).includes(mode)) throw new HttpError(400, 'validation', 'Mode d’écran invalide / Invalid screen mode', { fields: { mode: 'option' } });
     return mode;

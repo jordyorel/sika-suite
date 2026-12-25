@@ -12,6 +12,7 @@ import { NAV, canUse, firstPage, canOpen, shownFor, isKnown } from './views/nav.
 import { crudPage } from './views/crud.js';
 import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
 import { hotelPage, HOTEL_PAGES } from './views/hotel.js';
+import { rentalPage, RENTAL_PAGES } from './views/rental.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
 import { settingsPage } from './views/admin.js';
 import { supervisionPage } from './views/supervision.js';
@@ -98,7 +99,7 @@ function moduleById(id) { return state.meta?.modules.find((m) => m.id === id) ||
 function screenShell(activeMod, activePage) {
   const { meta } = state;
   const m = meta.modules[0];
-  const labels = { plan: t('Tables', 'Tables'), watch: t('En préparation', 'In preparation'), bar: t('À préparer', 'To prepare'), cashier: t('Caisse', 'Till'), kitchen: t('Cuisine', 'Kitchen'), planning: t('Planning', 'Planning'), stays: t('Réservations', 'Bookings'), housekeeping: t('Ménage', 'Housekeeping') };
+  const labels = { plan: t('Tables', 'Tables'), watch: t('En préparation', 'In preparation'), bar: t('À préparer', 'To prepare'), cashier: t('Caisse', 'Till'), kitchen: t('Cuisine', 'Kitchen'), planning: t('Planning', 'Planning'), stays: t('Réservations', 'Bookings'), housekeeping: t('Ménage', 'Housekeeping'), rentals: t('Locations', 'Rentals'), garage: t('Parc', 'Fleet') };
   const tabs = () => (NAV[m.id] || []).filter((x) => x.page !== 'pos' && labels[x.page] && canOpen(m, x.page, meta.user.perms)).map((x) =>
     h('a', { class: `tab${activePage === x.page ? ' active' : ''}`, href: `#/app/${m.id}/${x.page}`, 'aria-current': activePage === x.page ? 'page' : null }, icon(x.icon), h('span', {}, labels[x.page])));
   state.pageIcon = (NAV[m.id] || []).find((x) => x.page === activePage)?.icon || null;
@@ -223,7 +224,7 @@ function shell(activeMod, activePage) {
   const groups = []; // [{ id, title, links }]: a category is shown only if one of its screens is
 
   for (const m of meta.modules) {
-    let group = { id: m.id, title: lbl(m.name) || m.name.fr, icon: { restaurant: 'dining', hotel: 'bed' }[m.id] || 'cocktail', links: [] };
+    let group = { id: m.id, title: lbl(m.name) || m.name.fr, icon: { restaurant: 'dining', hotel: 'bed', rental: 'car' }[m.id] || 'cocktail', links: [] };
     groups.push(group);
     for (const item of NAV[m.id] || []) {
       if (item.section) { groups.push(group = { id: `${m.id}:${item.section.fr}`, title: lbl(item.section), icon: item.icon, links: [] }); continue; }
@@ -255,8 +256,8 @@ function shell(activeMod, activePage) {
   if (!user.teamOnly && (user.perms.includes('*') || user.perms.includes('core.settings'))) {
     adminLinks.push(navLink('admin', 'screens', { fr: 'Écrans', en: 'Screens' }, 'mobile', activeMod, activePage));
     adminLinks.push(navLink('admin', 'settings', { fr: 'Mon établissement', en: 'My venue' }, 'gear', activeMod, activePage));
-    // The guest page of the QR codes: a hotel has none, its rooms are in the Sika app.
-    if (company.profile?.type !== 'hotel') adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
+    // The guest page of the QR codes: a hotel or a rental has none, they are in the Sika app.
+    if (!['hotel', 'rental'].includes(company.profile?.type)) adminLinks.push(navLink('admin', 'appearance', { fr: 'Apparence', en: 'Appearance' }, 'palette', activeMod, activePage));
     adminLinks.push(navLink('admin', 'subscription', { fr: 'Mon abonnement', en: 'My subscription' }, 'sparkle', activeMod, activePage));
   }
   if (user.superAdmin) {
@@ -469,6 +470,7 @@ const ACCOUNT_TABS = ['acc', 'acc-sales', 'acc-payments', 'acc-expenses']; // th
 const TAB_ORDER = {
   kitchenFirst: ['dashboard', 'plan', 'pos', 'kitchen', 'bar', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
   hotel: ['dashboard', 'planning', 'stays', 'housekeeping', 'cashier', 'invoices', 'reports', ...ACCOUNT_TABS],
+  rental: ['dashboard', 'planning', 'rentals', 'garage', 'cashier', 'invoices', 'reports', ...ACCOUNT_TABS],
   barFirst: ['dashboard', 'plan', 'pos', 'bar', 'kitchen', 'cashier', 'deliveries', 'reservations', 'invoices', 'reports', 'margins', ...ACCOUNT_TABS],
 };
 const TAB_LABELS = {
@@ -480,6 +482,8 @@ const TAB_LABELS = {
   planning: { fr: 'Planning', en: 'Planning' },
   stays: { fr: 'Résas', en: 'Bookings' },
   housekeeping: { fr: 'Ménage', en: 'Cleaning' },
+  rentals: { fr: 'Locations', en: 'Rentals' },
+  garage: { fr: 'Parc', en: 'Fleet' },
   plan: { fr: 'Tables', en: 'Tables' },
   pos: { fr: 'Commande', en: 'Order' },
   kitchen: { fr: 'Cuisine', en: 'Kitchen' },
@@ -499,7 +503,7 @@ function bottomTabs(meta, activeMod, activePage, toggleMenu) {
   const type = meta.company?.profile?.type;
   const both = (type === 'lounge' || type === 'restaurant') && canOpen(m, 'kitchen', perms) && canOpen(m, 'bar', perms);
   const max = both ? 5 : 4;
-  for (const key of TAB_ORDER[type === 'hotel' ? 'hotel' : type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
+  for (const key of TAB_ORDER[['hotel', 'rental'].includes(type) ? type : type === 'bar' || type === 'nightclub' ? 'barFirst' : 'kitchenFirst']) {
     if (tabs.length === max) break;
     const item = (NAV[m.id] || []).find((x) => (x.coll || x.page) === key);
     if (!item || !canOpen(m, key, perms)) continue;
@@ -730,6 +734,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const locked = mod.collections[page]?.locked?.feature || (navItem?.feature && !hasFeature(navItem.feature) ? navItem.feature : null);
   if (locked) return lockedPage(content, locked);
   if (mod.id === 'hotel' && HOTEL_PAGES.includes(page)) return hotelPage(ctx);
+  if (mod.id === 'rental' && RENTAL_PAGES.includes(page)) return rentalPage(ctx);
   const hasCustom = ['dashboard', 'plan', 'pos', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);

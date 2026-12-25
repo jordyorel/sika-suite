@@ -114,8 +114,33 @@ NAV.hotel = [
   { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'hotel.read', feature: 'customers' },
 ];
 
+// A vehicle rental: its vehicles and its rentals. `when`: the page of a driver who signs in.
+NAV.rental = [
+  { page: 'missions', fr: 'Mes missions', en: 'My runs', icon: 'car', need: 'rental.drive', when: () => state.meta?.user?.role === 'driver' },
+  { page: 'dashboard', fr: 'Tableau de bord', en: 'Dashboard', icon: 'dashboard', need: 'rental.read' },
+  { page: 'planning', fr: 'Planning', en: 'Planning', icon: 'calendar', need: ['rental.read', 'rental.desk', 'rental.cash'] },
+  { page: 'rentals', fr: 'Locations', en: 'Rentals', icon: 'key', need: ['rental.read', 'rental.desk', 'rental.cash'] },
+  { page: 'garage', fr: 'État du parc', en: 'Fleet', icon: 'broom', need: ['rental.read', 'rental.desk'] },
+  { page: 'cashier', fr: 'Caisse', en: 'Cashier', icon: 'cash', need: 'rental.cash' },
+  { section: { fr: 'La location', en: 'The rental' }, icon: 'car' },
+  { coll: 'vehicles', icon: 'car', need: 'rental.read' },
+  { coll: 'drivers', icon: 'users', need: 'rental.read' },
+  { coll: 'upkeep', icon: 'gear', need: 'rental.read' },
+  { coll: 'products', icon: 'sparkle', need: 'rental.read' },
+  { page: 'rental', fr: 'Conditions et réglages', en: 'Conditions and settings', icon: 'gear', need: 'rental.read' },
+  { section: { fr: 'Équipe & finance', en: 'Team & finance' }, icon: 'users' },
+  { coll: 'staff', icon: 'users', need: 'rental.read' },
+  { page: 'invoices', fr: 'Factures', en: 'Invoices', icon: 'invoice', need: ['rental.read', 'rental.reports'] },
+  { page: 'reports', fr: 'Rapports', en: 'Reports', icon: 'chart', need: 'rental.reports', feature: 'reports' },
+  ...ACCOUNTING,
+  { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+  { page: 'reviews', fr: 'Avis clients', en: 'Client reviews', icon: 'star', need: 'rental.read' },
+  { coll: 'customers', icon: 'users', need: 'rental.read' },
+  { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'rental.read', feature: 'customers' },
+];
+
 /** What a shared screen of each mode opens, and nothing else (src/screens.js). */
-export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'cashier'], kitchen: ['kitchen'], desk: ['planning', 'stays', 'housekeeping', 'cashier'], housekeeping: ['housekeeping'] };
+export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'cashier'], kitchen: ['kitchen'], desk: ['planning', 'stays', 'housekeeping', 'cashier'], housekeeping: ['housekeeping'], counter: ['planning', 'rentals', 'garage', 'cashier'] };
 /** False for a feature still being tried in the test venues: nothing of it is shown elsewhere (src/plans.js). */
 export const isKnown = (key) => !key || !state.meta?.planFor || key in state.meta.planFor;
 /** Is this screen part of this kind of venue (a nightclub has no kitchen, no delivery…)? */

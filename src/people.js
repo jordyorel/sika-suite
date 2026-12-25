@@ -74,6 +74,7 @@ export function salesByPerson(orders, journal, staff) {
  * they should have in hand (cash given back included). `counts`: what the manager counted.
  * The gap is the one of the moment of the count: cash taken since then is not missing, it is `since`,
  * still to be counted.
+ * The deposits of rented vehicles are in the drawer without being sales: `deposits`, their cash that day.
  */
 export function tillByPerson(orders, date, counts, staff) {
   const people = lines(staff, () => ({ total: 0, payments: 0, byMethod: {} }));
@@ -85,12 +86,31 @@ export function tillByPerson(orders, date, counts, staff) {
       who.payments += 1;
       who.byMethod[p.method] = round2((who.byMethod[p.method] || 0) + p.amount);
     }
+    for (const p of o.deposit?.moves || []) {
+      if (p.method !== 'cash' || nightOf(p.at) !== date) continue;
+      const who = people.of(p.byId, p.by);
+      who.deposits = round2((who.deposits || 0) + p.amount);
+    }
   }
   for (const c of counts) people.of(c.personId, c.name); // counted, then the payment was moved or the day changed
   const done = new Map(counts.map((c) => [c.personId, c]));
   return people.all().map((p) => {
-    const expected = p.byMethod.cash || 0;
+    const expected = round2((p.byMethod.cash || 0) + (p.deposits || 0));
     const c = done.get(p.id);
     return { ...p, expected, count: c ? { counted: c.counted, expected: c.expected, gap: round2(c.counted - c.expected), since: round2(expected - c.expected), by: c.by, at: c.at } : null };
   }).sort((a, b) => !a.name - !b.name || b.total - a.total);
+}
+
+/** Deposits of rented vehicles: received and given back that day, by payment method, and what is held now. */
+export function depositsOn(orders, date) {
+  const out = { received: {}, returned: {}, held: 0 };
+  for (const { deposit } of orders) {
+    if (deposit.status === 'held') out.held = round2(out.held + deposit.amount);
+    for (const p of deposit.moves) {
+      if (nightOf(p.at) !== date) continue;
+      const side = p.amount < 0 ? out.returned : out.received;
+      side[p.method] = round2((side[p.method] || 0) + Math.abs(p.amount));
+    }
+  }
+  return out;
 }

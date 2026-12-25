@@ -22,22 +22,22 @@ export function hotelPage(ctx) {
 const base = '/api/m/hotel';
 const can = (ctx, p) => canUse(ctx.meta.user.perms, `hotel.${p}`);
 const loc = () => (state.lang === 'en' ? 'en-GB' : 'fr-FR');
-const at = (d) => new Date(`${d}T12:00:00Z`);
-const addDays = (d, n) => new Date(at(d).getTime() + n * 864e5).toISOString().slice(0, 10);
+export const at = (d) => new Date(`${d}T12:00:00Z`);
+export const addDays = (d, n) => new Date(at(d).getTime() + n * 864e5).toISOString().slice(0, 10);
 const nightsBetween = (a, b) => Math.round((at(b) - at(a)) / 864e5);
-const dm = (d) => at(d).toLocaleDateString(loc(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '');
-const wd = (d) => at(d).toLocaleDateString(loc(), { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+export const dm = (d) => at(d).toLocaleDateString(loc(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '');
+export const wd = (d) => at(d).toLocaleDateString(loc(), { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
 const dates = (s) => `${dm(s.checkin)} → ${dm(s.checkout)}`;
-const n1 = (n, one, many) => `${fmtNum(n)} ${n > 1 ? many : one}`;
+export const n1 = (n, one, many) => `${fmtNum(n)} ${n > 1 ? many : one}`;
 const nights = (n) => t(n1(n, 'nuit', 'nuits'), n1(n, 'night', 'nights'));
 const people = (s) => [t(n1(s.adults, 'adulte', 'adultes'), n1(s.adults, 'adult', 'adults')), s.children ? t(n1(s.children, 'enfant', 'enfants'), n1(s.children, 'child', 'children')) : null].filter(Boolean).join(', ');
-const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-const field = (label, el, cls = '') => h('label', { class: `field ${cls}` }, h('span', { class: 'lbl' }, label), el);
-const group = (label, el, cls = '') => h('div', { class: `field ${cls}` }, h('span', { class: 'lbl' }, label), el);
-const showError = (box, err) => { box.textContent = err.message; box.classList.remove('hidden'); };
-const alertBox = () => h('div', { class: 'alert hidden', role: 'alert' });
+export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+export const field = (label, el, cls = '') => h('label', { class: `field ${cls}` }, h('span', { class: 'lbl' }, label), el);
+export const group = (label, el, cls = '') => h('div', { class: `field ${cls}` }, h('span', { class: 'lbl' }, label), el);
+export const showError = (box, err) => { box.textContent = err.message; box.classList.remove('hidden'); };
+export const alertBox = () => h('div', { class: 'alert hidden', role: 'alert' });
 /** Choices side by side. `list`: [[value, label]]. */
-function choices(list, value, onPick) {
+export function choices(list, value, onPick) {
   const el = h('div', { class: 'segmented', role: 'radiogroup' });
   const draw = () => clear(el).append(...list.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: `seg${v === value ? ' on' : ''}`, 'aria-checked': String(v === value), onclick: () => { value = v; draw(); onPick?.(v); } }, label)));
   draw();
@@ -49,13 +49,13 @@ const STATUS = {
   paid: { fr: 'Parti', en: 'Left', tone: 'grey' }, cancelled: { fr: 'Annulé', en: 'Cancelled', tone: 'grey' }, no_show: { fr: 'Non venu', en: 'No-show', tone: 'danger' },
 };
 const statusBadge = (s) => (s.waiting === 'check' ? badge(t('Paiement à vérifier', 'Payment to check'), 'warn') : badge(lbl(STATUS[s.status]), STATUS[s.status].tone));
-const providerName = (k) => PROVIDERS.find(([v]) => v === k)?.[1] || 'Mobile Money';
+export const providerName = (k) => PROVIDERS.find(([v]) => v === k)?.[1] || 'Mobile Money';
 /** What the whole booking is owed: its rooms are paid for together until the guests arrive. */
 const bookedTotal = (s) => s.group?.total ?? s.total;
 const roomsCount = (n) => t(n1(n, 'chambre', 'chambres'), n1(n, 'room', 'rooms'));
 const SOURCE = { app: { fr: 'Appli Sika', en: 'Sika app' }, desk: { fr: 'À la réception', en: 'At the desk' }, phone: { fr: 'Téléphone', en: 'Phone' }, agency: { fr: 'Agence', en: 'Agency' } };
-const PROVIDERS = [['mtn', 'MTN MoMo'], ['airtel', 'Airtel Money']];
-const docs = () => [['id', t('Carte d’identité', 'ID card')], ['passport', t('Passeport', 'Passport')], ['permit', t('Permis', 'Driving licence')], ['other', t('Autre', 'Other')]];
+export const PROVIDERS = [['mtn', 'MTN MoMo'], ['airtel', 'Airtel Money']];
+export const docs = () => [['id', t('Carte d’identité', 'ID card')], ['passport', t('Passeport', 'Passport')], ['permit', t('Permis', 'Driving licence')], ['other', t('Autre', 'Other')]];
 
 /* ============================================================================
    The day
@@ -539,7 +539,7 @@ async function extraForm(ctx, s, done) {
   const m = openModal({ title: t('Ajouter un supplément', 'Add an extra'), iconName: 'plus', body: h('div', {}, list, own, field(t('Quantité', 'Quantity'), qty), alert), actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Annuler', 'Cancel')), go] });
 }
 
-function discountForm(s, done) {
+export function discountForm(s, done, { mod = 'hotel', url = `${base}/stays/${s.id}/discount`, title = t('Remise sur le séjour', 'Discount on the stay') } = {}) {
   const kind = choices([['percent', '%'], ['amount', t('Montant', 'Amount')]], s.discount?.kind || 'percent');
   const value = h('input', { type: 'number', inputmode: 'numeric', min: 0, step: 'any', value: s.discount?.value ?? '' });
   const reason = h('select', {}, ...[['gesture', t('Geste commercial', 'Goodwill')], ['regular', t('Client habitué', 'Regular guest')], ['wait', t('Attente trop longue', 'Long wait')], ['quality', t('Problème de qualité', 'Quality problem')], ['house_guest', t('Invité de la maison', 'Guest of the house')], ['other', t('Autre', 'Other')]].map(([v, l]) => h('option', { value: v }, l)));
@@ -550,19 +550,19 @@ function discountForm(s, done) {
   const send = async (body) => {
     alert.classList.add('hidden');
     try {
-      if (!await signed('hotel', 'manager', (sign) => post(`${base}/stays/${s.id}/discount`, { ...body, sign }))) return;
+      if (!await signed(mod, 'manager', (sign) => post(url, { ...body, sign }))) return;
       m.close();
       toast(body.remove ? t('Remise enlevée', 'Discount removed') : t('Remise faite', 'Discount applied'));
       done?.();
     } catch (err) { showError(alert, err); }
   };
-  const m = openModal({ title: t('Remise sur le séjour', 'Discount on the stay'), iconName: 'tag', body: h('div', {}, group(t('Remise', 'Discount'), kind.el), field(t('Valeur', 'Value'), value), field(t('Motif', 'Reason'), reason), noteField, alert),
+  const m = openModal({ title, iconName: 'tag', body: h('div', {}, group(t('Remise', 'Discount'), kind.el), field(t('Valeur', 'Value'), value), field(t('Motif', 'Reason'), reason), noteField, alert),
     actions: [s.discount ? h('button', { class: 'btn', type: 'button', onclick: () => send({ remove: true }) }, t('Enlever la remise', 'Remove the discount')) : h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, t('Annuler', 'Cancel')),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => send({ kind: kind.value(), value: Number(value.value), reason: reason.value, note: note.value.trim() }) }, t('Appliquer', 'Apply'))] });
 }
 
 /** How money goes in or out: cash, mobile money (with its operator and reference), card, transfer. */
-function moneyFields({ refund = false } = {}) {
+export function moneyFields({ refund = false, label = refund ? t('Comment le rendre', 'How to give it back') : t('Mode de paiement', 'Payment method') } = {}) {
   let method = 'cash';
   const reference = h('input', { maxlength: 40, autocomplete: 'off' });
   const operator = choices(PROVIDERS, 'mtn');
@@ -570,7 +570,7 @@ function moneyFields({ refund = false } = {}) {
   const refField = field(t('Référence', 'Reference'), reference, 'hidden');
   const el = h('div', {});
   const pick = choices((refund ? ['cash', 'mobile'] : ['cash', 'mobile', 'card', 'transfer']).map((k) => [k, lbl(METHOD_LABEL[k])]), method, (v) => { method = v; opField.classList.toggle('hidden', v !== 'mobile' || refund); refField.classList.toggle('hidden', v === 'cash'); el.dispatchEvent(new Event('change')); });
-  el.append(group(refund ? t('Comment le rendre', 'How to give it back') : t('Mode de paiement', 'Payment method'), pick.el), opField, refField);
+  el.append(group(label, pick.el), opField, refField);
   return { el, method: () => method, value: () => ({ method, ...(method === 'mobile' ? { provider: operator.value() } : {}), ...(reference.value.trim() && method !== 'cash' ? { reference: reference.value.trim() } : {}) }), reference: () => reference.value.trim() };
 }
 

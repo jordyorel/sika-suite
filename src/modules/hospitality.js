@@ -17,13 +17,16 @@ import { PIN_ROLES, authorOf, dropPin, givePin, hasBarScreen, pinStates, require
 import { issueLink, issueVisit, linkValid, visitValid } from '../visit.js';
 import { learn, suggest } from '../suggest.js';
 import { guestLateSince, liveOf } from '../supervision.js';
-import { salesByPerson, tillByPerson } from '../people.js';
+import { depositsOn, salesByPerson, tillByPerson } from '../people.js';
 import { ACCOUNTING, registerAccounting } from '../accounting.js';
 import { requireOpenMonth } from '../ledger.js';
 
 export const PAY_METHODS = ['cash', 'card', 'mobile', 'transfer', 'voucher'];
 // In a hotel's restaurant or bar, also the guest's room (src/hotel-bill.js): sold here, collected by the hotel.
-const TALLY = [...PAY_METHODS, 'room'];
+// A vehicle rental can keep part of a deposit: it pays the bill, no money comes in that day (src/modules/rental.js).
+const tallyOf = (id) => [...PAY_METHODS, id === 'rental' ? 'deposit' : 'room'];
+/** Orders the till has something of: paid, or a deposit held for them. */
+const inTill = (x) => (x.paid || []).length > 0 || !!x.deposit;
 const KINDS = [
   ['food', 'Plat', 'Dish'], ['dessert', 'Dessert', 'Dessert'], ['drink', 'Boisson', 'Drink'],
   ['cocktail', 'Cocktail', 'Cocktail'], ['beer', 'Bière', 'Beer'], ['wine', 'Vin', 'Wine'],
@@ -81,6 +84,7 @@ function filled(before, after) {
 export function hospitalityModule({ id, name, icon, color, extraCollections = {} }) {
   const S = (c) => storageKey(id, c);
   const base = `/api/m/${id}`;
+  const TALLY = tallyOf(id);
   const cfgRead = `${id}.read`;
   const cfgWrite = `${id}.manage`;
   // Front of house: whoever takes orders, serves or cashes needs the floor plan, tickets and the menu.
@@ -1687,7 +1691,8 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const staff = ctx.store.list(S('staff'), cid);
       return {
         date, total, count, byMethod,
-        till: tillByPerson(ctx.store.list(S('orders'), cid, (x) => (x.paid || []).length > 0), date, ctx.store.list(S('tillcounts'), cid, (c) => c.date === date), staff),
+        ...(id === 'rental' ? { deposits: depositsOn(ctx.store.list(S('orders'), cid, (x) => !!x.deposit), date) } : {}),
+        till: tillByPerson(ctx.store.list(S('orders'), cid, inTill), date, ctx.store.list(S('tillcounts'), cid, (c) => c.date === date), staff),
         sales: personSales(ctx.store, cid, date, date),
       };
     });
@@ -1704,7 +1709,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const cid = ctx.company.id;
       requireOpenMonth(ctx.store, S, cid, date); // its shortages are already in the books
       const counts = () => ctx.store.list(S('tillcounts'), cid, (c) => c.date === date);
-      const till = () => tillByPerson(ctx.store.list(S('orders'), cid, (x) => (x.paid || []).length > 0), date, counts(), ctx.store.list(S('staff'), cid));
+      const till = () => tillByPerson(ctx.store.list(S('orders'), cid, inTill), date, counts(), ctx.store.list(S('staff'), cid));
       const person = till().find((p) => p.id === String(personId ?? ''));
       if (!person) throw new HttpError(404, 'not_found', 'Cette personne n’a rien encaissé ce jour-là / This person collected nothing that day');
       // Below zero only when more cash was given back than taken that day.

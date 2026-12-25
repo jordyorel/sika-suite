@@ -4,6 +4,7 @@ import { get, post, put, del, t, lbl, state, fmtMoney, fmtDate, fmtDateTime } fr
 import { h, icon, pageHead, table, badge, openModal, confirmDialog, formFor, readFileField, readImageField, toast, toastError, download, empty, loading, clear, csvEscape } from '../ui.js';
 import { listOf } from './lists.js';
 import { roomPhotos } from './hotel-lists.js';
+import { carPhotos } from './rental-lists.js';
 
 const MONEY = new Set(['price', 'amount', 'total', 'tax', 'subtotal', 'salary', 'ticketPrice', 'minSpend', 'unitCost', 'revenue']);
 const EXTRA_LABELS = {
@@ -259,7 +260,7 @@ export async function crudPage({ content, mod, page, ctl }) {
     // A picture already there is shown in the tile where it is changed. A room type has several.
     const fileFields = def.fields.filter((f) => f.type === 'file');
     const several = fileFields.length > 1;
-    const photos = several && existing ? new Map(roomPhotos(existing).map((p) => [p.field, p.url])) : null;
+    const photos = several && existing ? new Map((mod.id === 'rental' ? carPhotos : roomPhotos)(existing).map((p) => [p.field, p.url])) : null;
     const removed = new Set();
     const shown = (f) => ({ ...f, current: photos ? photos.get(f.name) || '' : f.image && existing?.[f.name]?.hasData ? photoUrl(existing) : '', ...(several ? { onRemove: () => removed.add(f.name) } : {}) });
     const form = formFor(def.fields.filter((f) => !hasStock || canStock || !STOCK_FIELDS.includes(f.name)).map((f) => (f.type === 'file' ? shown(f) : f)), existing || {}, refOptions);
@@ -314,5 +315,5 @@ export async function crudPage({ content, mod, page, ctl }) {
   await loadRefs();
   await load();
   // Sales made meanwhile, and tables asked for from the app, show by themselves.
-  if (['stock', 'products', 'reservations', 'rooms'].includes(page)) ctl?.every(() => { if (!document.hidden) load({ quiet: true }); }, 15000);
+  if (['stock', 'products', 'reservations', 'rooms', 'vehicles'].includes(page)) ctl?.every(() => { if (!document.hidden) load({ quiet: true }); }, 15000);
 }

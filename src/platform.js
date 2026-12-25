@@ -166,7 +166,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     const group = c.groupId ? store.listCompanies().filter((x) => (x.groupId || x.id) === c.groupId && x.id !== c.id).map((x) => ({ id: x.id, name: x.name })) : [];
     return {
       id: c.id, name: c.name, establishmentType: c.establishmentType, address: c.address || '', phone: c.phone || '', currency: c.currency,
-      testVenue: !!c.testVenue, createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
+      testVenue: !!c.testVenue, rentalVerified: c.rentalVerified || null, createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
       profile: store.find(CLIENTS, PLATFORM, c.id) || {},
       users: store.listUsers(c.id).map(userView).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.name.localeCompare(b.name))),
       invoices: invoicesOf(store, c.id),
@@ -207,6 +207,19 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     return { id: c.id, testVenue: !!c.testVenue };
   });
 
+  // A vehicle rental company shows in the Sika app once the team has checked it: a real, registered
+  // business, with vehicles insured to be rented out.
+  router.add('PUT', '/api/platform/companies/:cid/rental-verified', (ctx) => {
+    needSuper(ctx);
+    const c = store.getCompany(ctx.params.cid);
+    if (!c || c.internal || c.establishmentType !== 'rental') throw new HttpError(404, 'not_found', 'Loueur introuvable / Rental company not found');
+    if (typeof ctx.body?.verified !== 'boolean') throw new HttpError(400, 'validation', 'Réglage invalide / Invalid setting', { fields: { verified: 'option' } });
+    if (ctx.body.verified) c.rentalVerified = { at: new Date().toISOString(), by: ctx.user.name }; else delete c.rentalVerified;
+    store.saveCompany(c);
+    store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.rental_verified', detail: c.rentalVerified ? 'oui' : 'non' });
+    return { id: c.id, rentalVerified: c.rentalVerified || null };
+  });
+
   // ---- accounts ------------------------------------------------------------
   router.add('POST', '/api/platform/companies', (ctx) => {
     needSuper(ctx);
@@ -215,7 +228,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     const { company, user } = createVenue({
       companyName: b.companyName, name: b.ownerName, phone: b.phone, email: b.ownerEmail, password, establishmentType: b.establishmentType,
       currency: b.currency, trialDays: b.trialDays,
-    });
+    }, { byTeam: true });
     user.mustChangePassword = true;
     store.saveUser(user);
     const profile = { id: company.id, companyId: PLATFORM, contactName: str(b.ownerName, 120), phone: str(b.phone, 30), whatsapp: str(b.whatsapp || b.phone, 30),

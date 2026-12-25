@@ -13,9 +13,12 @@ const HOTEL_JOBS = [
   ['receptionist', 'Réceptionniste', 'Receptionist'], ['housekeeper', 'Femme ou valet de chambre', 'Housekeeper'], ['cashier', 'Caissier', 'Cashier'], ['manager', 'Gérant', 'Manager'],
   ['porter', 'Bagagiste', 'Porter'], ['technician', 'Technicien', 'Technician'], ['cook', 'Cuisinier', 'Cook'], ['server', 'Serveur', 'Waiter'], ['security', 'Sécurité', 'Security'],
 ];
+const RENTAL_JOBS = [
+  ['agent', 'Agent de comptoir', 'Desk agent'], ['cashier', 'Caissier', 'Cashier'], ['manager', 'Gérant', 'Manager'], ['washer', 'Laveur', 'Car washer'], ['technician', 'Mécanicien', 'Mechanic'], ['security', 'Sécurité', 'Security'],
+];
 const PIN_JOBS = ['server', 'barman', 'cashier', 'manager'];
 const TABLE_JOBS = ['server', 'barman', 'manager'];
-export const jobName = (role) => { const j = [...JOBS, ...HOTEL_JOBS].find(([v]) => v === role); return j ? t(j[1], j[2]) : role; };
+export const jobName = (role) => { const j = [...JOBS, ...HOTEL_JOBS, ...RENTAL_JOBS].find(([v]) => v === role); return j ? t(j[1], j[2]) : role; };
 const initial = (name) => h('span', { class: 'avatar' }, name.slice(0, 1).toUpperCase());
 
 /* ---------- Accounts of the app ---------- */
@@ -26,7 +29,7 @@ function accountsCard({ user, company }) {
   // Riders use their own phone, and only see their runs.
   const jobs = [boss ? ['manager', t('Gérant', 'Manager'), t('Voit toute la gestion, sauf la comptabilité', 'Sees all the management, except the accounts')] : null,
     boss ? ['accountant', t('Comptable', 'Accountant'), t('Voit seulement la comptabilité', 'Only sees the accounts')] : null,
-    company.profile?.delivery ? ['driver', t('Livreur', 'Rider'), t('Voit seulement ses courses', 'Only sees their runs')] : null].filter(Boolean);
+    company.profile?.type === 'rental' ? ['driver', t('Chauffeur', 'Driver'), t('Voit seulement ses missions. Même numéro que dans « Chauffeurs ».', 'Only sees their runs. Same number as in “Drivers”.')] : company.profile?.delivery ? ['driver', t('Livreur', 'Rider'), t('Voit seulement ses courses', 'Only sees their runs')] : null].filter(Boolean);
   const inReach = (m) => m.id === user.id || boss || m.role === 'driver';
   const card = h('section', { class: 'accounts' },
     h('div', { class: 'accounts-head' }, h('h3', {}, t('Comptes de l’application', 'App accounts')),
@@ -39,7 +42,7 @@ function accountsCard({ user, company }) {
       const rank = (m) => ['owner', 'admin', 'manager', 'accountant', 'driver'].indexOf(m.role);
       clear(list).append(...accounts.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map((m) => h('article', { class: `card team-row${m.active ? '' : ' off'}` },
         initial(m.name),
-        h('div', { class: 'team-info' }, h('b', {}, m.name), h('small', {}, `${lbl(ROLE_LABEL[m.role])} · ${showPhone(m.phone) || m.email || t('sans numéro', 'no number')}`)),
+        h('div', { class: 'team-info' }, h('b', {}, m.name), h('small', {}, `${m.role === 'driver' && company.profile?.type === 'rental' ? t('Chauffeur', 'Driver') : lbl(ROLE_LABEL[m.role])} · ${showPhone(m.phone) || m.email || t('sans numéro', 'no number')}`)),
         h('div', { class: 'team-state' }, !m.active ? badge(t('Désactivé', 'Disabled'), 'grey') : m.id === user.id ? badge(t('Vous', 'You')) : null),
         inReach(m) ? h('div', { class: 'team-actions' }, h('button', { class: 'icon-btn', type: 'button', title: t('Modifier', 'Edit'), 'aria-label': t(`Modifier le compte de ${m.name}`, `Edit ${m.name}’s account`), onclick: () => edit(m) }, icon('edit'))) : null)));
     } catch (err) { clear(list).append(empty(err.message)); }
@@ -101,9 +104,10 @@ function showPins(list) {
 
 export async function teamPage(ctx) {
   const { content, mod, meta } = ctx;
-  const hotel = mod.id === 'hotel'; // no tables to give out, other jobs
-  const jobs = hotel ? HOTEL_JOBS : JOBS;
-  const signJobs = hotel ? ['receptionist', 'cashier', 'manager'] : PIN_JOBS;
+  const car = mod.id === 'rental';
+  const hotel = mod.id === 'hotel' || car; // no tables to give out, other jobs
+  const jobs = car ? RENTAL_JOBS : hotel ? HOTEL_JOBS : JOBS;
+  const signJobs = hotel ? [car ? 'agent' : 'receptionist', 'cashier', 'manager'] : PIN_JOBS;
   const base = `/api/m/${mod.id}`;
   const canWrite = !!mod.collections.staff?.canWrite;
   const host = h('div', {}, loading());
@@ -148,7 +152,7 @@ export async function teamPage(ctx) {
       h('button', { class: 'btn btn-primary', type: 'button', onclick: createOwn }, t('Créer mon code', 'Create my code'))) : '',
       canWrite && without.length > 1 ? h('div', { class: 'notice team-note' }, icon('lock'), h('span', {}, h('b', {}, t(`${without.length} personnes sans code`, `${without.length} people without a code`))),
         h('button', { class: 'btn', type: 'button', onclick: () => missing(without) }, t('Créer leurs codes', 'Create their codes'))) : '',
-      list.length ? h('div', { class: 'team-grid' }, ...list.map(row)) : empty(hotel ? t('Ajoutez vos réceptionnistes et votre équipe de ménage par leur prénom.', 'Add your receptionists and housekeepers by first name.') : t('Ajoutez vos serveurs, barmans et caissiers par leur prénom.', 'Add your waiters, bartenders and cashiers by first name.'), 'users'));
+      list.length ? h('div', { class: 'team-grid' }, ...list.map(row)) : empty(car ? t('Ajoutez vos agents de comptoir et vos caissiers par leur prénom.', 'Add your desk agents and cashiers by first name.') : hotel ? t('Ajoutez vos réceptionnistes et votre équipe de ménage par leur prénom.', 'Add your receptionists and housekeepers by first name.') : t('Ajoutez vos serveurs, barmans et caissiers par leur prénom.', 'Add your waiters, bartenders and cashiers by first name.'), 'users'));
   }
   function row(s) {
     const signs = signJobs.includes(s.role);
@@ -284,7 +288,7 @@ export async function screensPage({ content, ctl, company, refreshMeta }) {
   content.append(pageHead(t('Écrans', 'Screens'),
     h('a', { class: 'btn btn-primary', href: '#/ecran' }, icon('plus'), t('Installer sur cet appareil', 'Set up on this device'))),
   host,
-  company.profile?.type === 'hotel' ? '' : h('div', { class: 'delays' },
+  ['hotel', 'rental'].includes(company.profile?.type) ? '' : h('div', { class: 'delays' },
     delay('erase', t('Effacer une commande abandonnée', 'Clear an abandoned order'), t('Écran des serveurs, sans aucune touche', 'Waiters’ screen, nobody touching it'), 'screenIdle', true, [60, 120, 180, 300], company.screenIdle || 120),
     delay('bell', t('Alerter le gérant', 'Alert the manager'), t('Commande QR que personne ne prépare', 'QR order nobody is preparing'), 'guestLate', false, [2, 3, 5, 10], company.guestLate || 3)));
 
@@ -298,7 +302,7 @@ export async function screensPage({ content, ctl, company, refreshMeta }) {
         !s.pairedAt ? badge(t('Non installé', 'Not set up'), 'warn') : s.online ? badge(t('En ligne', 'Online'), 'ok') : badge(t(`Vu à ${fmtTime(s.lastSeenAt)}`, `Seen at ${fmtTime(s.lastSeenAt)}`), 'grey')))))
       : h('div', { class: 'card' }, cardHead('mobile', t('Installer un POS ou une tablette', 'Set up a POS or a tablet')), h('ol', { class: 'mg-steps' }, ...[
         t('Ouvrez Sika Suite sur l’appareil', 'Open Sika Suite on the device'), t('Touchez «\u00a0Installer un écran de service\u00a0»', 'Tap “Set up a service screen”'),
-        company.profile?.type === 'hotel' ? t('Choisissez Réception ou Ménage', 'Choose Front desk or Housekeeping') : t('Choisissez Serveurs, Bar ou Cuisine', 'Choose Waiters, Bar or Kitchen'), t('Verrouillez avec votre code', 'Lock it with your code')].map((x) => h('li', {}, x)))));
+        company.profile?.type === 'rental' ? t('Choisissez Comptoir', 'Choose Rental desk') : company.profile?.type === 'hotel' ? t('Choisissez Réception ou Ménage', 'Choose Front desk or Housekeeping') : t('Choisissez Serveurs, Bar ou Cuisine', 'Choose Waiters, Bar or Kitchen'), t('Verrouillez avec votre code', 'Lock it with your code')].map((x) => h('li', {}, x)))));
   }
   function edit(s) {
     let { mode } = s;

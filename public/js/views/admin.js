@@ -1,5 +1,5 @@
 // Administration: company settings and modules.
-import { put, t, lbl } from '../core.js';
+import { put, state, t, lbl } from '../core.js';
 import { h, icon, pageHead, badge, clear, openModal, toast, toastError, formFor, filePick, readImageField } from '../ui.js';
 import { printReceipt, printKitchen, cashDrawer, sampleReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { hasDevice, deviceInfo, changeServer, printerDeclared, declarePrinter } from '../printer.js';
@@ -11,7 +11,9 @@ import { venuePicker, pointMap } from '../map.js';
    ============================================================================ */
 const TYPES = [
   { v: 'restaurant', fr: 'Restaurant', en: 'Restaurant' }, { v: 'bar', fr: 'Bar', en: 'Bar' },
-  { v: 'lounge', fr: 'Lounge bar', en: 'Lounge bar' }, { v: 'nightclub', fr: 'Boîte de nuit', en: 'Nightclub' }, { v: 'hotel', fr: 'Hôtel', en: 'Hotel' }];
+  { v: 'lounge', fr: 'Lounge bar', en: 'Lounge bar' }, { v: 'nightclub', fr: 'Boîte de nuit', en: 'Nightclub' }, { v: 'hotel', fr: 'Hôtel', en: 'Hotel' }, { v: 'rental', fr: 'Location de véhicules', en: 'Vehicle rental' }];
+/** The kinds this venue may become: one still being tried is not offered (src/app.js). */
+const openTypes = () => { const known = (state.meta?.establishmentTypes || []).map((x) => x.id); return known.length ? TYPES.filter((x) => known.includes(x.v)) : TYPES; };
 const typeLabel = (v) => lbl(TYPES.find((x) => x.v === v) || TYPES[0]);
 const yesNo = (v) => (v ? t('Oui', 'Yes') : t('Non', 'No'));
 
@@ -57,7 +59,8 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
   const point = company.online?.origin || null;
   const type = company.establishmentType || 'restaurant';
   const kitchen = !!company.profile?.kitchen;
-  const hotel = type === 'hotel'; // no table, no QR code, no kitchen: its own page holds the rest
+  const car = type === 'rental';
+  const hotel = type === 'hotel' || car; // no table, no QR code, no kitchen: its own page holds the rest
   const bar = type === 'bar' || type === 'lounge';
 
   content.append(pageHead(t('Mon établissement', 'My venue')),
@@ -69,7 +72,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
         h(canEdit ? 'button' : 'span', { class: 'venue-logo', type: canEdit ? 'button' : null, 'aria-label': canEdit ? t('Changer le logo', 'Change the logo') : null, onclick: canEdit ? pictures : null },
           company.hasLogo ? h('img', { src: image('logo'), alt: '' }) : (company.name || '?').slice(0, 1).toUpperCase()),
         h('div', {}, h('b', {}, company.name), h('span', {}, [typeLabel(type), company.address].filter(Boolean).join(' · '))),
-        hotel ? h('a', { class: 'btn btn-soft', href: '#/app/hotel/hotel' }, icon('bed'), t('Réglages de l’hôtel', 'Hotel settings')) : h('a', { class: 'btn btn-soft', href: '#/admin/appearance?voir=1' }, icon('eye'), t('Voir la page client', 'See the guest page')))),
+        car ? h('a', { class: 'btn btn-soft', href: '#/app/rental/rental' }, icon('car'), t('Conditions et réglages', 'Conditions and settings')) : hotel ? h('a', { class: 'btn btn-soft', href: '#/app/hotel/hotel' }, icon('bed'), t('Réglages de l’hôtel', 'Hotel settings')) : h('a', { class: 'btn btn-soft', href: '#/admin/appearance?voir=1' }, icon('eye'), t('Voir la page client', 'See the guest page')))),
     h('div', { class: 'venue-cards' },
       card('building', t('Identité', 'Identity'), () => identityPart(company),
         line(t('Type', 'Kind'), typeLabel(type)), line(t('Téléphone', 'Phone'), company.phone),
@@ -81,7 +84,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
         h('p', { class: 'venue-address' }, company.address || t('Adresse à renseigner', 'Address missing'))),
       card('wallet', 'Mobile Money', () => mobileMoneyPart(company), operator('mtn', 'MTN MoMo', 'mtn.jpg'), operator('airtel', 'Airtel Money', 'airtel.svg')),
       card('mobile', hotel ? t('Dans l’appli Sika', 'In the Sika app') : t('Page client', 'Guest page'), () => guestPagePart(company),
-        hotel ? line(t('Hôtel affiché', 'Hotel shown'), yesNo(company.appVisible)) : line(t('Commande depuis la table', 'Order from the table'), yesNo(company.qrOrdering)), line(t('Horaires', 'Hours'), company.hours),
+        hotel ? line(car ? t('Loueur affiché', 'Company shown') : t('Hôtel affiché', 'Hotel shown'), yesNo(company.appVisible)) : line(t('Commande depuis la table', 'Order from the table'), yesNo(company.qrOrdering)), line(t('Horaires', 'Hours'), company.hours),
         company.profile?.type === 'nightclub' ? line(t('Prix à distance', 'Prices from afar'), company.remotePrices === false ? t('Cachés', 'Hidden') : t('Visibles', 'Shown')) : null,
         line(t('Présentation', 'Description'), company.description)),
       card('print', t('Tickets', 'Receipts'), () => receiptPart(company),
@@ -96,7 +99,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
 function identityPart(company) {
   const form = formFor([
     { name: 'name', type: 'text', required: true, label: { fr: 'Nom de l’établissement', en: 'Venue name' } },
-    { name: 'establishmentType', type: 'select', required: true, label: { fr: 'Type d’établissement', en: 'Kind of venue' }, options: TYPES },
+    { name: 'establishmentType', type: 'select', required: true, label: { fr: 'Type d’établissement', en: 'Kind of venue' }, options: openTypes() },
     { name: 'phone', type: 'phone', label: { fr: 'Téléphone', en: 'Phone' } },
     { name: 'invoicePrefix', type: 'text', required: true, label: { fr: 'Initiales sur les factures (2 à 6 lettres)', en: 'Initials on the invoices (2 to 6 letters)' } },
     { name: 'currency', type: 'select', required: true, label: { fr: 'Devise', en: 'Currency' }, options: ['XOF', 'XAF', 'GNF', 'CDF', 'MAD', 'NGN', 'GHS', 'KES', 'ZAR', 'EUR', 'USD'].map((c) => ({ v: c, fr: c, en: c })) },
@@ -195,7 +198,7 @@ function receiptPart(company) {
     const preview = { ...company, receipt: { width: chosen, auto: auto.checked, footer: footer.value } };
     printReceipt(sampleReceipt(), preview, { logoUrl: receiptLogo(company, company.modules?.[0] || 'restaurant') });
   } }, icon('print'), t('Imprimer un ticket test', 'Print a test receipt'));
-  const hotel = company.profile?.type === 'hotel'; // no kitchen tickets
+  const hotel = ['hotel', 'rental'].includes(company.profile?.type); // no kitchen tickets
   const testKitchen = hotel ? null : h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => printKitchen({
     place: 'T1', order: 'CMD-000000', at: new Date().toISOString(),
     lines: [{ qty: 2, name: t('Poulet braisé', 'Grilled chicken'), note: t('Bien cuit', 'Well done') }, { qty: 1, name: t('Saka-saka', 'Saka-saka') }],
@@ -248,7 +251,7 @@ function mobileMoneyPart(company) {
   const node = h('div', {},
       h('p', { class: 'muted small' }, t('Le client paie directement sur votre compte marchand. L’argent ne passe pas par Sika. À la caisse, vérifiez le SMS reçu puis cliquez « Paiement reçu ».',
         'Guests pay straight into your merchant account. The money never goes through Sika. At the till, check the SMS you received, then click “Payment received”.')),
-      company.establishmentType === 'hotel' ? h('p', { class: 'muted small' }, t('Sans numéro marchand, aucune chambre ne peut être réservée dans l’appli : elle se paie à l’avance.', 'Without a merchant number no room can be booked in the app: it is paid for in advance.')) : null,
+      company.establishmentType === 'rental' ? h('p', { class: 'muted small' }, t('Sans numéro marchand, aucun véhicule ne peut être réservé dans l’appli : une location se paie à l’avance.', 'Without a merchant number no vehicle can be booked in the app: a rental is paid for in advance.')) : company.establishmentType === 'hotel' ? h('p', { class: 'muted small' }, t('Sans numéro marchand, aucune chambre ne peut être réservée dans l’appli : elle se paie à l’avance.', 'Without a merchant number no room can be booked in the app: it is paid for in advance.')) : null,
     form.node);
   return {
     node,
@@ -262,7 +265,7 @@ function mobileMoneyPart(company) {
 
 /** What guests see and can do after scanning the QR code of their table. */
 function guestPagePart(company) {
-  const hotel = company.profile?.type === 'hotel';
+  const hotel = ['hotel', 'rental'].includes(company.profile?.type);
   const form = formFor([
     hotel ? null : { name: 'qrOrdering', type: 'bool', label: { fr: 'Les clients peuvent commander depuis leur table', en: 'Guests can order from their table' } },
     { name: 'appVisible', type: 'bool', label: { fr: 'Afficher l’établissement dans l’appli Sika', en: 'Show the venue in the Sika app' } },

@@ -5,6 +5,7 @@ import { h, icon, badge, tile, listRows } from '../ui.js';
 import { tableShape } from './figures.js';
 import { showPhone } from '../phone.js';
 import { HOTEL_LISTS } from './hotel-lists.js';
+import { RENTAL_LISTS } from './rental-lists.js';
 
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'fr', { numeric: true });
 const plural = (n, one, many) => `${fmtNum(n)} ${n > 1 ? many : one}`;
@@ -47,7 +48,7 @@ function photo(url, iconName, cls) {
  * Per collection: `filters` (chips above the list; the first one is on) and `draw(rows, c)`, where c =
  * { refs(field): records of the linked collection, field(name), image(record), open(record) | null, answer(record, status, button) | null }.
  */
-export const listOf = (modId, page) => (modId === 'hotel' && HOTEL_LISTS[page]) || LISTS[page];
+export const listOf = (modId, page) => ({ hotel: HOTEL_LISTS, rental: RENTAL_LISTS })[modId]?.[page] || LISTS[page];
 export const LISTS = {
   categories: {
     draw(rows, { products, productImage, open }) {

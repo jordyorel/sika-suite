@@ -9,19 +9,20 @@
 //               tables, bottle service, events and bookings for a night. Guests still order
 //               from their table's QR code.
 //   hotel       its own module (src/modules/hotel.js): rooms, stays, housekeeping. No tables, no kitchen.
+//   rental      its own module (src/modules/rental.js): vehicles, drivers, rentals. No tables, no kitchen.
 
 /** Products made behind the bar; everything else goes to the kitchen. */
 export const DRINK_KINDS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
 
 export function venueType(c) {
-  if (['restaurant', 'bar', 'lounge', 'nightclub', 'hotel'].includes(c?.establishmentType)) return c.establishmentType;
+  if (['restaurant', 'bar', 'lounge', 'nightclub', 'hotel', 'rental'].includes(c?.establishmentType)) return c.establishmentType;
   return (c?.modules || []).includes('restaurant') ? 'restaurant' : 'bar';
 }
 
 export function venueProfile(c) {
   const type = venueType(c);
   if (type === 'nightclub') return { type, kitchen: false, delivery: false, online: false, events: true };
-  if (type === 'hotel') return { type, kitchen: false, delivery: false, online: false, events: false };
+  if (type === 'hotel' || type === 'rental') return { type, kitchen: false, delivery: false, online: false, events: false };
   if (type === 'restaurant') return { type, kitchen: true, delivery: true, online: true, events: false };
   return { type, kitchen: c.kitchen ?? type === 'lounge', delivery: true, online: true, events: true };
 }

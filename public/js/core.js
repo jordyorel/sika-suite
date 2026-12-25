@@ -70,6 +70,7 @@ export const elapsed = (iso) => {
 
 export const METHOD_LABEL = {
   cash: { fr: 'Espèces', en: 'Cash' },
+  deposit: { fr: 'Retenu sur la caution', en: 'Kept from the deposit' },
   card: { fr: 'Carte bancaire', en: 'Card' },
   mobile: { fr: 'Mobile money', en: 'Mobile money' },
   transfer: { fr: 'Virement', en: 'Bank transfer' },

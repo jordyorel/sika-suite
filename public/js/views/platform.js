@@ -9,7 +9,7 @@ import { barChart } from './hospitality.js';
 
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
 const METHOD = { mtn: 'MTN MoMo', airtel: 'Airtel Money', bank: 'Virement', cash: 'Espèces', online: 'En ligne' };
-const TYPE_LABEL = { restaurant: 'Restaurant', bar: 'Bar', lounge: 'Lounge bar', nightclub: 'Boîte de nuit', hotel: 'Hôtel' };
+const TYPE_LABEL = { restaurant: 'Restaurant', bar: 'Bar', lounge: 'Lounge bar', nightclub: 'Boîte de nuit', hotel: 'Hôtel', rental: 'Location de véhicules' };
 const ROLE = { owner: 'Propriétaire', admin: 'Administrateur', manager: 'Gérant', cashier: 'Caissier', waiter: 'Serveur', kitchen: 'Cuisine', bartender: 'Barman', barman: 'Barman', driver: 'Livreur' };
 const STATUS = {
   trial: [() => t('Essai', 'Trial'), 'ok'], active: [() => t('Payé', 'Paid'), 'ok'], payment_pending: [() => t('En attente de paiement', 'Awaiting payment'), 'warn'],
@@ -411,16 +411,26 @@ export async function platformPage({ content, query }) {
       try { await put(`/api/platform/companies/${c.id}/test`, { test: !c.testVenue }); toast(c.testVenue ? t('Établissement sorti des essais', 'Venue taken out of the tests') : t('Établissement test', 'Test venue')); load(); } catch (err) { toastError(err); }
     };
 
+    // A rental company shows in the Sika app once its papers were checked (src/platform.js).
+    const switchVerified = async () => {
+      const ok = await confirmDialog(c.rentalVerified
+        ? t(`${c.name} ne sera plus visible dans l’appli Sika. Continuer ?`, `${c.name} will no longer show in the Sika app. Continue?`)
+        : t(`Avez-vous contrôlé l’entreprise de ${c.name} (registre de commerce, identité du responsable) et l’assurance de ses véhicules pour la location ?`, `Have you checked ${c.name}’s company (trade register, identity of the person in charge) and the rental insurance of its vehicles?`), { okLabel: c.rentalVerified ? t('Retirer', 'Remove') : t('Oui, c’est vérifié', 'Yes, checked'), danger: !!c.rentalVerified });
+      if (!ok) return;
+      try { await put(`/api/platform/companies/${c.id}/rental-verified`, { verified: !c.rentalVerified }); toast(t('Enregistré', 'Saved')); load(); } catch (err) { toastError(err); }
+    };
+
     clear(out).append(
       h('a', { class: 'pf-back', href: '#/admin/platform?tab=venues' }, '← ', t('Tous les clients', 'All clients')),
       h('section', { class: 'card pf-head' },
         h('div', { class: 'pf-head-main' },
           h('div', { class: 'pf-avatar' }, (c.name || '?').slice(0, 1).toUpperCase()),
           h('div', {}, h('h2', {}, c.name), h('div', { class: 'small muted' }, [TYPE_LABEL[c.establishmentType] || c.establishmentType, c.reference, t(`client depuis le ${fmtDate(c.createdAt)}`, `client since ${fmtDate(c.createdAt)}`)].join(' · ')),
-            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, c.testVenue ? badge(t('Établissement test', 'Test venue')) : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
+            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, c.testVenue ? badge(t('Établissement test', 'Test venue')) : null, c.establishmentType === 'rental' ? badge(c.rentalVerified ? t('Loueur vérifié', 'Checked') : t('Loueur à vérifier', 'To check'), c.rentalVerified ? 'ok' : 'warn') : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
         h('div', { class: 'gap' },
           h('button', { class: 'btn', type: 'button', onclick: () => remindDialog(dueInfo, load) }, icon('bell'), t('Relancer', 'Remind')),
           h('button', { class: 'btn', type: 'button', onclick: manualInvoice }, icon('invoice'), t('Facture', 'Invoice')),
+          c.establishmentType === 'rental' ? h('button', { class: 'btn', type: 'button', onclick: switchVerified }, icon('shield'), c.rentalVerified ? t('Retirer la vérification', 'Remove the check') : t('Marquer vérifié', 'Mark as checked')) : null,
           h('button', { class: 'btn', type: 'button', onclick: switchTest }, icon('eye'), c.testVenue ? t('Retirer des tests', 'Take out of tests') : t('Mettre en test', 'Make a test venue')),
           h('button', { class: 'btn btn-primary', type: 'button', onclick: () => editSubscription(row) }, icon('sparkle'), t('Abonnement', 'Subscription')))),
       h('div', { class: 'kpis kpis-4' },

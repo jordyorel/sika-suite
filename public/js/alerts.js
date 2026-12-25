@@ -18,11 +18,12 @@ const ROLE_EVENTS = {
   screen_bar: ['toCook', 'momo', 'booking'],
   screen_kitchen: ['toCook'],
   screen_desk: ['booking'],
+  screen_counter: ['booking', 'overdue'],
   screen_housekeeping: ['toClean'],
   cashier: ['qr', 'momo', 'toLeave', 'booking'],
-  manager: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
-  admin: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
-  owner: ['late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
+  manager: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
+  admin: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
+  owner: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
 const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'], housekeeping: ['toClean'] };
@@ -117,7 +118,7 @@ function diff(before, now) {
       title: L ? 'New QR order' : 'Nouvelle commande QR',
       text: [b.place, b.server || (b.nobody ? (L ? 'No waiter' : 'Sans serveur') : ''), `${b.count} ${L ? 'item' : 'article'}${b.count > 1 ? 's' : ''}`].filter(Boolean).join(' · ') });
   }
-  for (const o of newOnes('late')) {
+  if (modId !== 'hotel' && modId !== 'rental') for (const o of newOnes('late')) {
     const min = Math.max(1, Math.floor((Date.parse(now.at) - Date.parse(o.since)) / 60e3));
     events.push({ type: 'late', urgent: true, page: 'plan', icon: 'clock',
       title: L ? 'QR order not started' : 'Commande QR pas commencée', text: [o.place, L ? `waiting for ${min} min` : `attend depuis ${min} min`, o.server].filter(Boolean).join(' · ') });
@@ -127,15 +128,24 @@ function diff(before, now) {
       title: L ? 'Mobile money to check' : 'Paiement Mobile Money à vérifier',
       text: `${p.place} · ${fmtMoney(p.amount)} · ${L ? 'ref.' : 'réf.'} ${p.reference}` });
   }
-  // Asked for in the Sika app: a table, or a room.
-  const bookedFor = (r) => (r.checkin ? [r.name, r.type, r.amount > 0 ? fmtMoney(r.amount) : null, `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}`]
+  // Asked for in the Sika app: a table, a room, or a vehicle.
+  const hours = (m) => `${fmtDate(m.slice(0, 10))} ${m.slice(11, 16)}`; // moments of the place, as src/modules/rental.js writes them
+  const bookedFor = (r) => (r.from ? [r.name, r.type, r.amount > 0 ? fmtMoney(r.amount) : null, `${hours(r.from)} → ${hours(r.to)}`] : r.checkin ? [r.name, r.type, r.amount > 0 ? fmtMoney(r.amount) : null, `${fmtDate(r.checkin)} → ${fmtDate(r.checkout)}`]
     : [r.name, `${fmtDate(r.date)}${L ? ' at ' : ' à '}${r.time}`, `${r.people} ${L ? (r.people > 1 ? 'guests' : 'guest') : 'pers.'}`, r.event]).filter(Boolean).join(' · ');
   const booking = (list, page, name, title) => { for (const r of newOnes(list)) events.push({ type: 'booking', urgent: true, page, icon: name, title, text: bookedFor(r) }); };
-  const hotel = !!now.requests;
+  const car = modId === 'rental';
+  const hotel = !!now.requests && !car;
   booking('bookings', 'reservations', 'calendar', L ? 'Table requested from the app' : 'Table demandée dans l’appli');
-  booking('requests', 'stays?when=pending', 'bed', L ? 'Room booked, payment to check' : 'Chambre réservée, paiement à vérifier');
-  booking('late', 'stays?when=past', 'alert', L ? 'Paid too late: no room left' : 'Payé trop tard : plus de chambre');
-  booking('bookingsOff', hotel ? 'stays' : 'reservations', hotel ? 'bed' : 'calendar', L ? 'Booking cancelled by the guest' : 'Réservation annulée par le client');
+  if (car) {
+    booking('requests', 'rentals?when=pending', 'car', L ? 'Vehicle booked, payment to check' : 'Véhicule réservé, paiement à vérifier');
+    booking('late', 'rentals?when=past', 'alert', L ? 'Paid too late: vehicle gone' : 'Payé trop tard : véhicule déjà pris');
+    for (const r of newOnes('overdue')) events.push({ type: 'overdue', urgent: true, page: 'rentals?when=back', icon: 'clock', title: L ? 'Vehicle not back' : 'Véhicule pas rentré', text: `${r.type} · ${r.name} · ${L ? 'due' : 'prévu'} ${hours(r.to)}` });
+    for (const v of newOnes('papers')) events.push({ type: 'papers', page: 'vehicles', icon: 'doc', title: L ? 'Vehicle papers to renew' : 'Papiers d’un véhicule à renouveler', text: v.name });
+  } else {
+    booking('requests', 'stays?when=pending', 'bed', L ? 'Room booked, payment to check' : 'Chambre réservée, paiement à vérifier');
+    if (hotel) booking('late', 'stays?when=past', 'alert', L ? 'Paid too late: no room left' : 'Payé trop tard : plus de chambre');
+  }
+  booking('bookingsOff', car ? 'rentals?when=past' : hotel ? 'stays' : 'reservations', car ? 'car' : hotel ? 'bed' : 'calendar', L ? 'Booking cancelled by the guest' : 'Réservation annulée par le client');
   // A room to clean.
   for (const r of newOnes('toClean')) {
     events.push({ type: 'toClean', urgent: r.first, page: 'housekeeping', icon: 'broom',
@@ -192,6 +202,7 @@ export function applyBadges() {
   set('cashier', counts.momo);
   set('deliveries', counts.toLeave);
   set('stays', counts.requests);
+  set('rentals', counts.requests);
   set('reservations', counts.bookings);
   set('housekeeping', counts.toClean);
   // A folded category of the menu still says that something waits inside.

@@ -8,6 +8,7 @@ import { hasFeature } from './plans.js';
 import { storageKey } from './collections.js';
 import { nightOf, pricesKept, venueProfile, venueType } from './venue.js';
 import { hotel, AMENITIES } from './modules/hotel.js';
+import { rental } from './modules/rental.js';
 
 /**
  * Kinds of food the app filters on, found in a venue's type, its menu's categories and dishes.
@@ -41,7 +42,7 @@ export function listedVenues(store, { enabledModules, blocked, inApp = (c) => c.
   return store.listCompanies().filter((c) => {
     const o = c.online || {};
     if (c.demo || c.internal || !inApp(c) || blocked(c) || !enabledModules(c).length) return false;
-    if (venueType(c) === 'hotel') return false; // rooms to book by date: /api/public/hotels
+    if (['hotel', 'rental'].includes(venueType(c))) return false; // booked by date: /api/public/hotels, /api/public/rentals
     return venueProfile(c).online ? !!(o.enabled && o.slug) : true;
   });
 }
@@ -203,5 +204,29 @@ export function registerDirectoryRoutes(router, { store, enabledModules, blocked
       })
       .sort((a, b) => (dates ? !!b.offer - !!a.offer : 0) || ((a.km ?? 1e9) - (b.km ?? 1e9)) || (b.rating.average - a.rating.average) || a.name.localeCompare(b.name));
     return { hotels, ...(dates ? { checkin: dates.from, checkout: dates.to } : {}), guests };
+  }, { public: true });
+
+  // « Location de véhicules »: every vehicle that can be booked in the app, with its company. With
+  // dates, only those that are free, and what the whole rental costs: the price of its own page.
+  router.add('GET', '/api/public/rentals', (ctx) => {
+    const q = ctx.query || {};
+    const point = q.lat !== undefined && q.lng !== undefined ? pointOf({ lat: q.lat, lng: q.lng }) : null;
+    const text = fold(String(q.q || '').trim().slice(0, 60));
+    const dates = q.from || q.to ? rental.readDates(q, { company: {} }) : null;
+    const ask = rental.askOf(q);
+    const vehicles = store.listCompanies()
+      .filter((c) => venueType(c) === 'rental' && !c.demo && !c.internal && !blocked(c) && enabledModules(c).length)
+      .flatMap((c) => {
+        const list = rental.search(store, c, dates, ask, ctx.inApp(c));
+        if (!list.length) return [];
+        const origin = onlineOf(c).origin || null;
+        const company = {
+          companyId: c.id, name: c.name, address: c.address || '', area: (c.address || '').split(',').slice(-2).join(',').trim(), currency: c.currency, location: origin, placed: !!origin,
+          km: point && origin ? roadKm(origin, point) : null, logo: c.logo ? `/api/public/rental/${c.id}/image/brand/logo?v=${encodeURIComponent(c.updatedAt || '')}` : null, rating: ratingOf('rental', c.id),
+        };
+        return list.filter((v) => !text || fold(`${v.name} ${c.name} ${c.address || ''}`).includes(text)).map((v) => ({ ...v, company }));
+      })
+      .sort((a, b) => ((a.offer?.total ?? (a.priceSelf ?? a.priceDriver)) - (b.offer?.total ?? (b.priceSelf ?? b.priceDriver))) || a.name.localeCompare(b.name));
+    return { vehicles, ...(dates || {}), ...ask };
   }, { public: true });
 }

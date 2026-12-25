@@ -14,7 +14,7 @@ const sum = (list, get) => round2(list.reduce((s, x) => s + get(x), 0));
 
 /** Accounts a venue meets, with their SYSCOHADA names. The accountant adds the others. */
 export const CHART = {
-  101: 'Capital social', 104: 'Compte de l’exploitant', 110: 'Report à nouveau', 130: 'Résultat en instance d’affectation', 162: 'Emprunts et dettes auprès des établissements de crédit',
+  101: 'Capital social', 104: 'Compte de l’exploitant', 110: 'Report à nouveau', 130: 'Résultat en instance d’affectation', 165: 'Dépôts et cautionnements reçus', 162: 'Emprunts et dettes auprès des établissements de crédit',
   231: 'Bâtiments, installations et agencements', 241: 'Matériel et outillage', 244: 'Matériel et mobilier', 245: 'Matériel de transport', 275: 'Dépôts et cautionnements versés', 284: 'Amortissements du matériel',
   311: 'Stocks de marchandises', 321: 'Stocks de matières premières',
   401: 'Fournisseurs, dettes en compte', 411: 'Clients', 4191: 'Clients, avances et acomptes reçus', 421: 'Personnel, avances et acomptes', 422: 'Personnel, rémunérations dues', 431: 'Sécurité sociale',
@@ -30,7 +30,7 @@ export const CHART = {
 export const USES = {
   drinks: { acc: '701', in: '7', fr: 'Ventes de boissons', en: 'Drinks sold' },
   dishes: { acc: '702', in: '7', fr: 'Ventes de plats', en: 'Dishes sold' },
-  rooms: { acc: '706', in: '7', fr: 'Chambres et services', en: 'Rooms and services' },
+  rooms: { acc: '706', in: '7', fr: 'Chambres, locations et services', en: 'Rooms, rentals and services' },
   delivery: { acc: '707', in: '7', fr: 'Frais de livraison facturés', en: 'Delivery fees charged' },
   gain: { acc: '758', in: '7', fr: 'Excédents de caisse, sommes conservées', en: 'Till surpluses, sums kept' },
   loss: { acc: '658', in: '6', fr: 'Manquants de caisse', en: 'Till shortages' },
@@ -53,6 +53,7 @@ export const USES = {
   voucher: { acc: '4191', in: '4', fr: 'Bon / avoir', en: 'Voucher' },
   room: { acc: '4711', in: '4', fr: 'Notes de chambre, dues par l’hôtel', en: 'Room bills, due by the hotel' },
   venues: { acc: '4712', in: '4', fr: 'Notes de chambre, dues au restaurant', en: 'Room bills, due to the restaurant' },
+  deposit: { acc: '165', in: '14', fr: 'Cautions reçues des clients', en: 'Deposits received from clients' },
   customers: { acc: '411', in: '4', fr: 'Clients', en: 'Customers' },
   suppliers: { acc: '401', in: '4', fr: 'Fournisseurs', en: 'Suppliers' },
   staff: { acc: '422', in: '4', fr: 'Salaires dus', en: 'Wages due' },
@@ -62,8 +63,8 @@ export const USES = {
 };
 export const JOURNALS = { VE: ['Ventes', 'Sales'], AC: ['Achats', 'Purchases'], CA: ['Caisse', 'Cash'], MM: ['Mobile Money', 'Mobile money'], BQ: ['Banque', 'Bank'], OD: ['Opérations diverses', 'Other'] };
 const ORDER = Object.keys(JOURNALS);
-const BOOK_OF = { cash: 'CA', mobile: 'MM', card: 'BQ', transfer: 'BQ', voucher: 'OD', room: 'OD' };
-const METHOD = { cash: 'espèces', card: 'carte', mobile: 'Mobile Money', transfer: 'virement', voucher: 'bon / avoir', room: 'note de chambre' };
+const BOOK_OF = { cash: 'CA', mobile: 'MM', card: 'BQ', transfer: 'BQ', voucher: 'OD', room: 'OD', deposit: 'OD' };
+const METHOD = { cash: 'espèces', card: 'carte', mobile: 'Mobile Money', transfer: 'virement', voucher: 'bon / avoir', room: 'note de chambre', deposit: 'caution gardée' };
 const PROVIDER = { mtn: 'MTN MoMo', airtel: 'Airtel Money' };
 const NUMBER = /^[1-8]\d{1,7}$/;
 const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
@@ -118,8 +119,8 @@ export function registerLedger(r, { base, S, open, period, realDay, invoicesOf, 
       const live = (o?.items || []).filter((x) => x.status !== 'cancelled');
       const all = sum(live, lineNet);
       const drinks = all ? round2((net * sum(live.filter((x) => DRINK_KINDS.has(x.kind || kinds.get(x.productId))), lineNet)) / all) : noKitchen ? net : 0;
-      // A hotel's nights and services are neither bought nor cooked.
-      const rooms = o?.type === 'stay' ? (all ? round2((net * sum(live.filter((x) => ['room', 'service'].includes(x.kind)), lineNet)) / all) : net) : 0;
+      // A hotel's nights and services are neither bought nor cooked; nor is the rental of a vehicle.
+      const rooms = o?.type === 'rental' ? net : o?.type === 'stay' ? (all ? round2((net * sum(live.filter((x) => ['room', 'service'].includes(x.kind)), lineNet)) / all) : net) : 0;
       Object.assign(d, { last: i.number, count: d.count + 1, total: round2(d.total + i.total), tax: round2(d.tax + (i.tax || 0)), delivery: round2(d.delivery + fee), drinks: round2(d.drinks + drinks), dishes: round2(d.dishes + net - drinks - rooms), rooms: round2(d.rooms + rooms) });
     }
     for (const [date, d] of days) {
@@ -139,6 +140,11 @@ export function registerLedger(r, { base, S, open, period, realDay, invoicesOf, 
       // A hotel guest's bills at its restaurant, paid with the room: collected here, owed to the restaurant.
       if (o.venueTotal && o.status === 'paid') add(nightOf(o.closedAt), 'OD', o.number, `Restaurant et bar réglés avec le séjour ${o.number}`, [['customers', o.venueTotal], ['venues', 0, o.venueTotal]]);
       if (o.retained) add(nightOf(o.closedAt), 'OD', o.number, `Somme conservée sur commande remboursée ${o.number}`, [['customers', o.retained], ['gain', 0, o.retained]]);
+    }
+    // Deposits of rented vehicles: money of the clients, received then given back, never a sale.
+    for (const o of orders.values()) for (const x of o.deposit?.moves || []) {
+      const way = x.amount > 0 ? [[x.method, x.amount], ['deposit', 0, x.amount]] : [['deposit', -x.amount], [x.method, 0, -x.amount]];
+      add(nightOf(x.at), BOOK_OF[x.method], o.number, `Caution ${x.amount > 0 ? 'reçue' : 'rendue'}, location ${o.number}`, way);
     }
     for (const [key, amount] of paid) {
       const [date, method, provider, way] = key.split('|');
