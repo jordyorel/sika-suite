@@ -15,6 +15,7 @@ export const paperBadges = (p = {}, more = {}) => [
   p.insurance === 'over' ? badge(t('Assurance finie', 'Insurance ended'), 'danger') : p.insurance === 'soon' ? badge(t(`Assurance bientôt finie${more.insuranceUntil ? ` (${fmtDate(more.insuranceUntil)})` : ''}`, 'Insurance ends soon'), 'warn') : null,
   p.inspection === 'over' ? badge(t('Contrôle technique fini', 'Inspection ended'), 'danger') : p.inspection === 'soon' ? badge(t(`Contrôle technique bientôt fini${more.inspectionUntil ? ` (${fmtDate(more.inspectionUntil)})` : ''}`, 'Inspection ends soon'), 'warn') : null,
 ].filter(Boolean);
+const colorOf = (v) => { const o = state.meta.modules?.find?.((m) => m.id === 'rental')?.collections.vehicles.fields.find((x) => x.name === 'color')?.options.find((x) => x.v === v.color); return o && o.v !== 'other' ? lbl(o) : ''; };
 /** Pictures of a vehicle, in order: the server numbers those that exist, whatever their field. */
 export const carPhotos = (v) => ['photo', 'photo2', 'photo3'].filter((k) => v[k]?.hasData)
   .map((k, i) => ({ field: k, url: `/api/public/rental/${state.meta.company.id}/image/vehicle/${v.id}.${i + 1}?v=${encodeURIComponent(v.updatedAt || '')}` }));
@@ -22,7 +23,8 @@ export const carPhotos = (v) => ['photo', 'photo2', 'photo3'].filter((k) => v[k]
 export const RENTAL_LISTS = {
   vehicles: {
     filters: [{ key: 'all', label: () => t('Tous', 'All'), keep: () => true }, { key: 'out', label: () => t('Loués', 'Rented out'), keep: (v) => !!v.client },
-      { key: 'papers', label: () => t('Papiers à renouveler', 'Papers to renew'), keep: (v) => !!(v.papers?.insurance || v.papers?.inspection), alert: true }],
+      { key: 'papers', label: () => t('Papiers à renouveler', 'Papers to renew'), keep: (v) => !!(v.papers?.insurance || v.papers?.inspection), alert: true },
+      { key: 'plates', label: () => t('Sans immatriculation', 'Without a plate'), keep: (v) => !v.plate, alert: true }],
     draw(rows, { open }) {
       return [h('div', { class: 'ht-types' }, ...[...rows].sort(byName).map((v) => {
         const go = open(v);
@@ -31,10 +33,10 @@ export const RENTAL_LISTS = {
         return h(go ? 'button' : 'div', { class: 'card ht-type', type: go ? 'button' : null, onclick: go },
           h('span', { class: 'ht-type-pic' }, pic ? h('img', { src: pic.url, alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(icon('car')) }) : icon('car')),
           h('span', { class: 'ht-type-text' },
-            h('b', {}, v.name), h('small', {}, [v.plate, v.year, t(`${v.seats} places`, `${v.seats} seats`)].filter(Boolean).join(' · ')),
+            h('b', {}, v.name), h('small', {}, [v.plate, v.trim, v.year, colorOf(v), t(`${v.seats} places`, `${v.seats} seats`)].filter(Boolean).join(' · ')),
             h('span', { class: 'ht-type-price' }, h('b', {}, fmtMoney(day)), h('small', {}, v.priceSelf > 0 ? t('par jour', 'a day') : t('par jour, avec chauffeur', 'a day, with a driver'))),
-            h('span', { class: 'mg-row-tags' }, carBadge(v), ...paperBadges(v.papers), !v.insuranceUntil ? badge(t('Assurance à renseigner', 'Insurance date missing'), 'warn') : null,
-              v.onApp && v.insuranceUntil && v.papers?.insurance !== 'over' && v.papers?.inspection !== 'over' ? badge(t('Dans l’appli', 'In the app'), 'ok') : badge(t('Pas dans l’appli', 'Not in the app'), 'grey'))));
+            h('span', { class: 'mg-row-tags' }, carBadge(v), ...paperBadges(v.papers), !v.plate ? badge(t('Immatriculation à compléter', 'Plate missing'), 'warn') : null, !v.insuranceUntil ? badge(t('Assurance à renseigner', 'Insurance date missing'), 'warn') : null,
+              v.onApp && v.plate && v.insuranceUntil && v.papers?.insurance !== 'over' && v.papers?.inspection !== 'over' ? badge(t('Dans l’appli', 'In the app'), 'ok') : badge(t('Pas dans l’appli', 'Not in the app'), 'grey'))));
       }))];
     },
   },

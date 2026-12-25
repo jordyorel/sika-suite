@@ -151,8 +151,8 @@ async function planning(ctx) {
     const bar = (a, b) => ({ position: 'absolute', left: `calc(var(--side) + (100% - var(--side)) * ${x(a)})`, width: `calc((100% - var(--side)) * ${Math.max(0, x(b) - x(a))} - 3px)`, minWidth: '10px', margin: '0' });
     const cut = (a, b) => `${a < `${p.from}T00:00` ? ' cut-l' : ''}${b > `${addDays(p.from, p.days)}T00:00` ? ' cut-r' : ''}`;
     const row = (v) => h('div', { class: 'ht-line' },
-      h('div', { class: 'ht-side rt-side' }, h('span', {}, h('b', {}, v.name), h('small', {}, v.plate)), h('i', { class: `ht-dot ${v.papers.insurance === 'over' || v.papers.inspection === 'over' ? 'out' : v.state}`, title: lbl(CAR_STATE[v.state]) })),
-      ...list.map((d, i) => (canBook && d >= p.today
+      h('div', { class: 'ht-side rt-side' }, h('span', {}, h('b', {}, v.name), h('small', {}, v.plate || t('Sans immatriculation', 'No plate'))), h('i', { class: `ht-dot ${v.papers.insurance === 'over' || v.papers.inspection === 'over' ? 'out' : v.state}`, title: lbl(CAR_STATE[v.state]) })),
+      ...list.map((d, i) => (canBook && v.plate && d >= p.today
         ? h('button', { class: `ht-cell${cls(d)}`, type: 'button', style: { gridColumn: `${i * 2 + 2} / span 2` }, 'aria-label': t(`Louer ${v.name} ${v.plate} le ${dm(d)}`, `Rent ${v.name} ${v.plate} on ${dm(d)}`), onclick: () => rentalForm(ctx, { preset: { vehicleId: v.id, day: d }, done: load }) })
         : h('span', { class: `ht-cell${cls(d)}`, style: { gridColumn: `${i * 2 + 2} / span 2` } }))),
       v.state === 'out' ? h('span', { class: 'ht-stay out', style: bar(now, v.outUntil ? `${v.outUntil}T00:00` : '9000-01-01T00:00') }, t('En panne', 'Broken down')) : null,
@@ -183,7 +183,7 @@ async function rentals(ctx) {
   let drawn = '';
   const tabs = h('div', { class: 'segmented' });
   const host = h('div', {}, loading());
-  const search = h('input', { type: 'search', placeholder: t('Nom, téléphone, plaque…', 'Name, phone, plate…'), 'aria-label': t('Rechercher une location', 'Search a rental') });
+  const search = h('input', { type: 'search', placeholder: t('Nom, téléphone, immatriculation…', 'Name, phone, plate…'), 'aria-label': t('Rechercher une location', 'Search a rental') });
   let timer;
   search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   content.append(pageHead(t('Locations', 'Rentals'), newButton(ctx, load)), h('div', { class: 'mg-stack' }, h('div', { class: 'mg-tools' }, h('div', { class: 'search' }, icon('search'), search), tabs), host));
@@ -239,9 +239,9 @@ async function rentalForm(ctx, { rental = null, preset = {}, done } = {}) {
     clear(cars).append(...offer.vehicles.map((v) => {
       const p = priceOf(v);
       const mine = v.id === rental?.vehicleId;
-      const why = !v.free ? t('Pas libre', 'Not free') : !p ? (withDriver ? t('Pas avec chauffeur', 'Not with a driver') : t('Avec chauffeur seulement', 'Only with a driver')) : outside && !v.outside ? t('Ne sort pas de la ville', 'Stays in the city') : v.papers.insurance === 'over' || v.papers.inspection === 'over' ? t('Papiers expirés à ces dates', 'Papers expired by then') : v.state === 'out' ? t('En panne en ce moment', 'Broken down now') : '';
+      const why = !v.plate ? t('Immatriculation à compléter', 'Plate missing') : !v.free ? t('Pas libre', 'Not free') : !p ? (withDriver ? t('Pas avec chauffeur', 'Not with a driver') : t('Avec chauffeur seulement', 'Only with a driver')) : outside && !v.outside ? t('Ne sort pas de la ville', 'Stays in the city') : v.papers.insurance === 'over' || v.papers.inspection === 'over' ? t('Papiers expirés à ces dates', 'Papers expired by then') : v.state === 'out' ? t('En panne en ce moment', 'Broken down now') : '';
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(v.id === vehicleId), class: v.id === vehicleId ? 'on' : '', disabled: (onRoad && !mine) || !fits(v), onclick: () => { vehicleId = v.id; draw(); } },
-        h('b', {}, v.name), h('span', {}, `${v.plate}${p ? ` · ${fmtMoney(p.day)}` : ''}`), h('small', { class: why ? 'none' : '' }, why || t('Libre', 'Free')));
+        h('b', {}, v.name), h('span', {}, [v.plate, p ? fmtMoney(p.day) : ''].filter(Boolean).join(' · ')), h('small', { class: why ? 'none' : '' }, why || t('Libre', 'Free')));
     }));
     if (!offer.vehicles.length) cars.append(h('p', { class: 'muted small' }, t('Ajoutez d’abord vos véhicules.', 'Add your vehicles first.')));
     driverField.classList.toggle('hidden', !withDriver);
@@ -739,7 +739,7 @@ async function garage(ctx) {
   function outForm(v) {
     const note = h('input', { maxlength: 200, autocomplete: 'off', placeholder: t('Panne moteur, accident…', 'Engine trouble, accident…') });
     const until = h('input', { type: 'date', min: addDays(today(), 1) });
-    const m = openModal({ title: t(`${v.name} ${v.plate} en panne`, `${v.name} ${v.plate} broken down`), iconName: 'alert', body: h('div', {}, h('p', { class: 'muted' }, t('Il ne pourra plus être loué, ni ici ni dans l’appli.', 'It can no longer be rented, here or in the app.')), field(t('Raison', 'Reason'), note), field(t('Reprise le (vide : on ne sait pas encore)', 'Back on (empty: not known yet)'), until)),
+    const m = openModal({ title: t(`${v.name} ${v.plate || ''} en panne`, `${v.name} ${v.plate || ''} broken down`), iconName: 'alert', body: h('div', {}, h('p', { class: 'muted' }, t('Il ne pourra plus être loué, ni ici ni dans l’appli.', 'It can no longer be rented, here or in the app.')), field(t('Raison', 'Reason'), note), field(t('Reprise le (vide : on ne sait pas encore)', 'Back on (empty: not known yet)'), until)),
       actions: [cancelBtn(() => m.close()), h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => { if (await set(v, 'out', { note: note.value.trim(), until: until.value || null })) m.close(); } }, t('Mettre en panne', 'Mark as down'))] });
   }
   function card(v) {
@@ -853,7 +853,7 @@ async function reports(ctx) {
   }
   function exportCsv() {
     if (!shown) return;
-    const lines = [[t('Véhicule', 'Vehicle'), t('Plaque', 'Plate'), t('Jours loués', 'Days rented'), t('Revenu', 'Revenue')], ...shown.byVehicle.map((v) => [v.name, v.plate, v.days, v.revenue])];
+    const lines = [[t('Véhicule', 'Vehicle'), t('Immatriculation', 'Plate'), t('Jours loués', 'Days rented'), t('Revenu', 'Revenue')], ...shown.byVehicle.map((v) => [v.name, v.plate, v.days, v.revenue])];
     download(`locations-${from.value}_${to.value}.csv`, new Blob([`\ufeff${lines.map((l) => l.map(csvEscape).join(',')).join('\n')}`], { type: 'text/csv;charset=utf-8' }));
   }
   await load();
@@ -879,7 +879,7 @@ async function settings(ctx) {
   // What is still missing for clients to find and book in the app.
   const c = meta.company;
   const app = cars.filter((v) => v.onApp);
-  const legal = app.filter((v) => v.insuranceUntil && v.papers.insurance !== 'over' && v.papers.inspection !== 'over');
+  const legal = app.filter((v) => v.plate && v.insuranceUntil && v.papers.insurance !== 'over' && v.papers.inspection !== 'over');
   const ways = PROVIDERS.filter(([k]) => c.mobileMoney?.[k]?.enabled).map(([, name]) => name);
   const check = (ok, title, sub, href) => ({ lead: tile(icon(ok ? 'check' : 'alert'), ok ? 'ok' : 'danger'), title, sub, href: ok ? null : href });
   const ready = [
@@ -888,7 +888,7 @@ async function settings(ctx) {
     check(hasFeature('reservations'), t('Réservations comprises dans l’offre', 'Bookings included in the plan'), hasFeature('reservations') ? null : t('Voir les offres', 'See the plans'), '#/admin/subscription'),
     check(ways.length > 0, ways.length ? t(`Paiement à l’avance par ${ways.join(' et ')}`, `Paid in advance by ${ways.join(' and ')}`) : t('Pas de numéro marchand Mobile Money', 'No mobile money merchant number'), ways.length ? null : t('Sans lui, aucune réservation dans l’appli : une location se paie à l’avance', 'Without it, no booking in the app: a rental is paid for in advance'), '#/admin/settings'),
     check(!!c.phone, t('Numéro à appeler', 'Number to call'), c.phone ? null : t('Vos clients vous appellent pour annuler ou en cas de panne', 'Your clients call you to cancel or after a breakdown'), '#/admin/settings'),
-    check(legal.length > 0, legal.length ? t(`${n1(legal.length, 'véhicule réservable', 'véhicules réservables')}`, `${n1(legal.length, 'vehicle', 'vehicles')} can be booked`) : t('Aucun véhicule réservable', 'No vehicle can be booked'), legal.length === app.length && app.length ? null : t('Il faut « Réservable dans l’appli Sika » et une assurance en cours', 'It takes “Can be booked in the Sika app” and a valid insurance'), '#/app/rental/vehicles'),
+    check(legal.length > 0, legal.length ? t(`${n1(legal.length, 'véhicule réservable', 'véhicules réservables')}`, `${n1(legal.length, 'vehicle', 'vehicles')} can be booked`) : t('Aucun véhicule réservable', 'No vehicle can be booked'), legal.length === app.length && app.length ? null : t('Il faut « Réservable dans l’appli Sika », l’immatriculation et une assurance en cours', 'It takes “Can be booked in the Sika app”, the plate and a valid insurance'), '#/app/rental/vehicles'),
     check(app.length > 0 && app.every((v) => v.photo?.hasData), t('Photos des véhicules', 'Vehicle pictures'), app.length && app.every((v) => v.photo?.hasData) ? null : t('Montrez le vrai véhicule, pas une image de catalogue', 'Show the real vehicle, not a catalogue picture'), '#/app/rental/vehicles'),
     check(!!c.online?.origin, t('Position sur la carte', 'Position on the map'), c.online?.origin ? null : t('Pour que le client trouve votre agence', 'So the client finds your office'), '#/admin/settings')];
   content.append(pageHead(t('Conditions et réglages', 'Conditions and settings'), save), h('div', { class: 'mg-stack' },

@@ -489,6 +489,9 @@ export function fieldControl(field, value, refOptions) {
         ...(field.options || []).map((o) => h('option', { value: o.v }, lbl(o))));
       el.value = value ?? '';
       break;
+    case 'multi': // read by formFor
+      el = h('span', { class: 'multi-field', role: 'group', 'aria-label': lbl(field.label) }, ...(field.options || []).map((o) => h('label', {}, h('input', { type: 'checkbox', value: o.v, checked: (value || []).includes(o.v) }), h('span', {}, lbl(o)))));
+      break;
     case 'ref':
       if (refOptions) {
         el = h('select', common, h('option', { value: '' }, '—'), ...refOptions.map((o) => h('option', { value: o.id }, o.name)));
@@ -596,7 +599,7 @@ export function formFor(fields, values = {}, refs = {}) {
     const control = fieldControl(field, values[field.name], refs[field.name]);
     controls[field.name] = control;
     const errNode = h('span', { class: 'err', 'data-err': field.name });
-    const wide = ['textarea', 'file'].includes(field.type) ? ' wide' : '';
+    const wide = ['textarea', 'file', 'multi'].includes(field.type) ? ' wide' : '';
     let shown = control;
     const own = COUNTS.has(field.name) ? stepper(control, lbl(field.label)) : field.name === 'color' && field.type === 'text' ? swatches(control) : null;
     if (own) shown = own;
@@ -604,7 +607,7 @@ export function formFor(fields, values = {}, refs = {}) {
     else if (field.type === 'bool') shown = h('span', { class: 'check switch' }, control, h('span', {}, lbl(field.label)));
     else if (field.type === 'file') shown = filePick(control, { image: field.image, current: field.current, name: values[field.name]?.name, onRemove: field.onRemove });
     // A label passes its taps to the first button inside: with buttons, it is a plain group.
-    const label = h(own ? 'div' : 'label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
+    const label = h(own || field.type === 'multi' ? 'div' : 'label', { class: `field${wide}${field.type === 'bool' ? ' field-bool' : ''}` },
       h('span', { class: 'lbl' }, `${lbl(field.label)}${field.required ? ' *' : ''}`),
       shown,
       errNode);
@@ -620,6 +623,7 @@ export function formFor(fields, values = {}, refs = {}) {
       for (const f of fields) {
         const el = controls[f.name];
         if (f.type === 'bool') out[f.name] = el.checked;
+        else if (f.type === 'multi') out[f.name] = [...el.querySelectorAll('input:checked')].map((x) => x.value);
         else if (f.type === 'file') continue; // handled by readFileField
         else if (f.type === 'number') out[f.name] = el.value === '' ? null : Number(el.value);
         else out[f.name] = el.value.trim();

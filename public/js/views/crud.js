@@ -281,7 +281,7 @@ export async function crudPage({ content, mod, page, ctl }) {
         const data = form.collect();
         if (readStock && !readStock(data)) { form.setError({ stockQty: 'required' }); form.controls.stockQty.focus(); return; }
         // Only what was changed is sent: a sale made while the form was open is never undone.
-        if (existing) for (const [k, v] of Object.entries(data)) if ((v === '' ? null : v) === (existing[k] ?? null)) delete data[k];
+        if (existing) for (const [k, v] of Object.entries(data)) if (Array.isArray(v) ? v.join() === (existing[k] || []).join() : (v === '' ? null : v) === (existing[k] ?? null)) delete data[k];
         for (const f of fileFields) {
           const file = f.image ? await readImageField(form.controls[f.name]) : await readFileField(form.controls[f.name]);
           if (file) data[f.name] = file;

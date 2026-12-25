@@ -73,6 +73,12 @@ export function validate(def, input, { partial = false, store, companyId, module
         else out[field.name] = raw;
         break;
       }
+      case 'multi': { // several of its options, in their order
+        const values = field.options.map((o) => o.v);
+        if (!Array.isArray(raw) || raw.some((x) => !values.includes(x))) errors[field.name] = 'option';
+        else out[field.name] = values.filter((v) => raw.includes(v));
+        break;
+      }
       case 'date':
         if (!DATE.test(String(raw))) errors[field.name] = 'date';
         else out[field.name] = String(raw);

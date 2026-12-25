@@ -289,3 +289,27 @@ test('Rental: a driver with an account sees their own runs, without the money', 
   assert.deepEqual([mine.status, mine.body.rows.length, 'total' in mine.body.rows[0]], [200, 1, false], JSON.stringify(mine.body));
   assert.equal((await call('GET', `${m}/rentals`, { token: login.body.token })).status, 403);
 });
+
+test('Rental: colour, trim, equipment, and a vehicle whose plate is not known yet', async () => {
+  const c = await company();
+  const prado = { brand: 'Toyota', model: 'Prado', trim: 'VX', year: 2024, color: 'pearl', equipment: ['sunroof', 'awd'], category: 'suv', seats: 7, priceSelf: 100000, deposit: 500000, insuranceUntil: day(300), onApp: true };
+  const [a, b] = [await c.make('vehicles', prado), await c.make('vehicles', prado)]; // two alike, no plate yet: not a duplicate
+  assert.deepEqual([a.plate, a.equipment], ['', ['awd', 'sunroof']]);
+  assert.equal((await c.api('POST', '/vehicles', { ...prado, equipment: ['wings'] })).status, 400);
+  assert.equal((await c.api('POST', '/vehicles', { ...prado, plate: '--' })).status, 400);
+  const shown = async () => (await call('GET', `${c.pub}/vehicles`)).body.vehicles.filter((v) => v.model === 'Prado');
+  assert.equal((await shown()).length, 0);
+  assert.equal((await call('GET', `${c.pub}/vehicles/${a.id}`)).status, 404);
+  assert.equal((await ask(c, { vehicleId: a.id })).status, 404);
+  const no = await c.rent({ vehicleId: a.id });
+  assert.deepEqual([no.status, no.body.error?.code || no.body.code], [409, 'no_plate'], JSON.stringify(no.body));
+  assert.equal((await c.api('GET', `/availability?from=${at(3)}&to=${at(5)}`)).body.vehicles.find((v) => v.id === a.id).free, false);
+  // The company gives the plate: the vehicle can be rented.
+  assert.equal((await c.api('PUT', `/vehicles/${a.id}`, { plate: '555 pr 1' })).body.plate, '555 PR 1');
+  assert.equal((await c.api('PUT', `/vehicles/${b.id}`, { plate: '555-PR-1' })).status, 409);
+  assert.equal((await c.api('PUT', `/vehicles/${a.id}`, { plate: '' })).status, 400);
+  const [seen] = await shown();
+  assert.deepEqual([seen.id, seen.trim, seen.color.fr, seen.equipment.map((x) => x.fr)], [a.id, 'VX', 'Blanc nacré', ['4 roues motrices', 'Toit ouvrant']]);
+  assert.ok(!JSON.stringify(seen).includes('555'), 'the plate is given once booked');
+  assert.equal((await c.rent({ vehicleId: a.id })).status, 201);
+});

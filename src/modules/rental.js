@@ -79,6 +79,12 @@ const options = (list) => list.map(([v, fr, en]) => ({ v, fr, en }));
 export const CATEGORIES = options([['city', 'Citadine', 'City car'], ['sedan', 'Berline', 'Saloon'], ['suv', 'SUV / 4x4', 'SUV / 4x4'], ['pickup', 'Pick-up', 'Pickup'], ['van', 'Minibus', 'Minibus'], ['truck', 'Utilitaire', 'Van / truck'], ['premium', 'Haut de gamme', 'Premium']]);
 const GEARBOX = options([['manual', 'Manuelle', 'Manual'], ['auto', 'Automatique', 'Automatic']]);
 const FUEL = options([['petrol', 'Essence', 'Petrol'], ['diesel', 'Diesel', 'Diesel'], ['hybrid', 'Hybride', 'Hybrid'], ['electric', 'Électrique', 'Electric']]);
+const COLORS = options([['white', 'Blanc', 'White'], ['pearl', 'Blanc nacré', 'Pearl white'], ['black', 'Noir', 'Black'], ['grey', 'Gris', 'Grey'], ['silver', 'Gris argent', 'Silver'], ['blue', 'Bleu', 'Blue'], ['red', 'Rouge', 'Red'],
+  ['green', 'Vert', 'Green'], ['bronze', 'Bronze', 'Bronze'], ['brown', 'Marron', 'Brown'], ['beige', 'Beige', 'Beige'], ['gold', 'Doré', 'Gold'], ['orange', 'Orange', 'Orange'], ['yellow', 'Jaune', 'Yellow'], ['other', 'Autre couleur', 'Another colour']]);
+/** What sets one vehicle, and its price, apart from another of the same model. */
+const EQUIPMENT = options([['awd', '4 roues motrices', 'Four-wheel drive'], ['leather', 'Sièges en cuir', 'Leather seats'], ['coolSeats', 'Sièges ventilés', 'Ventilated seats'], ['heatedSeats', 'Sièges chauffants', 'Heated seats'], ['sunroof', 'Toit ouvrant', 'Sunroof'],
+  ['fridge', 'Réfrigérateur à bord', 'On-board fridge'], ['camera', 'Caméra de recul', 'Reversing camera'], ['camera360', 'Caméra à 360°', '360° camera'], ['sensors', 'Radars de stationnement', 'Parking sensors'], ['cruise', 'Régulateur de vitesse', 'Cruise control'],
+  ['keyless', 'Démarrage sans clé', 'Keyless start'], ['screen', 'Écran tactile', 'Touch screen'], ['phone', 'Apple CarPlay / Android Auto', 'Apple CarPlay / Android Auto'], ['wireless', 'Chargeur sans fil', 'Wireless charger']]);
 const say3 = (list, v) => { const x = list.find((o) => o.v === v); return x ? { id: x.v, fr: x.fr, en: x.en } : null; };
 
 /** What the company decides once: its hours and its conditions, shown before the client pays. */
@@ -110,11 +116,14 @@ const collections = {
       return (v) => ({ ...v, state: v.state || 'ready', papers: papersOf(v), client: out.get(v.id)?.customerName || null, backAt: out.get(v.id)?.to || null });
     },
     beforeSave(store, company, data, isNew) {
-      filled(data, 'brand', 'model', 'plate', 'seats', 'deposit');
+      filled(data, 'brand', 'model', 'seats', 'deposit');
+      // A vehicle may be written down before its plate is known: it is not rented until then.
       data.plate = plateOf(data.plate);
+      if (!data.plate && !isNew && store.find(S('vehicles'), company.id, data.id)?.plate) throw bad({ plate: 'required' }, 'Ce véhicule a déjà une immatriculation : corrigez-la, ne l’effacez pas', 'This vehicle already has a plate: correct it, do not erase it');
       data.name = `${data.brand} ${data.model}`;
       const plate = data.plate.replace(/[^A-Z0-9]/g, '');
-      if (store.list(S('vehicles'), company.id, (v) => v.id !== data.id && v.plate.replace(/[^A-Z0-9]/g, '') === plate).length) throw new HttpError(409, 'duplicate', 'Cette plaque est déjà enregistrée / This plate is already registered', { fields: { plate: 'duplicate' } });
+      if (data.plate && !plate) throw bad({ plate: 'option' }, 'Immatriculation invalide', 'Invalid plate');
+      if (plate && store.list(S('vehicles'), company.id, (v) => v.id !== data.id && v.plate.replace(/[^A-Z0-9]/g, '') === plate).length) throw new HttpError(409, 'duplicate', 'Cette immatriculation est déjà enregistrée / This plate is already registered', { fields: { plate: 'duplicate' } });
       if (!(data.priceSelf > 0) && !(data.priceDriver > 0)) throw bad({ priceSelf: 'required' }, 'Donnez au moins un prix par jour, sans ou avec chauffeur', 'Give at least one price per day, without or with a driver');
       for (const k of ['weekDiscount', 'monthDiscount']) if (data[k] > 90) throw bad({ [k]: 'max' }, 'Une réduction va jusqu’à 90 %', 'A discount goes up to 90%');
       if (isNew) data.state = 'ready';
@@ -127,13 +136,16 @@ const collections = {
     fields: [
       f('brand', 'text', 'Marque', 'Make', { required: true }),
       f('model', 'text', 'Modèle', 'Model', { required: true }),
-      f('plate', 'text', 'Plaque', 'Plate', { required: true }),
+      f('trim', 'text', 'Version (GXR, VX…)', 'Trim (GXR, VX…)'),
+      f('plate', 'text', 'Immatriculation (sans elle, pas de location)', 'Plate (without it, no rental)'),
       f('year', 'number', 'Année', 'Year', { min: 1980 }),
+      f('color', 'select', 'Couleur', 'Colour', { options: COLORS }),
       f('category', 'select', 'Catégorie', 'Category', { required: true, options: CATEGORIES }),
       f('seats', 'number', 'Places', 'Seats', { required: true, min: 1 }),
       f('gearbox', 'select', 'Boîte de vitesses', 'Gearbox', { options: GEARBOX }),
       f('fuel', 'select', 'Carburant', 'Fuel', { options: FUEL }),
       f('ac', 'bool', 'Climatisation', 'Air conditioning'),
+      f('equipment', 'multi', 'Options du véhicule', 'Equipment of the vehicle', { options: EQUIPMENT }),
       f('priceSelf', 'number', 'Prix par jour sans chauffeur (vide : non proposé)', 'Price per day without a driver (empty: not offered)', { min: 0 }),
       f('priceDriver', 'number', 'Prix par jour avec chauffeur (vide : non proposé)', 'Price per day with a driver (empty: not offered)', { min: 0 }),
       f('weekDiscount', 'number', 'Réduction à partir de 7 jours (%)', 'Discount from 7 days (%)', { min: 0 }),
@@ -240,13 +252,13 @@ export function papersOf(v, day = today()) {
   return { insurance: left(v.insuranceUntil), inspection: left(v.inspectionUntil) };
 }
 /** In the app, a vehicle must be insured until it comes back. */
-const inOrder = (v, day) => !!v.insuranceUntil && v.insuranceUntil >= day && (!v.inspectionUntil || v.inspectionUntil >= day);
+const inOrder = (v, day) => !!v.plate && !!v.insuranceUntil && v.insuranceUntil >= day && (!v.inspectionUntil || v.inspectionUntil >= day);
 
 function freeVehicles(store, company, from, to, { except = null } = {}) {
   const { gap } = rentalOf(company);
   const taken = new Set(rentalsOf(store, company.id).filter((s) => s.id !== except && holds(s, from, to, gap)).map((s) => s.vehicleId));
   for (const u of store.list(S('upkeep'), company.id)) if (`${u.from}T00:00` < to && `${addDays(u.to, 1)}T00:00` > from) taken.add(u.vehicleId);
-  return store.list(S('vehicles'), company.id, (v) => !taken.has(v.id) && !outFor(v, from)).sort(byName);
+  return store.list(S('vehicles'), company.id, (v) => !!v.plate && !taken.has(v.id) && !outFor(v, from)).sort(byName);
 }
 function freeDrivers(store, company, from, to, { except = null } = {}) {
   const { gap } = rentalOf(company);
@@ -300,6 +312,7 @@ const noDriver = () => conflict('no_driver', 'Aucun chauffeur n’est libre à c
 function takeVehicle(store, company, { vehicleId, from, to, withDriver, outside, except }) {
   const v = store.find(S('vehicles'), company.id, String(vehicleId || ''));
   if (!v) throw bad({ vehicleId: 'reference' }, 'Choisissez un véhicule', 'Pick a vehicle');
+  if (!v.plate) throw conflict('no_plate', 'Donnez d’abord l’immatriculation de ce véhicule', 'Give the plate of this vehicle first');
   if (!(pricesOf(v, withDriver).day > 0)) throw conflict('not_offered', withDriver ? 'Ce véhicule n’est pas loué avec chauffeur' : 'Ce véhicule est loué avec chauffeur seulement', withDriver ? 'This vehicle is not rented with a driver' : 'This vehicle is only rented with a driver');
   if (outside && !v.outside) throw conflict('city_only', 'Ce véhicule ne sort pas de la ville', 'This vehicle does not leave the city');
   if (!freeVehicles(store, company, from, to, { except }).some((x) => x.id === v.id)) throw notFree();
@@ -851,7 +864,7 @@ function routes(r) {
       if (hit) throw conflict('vehicle_busy', `Une location est prévue avec ce véhicule (${hit.customerName}) : donnez-lui en un autre d’abord`, `A rental is planned with this vehicle (${hit.customerName}): give them another one first`);
     }
     const saved = ctx.store.save(S('vehicles'), { ...v, state, stateNote: text(ctx.body.note, 200), outUntil: until, stateAt: new Date().toISOString() });
-    ctx.log = { action: 'vehicle.state', detail: `${v.name} ${v.plate} · ${state}` };
+    ctx.log = { action: 'vehicle.state', detail: `${[v.name, v.plate].filter(Boolean).join(' ')} · ${state}` };
     return { id: saved.id, state: saved.state, stateNote: saved.stateNote, outUntil: saved.outUntil };
   });
 
@@ -900,7 +913,7 @@ function routes(r) {
       late: fromApp.filter((s) => s.status === 'cancelled' && s.prepay?.status === 'late').map(line),
       bookingsOff: fromApp.filter((s) => s.status === 'cancelled' && s.cancelledByClient && (s.confirmedAt || s.prepay?.declaredAt)).map(line),
       overdue: all.filter((s) => s.status === 'ongoing' && s.to < now()).map((s) => ({ ...line(s), phone: s.phone })),
-      papers: ctx.store.list(S('vehicles'), ctx.company.id).map((v) => ({ id: `${v.id}:${v.insuranceUntil || ''}:${v.inspectionUntil || ''}`, name: `${v.name} ${v.plate}`, ...papersOf(v) })).filter((x) => x.insurance || x.inspection),
+      papers: ctx.store.list(S('vehicles'), ctx.company.id).map((v) => ({ id: `${v.id}:${v.insuranceUntil || ''}:${v.inspectionUntil || ''}`, name: [v.name, v.plate].filter(Boolean).join(' '), ...papersOf(v) })).filter((x) => x.insurance || x.inspection),
       reviews: ctx.can(READ) ? ctx.store.list(S('reviews'), ctx.company.id).slice(-20).map((x) => ({ id: x.id, rating: x.rating, name: x.name })) : [],
     };
   });
@@ -984,7 +997,7 @@ function live(store, company, at = Date.now()) {
   const tables = store.list(S('vehicles'), cid).sort(byName).map((v) => {
     const s = out.get(v.id);
     const due = s ? Math.max(0, dueOf(s)) : 0;
-    return { id: v.id, name: `${v.name} ${v.plate}`, vip: false, state: !s ? 'free' : due && s.to < now() ? 'pay' : 'busy', since: null, waiting: 0, due,
+    return { id: v.id, name: [v.name, v.plate].filter(Boolean).join(' '), vip: false, state: !s ? 'free' : due && s.to < now() ? 'pay' : 'busy', since: null, waiting: 0, due,
       orders: s ? [{ id: s.id, number: s.number, openedAt: s.startedAt, by: s.customerName, open: true, items: s.items.filter((i) => i.status !== 'cancelled').map((i) => ({ name: i.name, qty: i.qty, total: lineGross(i), status: i.status })), ...(s.discountTotal ? { discount: s.discountTotal } : {}), total: s.total, paid: s.paidAmount, due }] : [] };
   });
   return { ...base1, tables, takings: { ...base1.takings, onTables: sum(tables, (x) => x.due) } };
@@ -1002,7 +1015,7 @@ const onApp = (store, company, day = today()) => store.list(S('vehicles'), compa
 function card(store, company, v) {
   const drivers = store.list(S('drivers'), company.id, (d) => d.active).length > 0;
   return {
-    id: v.id, name: v.name, brand: v.brand, model: v.model, year: v.year || null, category: say3(CATEGORIES, v.category), seats: v.seats, gearbox: say3(GEARBOX, v.gearbox), fuel: say3(FUEL, v.fuel), ac: !!v.ac, description: v.description || '', photos: photosOf(company.id, v),
+    id: v.id, name: v.name, brand: v.brand, model: v.model, trim: v.trim || '', color: say3(COLORS, v.color), equipment: (v.equipment || []).map((x) => say3(EQUIPMENT, x)).filter(Boolean), year: v.year || null, category: say3(CATEGORIES, v.category), seats: v.seats, gearbox: say3(GEARBOX, v.gearbox), fuel: say3(FUEL, v.fuel), ac: !!v.ac, description: v.description || '', photos: photosOf(company.id, v),
     priceSelf: v.priceSelf > 0 ? withTax(company, v.priceSelf) : null, priceDriver: v.priceDriver > 0 && drivers ? withTax(company, v.priceDriver) : null,
     weekDiscount: v.weekDiscount || 0, monthDiscount: v.monthDiscount || 0, outside: !!v.outside, outsideFee: v.outside ? withTax(company, v.outsideFee || 0) : 0, deposit: v.deposit || 0, kmPerDay: v.kmPerDay || null, kmExtra: v.kmExtra ? withTax(company, v.kmExtra) : 0,
   };
