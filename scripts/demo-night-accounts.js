@@ -1,10 +1,12 @@
 // Two test venues, made through the API of a running server (like "Le Mbongui"):
-//   « Le Lounge 242 »      lounge bar with a kitchen          +242 06 900 20 01 / Lounge2026!
-//   « VIP Club Brazza »    nightclub (bar only, VIP, bottles)  +242 06 900 30 01 / Club2026!
+//   « Le Lounge 242 »      lounge bar with a kitchen          +242 06 900 20 01
+//   « VIP Club Brazza »    nightclub (bar only, VIP, bottles)  +242 06 900 30 01
+// The password is never written here: PASSWORD=… or, without it, one is drawn for each venue and shown once.
 // Each has its team by name, and a manager's account (same password): +242 06 900 20 02, +242 06 900 30 02.
 // Usage: BASE=http://localhost:3000 node scripts/demo-night-accounts.js   (does nothing for a venue already there)
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -21,9 +23,11 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const day = (d) => { const x = new Date(); x.setDate(x.getDate() + d); return `${x.getFullYear()}-${pad2(x.getMonth() + 1)}-${pad2(x.getDate())}`; };
 const nextDays = (weekdays, count) => { const out = []; for (let d = 0; out.length < count && d < 40; d++) { const x = new Date(); x.setDate(x.getDate() + d); if (weekdays.includes(x.getDay())) out.push(day(d)); } return out; };
 
+const newPassword = (name) => process.env.PASSWORD || `${name}-${randomBytes(6).toString('base64url')}`;
+
 const VENUES = [
   {
-    key: 'lounge', email: 'proprietaire@lounge242.test', phone: '+242 06 900 20 01', managerPhone: '+242 06 900 20 02', password: 'Lounge2026!',
+    key: 'lounge', email: 'proprietaire@lounge242.test', phone: '+242 06 900 20 01', managerPhone: '+242 06 900 20 02', password: newPassword('Lounge'),
     company: { companyName: 'Le Lounge 242', name: 'Rodrigue Massamba', establishmentType: 'lounge' },
     settings: { currency: 'XAF', address: 'Boulevard Denis Sassou Nguesso, Mpila, Brazzaville', phone: '+242 06 642 42 42', kitchen: true, hours: 'Mardi – dimanche, 17h – 2h', description: 'Lounge bar avec cuisine : grillades, cocktails signature, carrés VIP et DJ le week-end.' },
     team: [['Grâce Malonga', 'manager'], ['Christ Nganga', 'cashier'], ['Junior Bakala', 'barman'], ['Merveille Okemba', 'server'], ['Maman Pauline Bouesso', 'cook']],
@@ -43,7 +47,7 @@ const VENUES = [
     events: [[[5], 'After-work du vendredi', 0], [[6], 'Samedi DJ Live', 0]],
   },
   {
-    key: 'club', email: 'proprietaire@vipclub.test', phone: '+242 06 900 30 01', managerPhone: '+242 06 900 30 02', password: 'Club2026!',
+    key: 'club', email: 'proprietaire@vipclub.test', phone: '+242 06 900 30 01', managerPhone: '+242 06 900 30 02', password: newPassword('Club'),
     company: { companyName: 'VIP Club Brazza', name: 'Hervé Tsiba', establishmentType: 'nightclub' },
     settings: { currency: 'XAF', address: 'Avenue de la Paix, Poto-Poto, Brazzaville', phone: '+242 06 777 24 24', hours: 'Jeudi – samedi, 23h – 5h', description: 'Boîte de nuit : DJ résidents, carrés VIP, service bouteilles.' },
     team: [['Grâce Malonga', 'manager'], ['Christ Nganga', 'cashier'], ['Junior Bakala', 'barman'], ['Merveille Okemba', 'server']],
@@ -65,9 +69,9 @@ const VENUES = [
 const NAMES = ['Arsène Mabiala', 'Bénédicte Ngoma', 'Christelle Okemba', 'Dieudonné Loemba', 'Exaucé Bouanga', 'Fortuné Massamba', 'Gloire Nkounkou', 'Joëlle Makosso', 'Kévin Ibara', 'Lydie Moukala', 'Mireille Samba', 'Nadège Tsiba', 'Olivier Kimbembe', 'Patrice Bakékolo', 'Rachel Mavoungou', 'Serge Ngoma', 'Tatiana Loemba', 'Ulrich Samba'];
 
 for (const v of VENUES) {
-  const existing = await call('POST', '/api/auth/login', { email: v.email, password: v.password }).catch(() => null);
-  if (existing) { console.log(`${v.company.companyName} : déjà là (${v.email}).`); continue; }
-  const reg = await call('POST', '/api/auth/register', { ...v.company, email: v.email, phone: v.phone, password: v.password });
+  // Taken phone or e-mail: the venue is there already.
+  const reg = await call('POST', '/api/auth/register', { ...v.company, email: v.email, phone: v.phone, password: v.password }).catch((err) => { if (/ 409 /.test(err.message)) return null; throw err; });
+  if (!reg) { console.log(`${v.company.companyName} : déjà là (${v.phone}).`); continue; }
   const T = reg.token;
   const M = '/api/m/bar';
   await call('PUT', '/api/company', { ...v.settings, mobileMoney: { mtn: { enabled: true, merchant: v.settings.phone, name: v.company.companyName.toUpperCase() }, airtel: { enabled: true, merchant: v.settings.phone.replace('06', '05'), name: v.company.companyName.toUpperCase() } } }, T);

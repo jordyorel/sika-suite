@@ -1,9 +1,11 @@
 // Builds the "Le Mbongui" demo restaurant (Brazzaville): menu with photos, stock, 13 tables,
 // staff accounts, no sales. Usage: npm run demo   (env: DATABASE_URL; stop the server first).
-// Accounts (password Mbongui2026): proprietaire@lembongui.test (+242 06 900 10 01), manager +242 06 900 10 02, rider +242 06 900 10 03
+// The password is never written here: PASSWORD=… or, without it, one is drawn and shown once.
+// Accounts: proprietaire@lembongui.test (+242 06 900 10 01), manager +242 06 900 10 02, rider +242 06 900 10 03
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../src/db.js';
 import { createApp } from '../src/app.js';
@@ -24,7 +26,7 @@ const call = async (m, p, body, token) => {
 };
 const img = (n) => `data:image/${n.endsWith('png') ? 'png' : 'jpeg'};base64,` + fs.readFileSync(`${IMG}/${n}`).toString('base64');
 const photo = (n) => ({ name: `${n}.jpg`, type: 'image/jpeg', data: img(`${n}.jpg`) });
-const PASS = 'Mbongui2026';
+const PASS = process.env.PASSWORD || `Mbongui-${randomBytes(6).toString('base64url')}`;
 
 // Mobile Money (example numbers) and online ordering: takeaway + delivery by the venue's riders.
 const ONLINE = {
@@ -43,7 +45,7 @@ const ONLINE = {
 if (existing) {
   const login = await fetch(`${B}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'proprietaire@lembongui.test', password: PASS }) });
   const tok = (await login.json()).token;
-  if (!tok) console.log('Le Mbongui existe déjà, mais le mot de passe a changé : réglez la commande en ligne à la main (Clients → Commande en ligne).');
+  if (!tok) console.log('Le Mbongui existe déjà, rien n’a été changé. Pour compléter sa commande en ligne : PASSWORD=<mot de passe du propriétaire> npm run demo.');
   else {
     const me = (await call('GET', '/api/company', null, tok));
     const patchOnline = { online: ONLINE.online };
@@ -51,7 +53,7 @@ if (existing) {
     if (me.online?.enabled) delete patchOnline.online;
     if (Object.keys(patchOnline).length) await call('PUT', '/api/company', patchOnline, tok);
     if (!store.getUserByEmail('livreur@lembongui.test') && !store.getUserByPhone(phoneKey(RIDER))) await call('POST', '/api/members', { name: 'Junior Moukoko', phone: RIDER, role: 'driver', password: PASS }, tok);
-    console.log(`Le Mbongui existe déjà : commande en ligne activée (/r/le-mbongui), compte livreur ${RIDER} (mot de passe Mbongui2026).`);
+    console.log(`Le Mbongui existe déjà : commande en ligne activée (/r/le-mbongui), compte livreur ${RIDER} (même mot de passe).`);
   }
   server.close();
   store.close();
@@ -149,7 +151,7 @@ for (const [name, role, phone] of team) {
 // Demo venue: free trial for a year, so it never locks during tests.
 const c = store.getCompany(cid);
 store.saveCompany({ ...c, plan: 'trial', trialEndsAt: new Date(Date.now() + 365 * 864e5).toISOString() });
-console.log('Le Mbongui est prêt. Connexion : +242 06 900 10 01 / Mbongui2026');
+console.log(`Le Mbongui est prêt. Connexion : +242 06 900 10 01 / ${PASS}`);
 console.log(`Autres comptes (même mot de passe) : gérante +242 06 900 10 02, livreur ${RIDER}. Les serveurs utilisent l’écran de service.`);
 await new Promise((r) => server.close(r));
 store.close();

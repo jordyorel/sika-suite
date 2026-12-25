@@ -1,10 +1,11 @@
 // Creates two demo venues with realistic data: a restaurant and a lounge bar.
 // Usage: npm run seed   (env: DATABASE_URL, SEED_EMAIL, SEED_PASSWORD)
+import { randomBytes } from 'node:crypto';
 import { openStore } from './db.js';
 import { hashPassword } from './security.js';
 
-const email = (process.env.SEED_EMAIL || 'franckadams206@gmail.com').toLowerCase();
-const password = process.env.SEED_PASSWORD || 'Demo12345';
+const email = (process.env.SEED_EMAIL || 'demo@sikasuite.test').toLowerCase();
+const password = process.env.SEED_PASSWORD || `Demo-${randomBytes(6).toString('base64url')}`;
 
 const store = openStore();
 if (store.getUserByEmail(email)) {

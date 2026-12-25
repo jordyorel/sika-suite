@@ -19,9 +19,9 @@ npm run seed    # crée deux établissements de démonstration (un restaurant et
 npm start       # http://localhost:3000
 ```
 
-Compte propriétaire de démonstration : `franckadams206@gmail.com` / `Demo12345` (modifiable avec la variable `SEED_EMAIL`)
+Compte propriétaire de démonstration : `demo@sikasuite.test` (modifiable avec la variable `SEED_EMAIL`). Le mot de passe est tiré au hasard et affiché une seule fois par la commande (ou choisi avec `SEED_PASSWORD`)
 (comptes serveur et cuisine de démonstration : même mot de passe, voir `src/seed.js`).
-Lounge bar de démonstration : `lounge.franckadams206@gmail.com` / `Demo12345`.
+Lounge bar de démonstration : `lounge.demo@sikasuite.test`, même mot de passe.
 
 Variables d’environnement :
 
@@ -365,7 +365,7 @@ npm run demo        # crée Le Mbongui (menu avec photos, stock, 13 tables, équ
 npm start
 ```
 
-Connexion : `proprietaire@lembongui.test` / `Mbongui2026` (aussi gerante@, caisse@, serveuse@, serveur@, cuisine@lembongui.test, même mot de passe).
+Connexion : `+242 06 900 10 01`. Le mot de passe est tiré au hasard et affiché à la fin de la commande (ou choisi avec `PASSWORD=…`). Aucun mot de passe ni code n'est écrit dans ce projet.
 Compte équipe Sika (Espace plateforme) : `npm run superadmin -- email motdepasse "Nom"`.
 Pour reprendre une base existante, copier le dossier `data/` d'une autre installation (serveur arrêté).
 
