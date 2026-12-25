@@ -1300,8 +1300,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       }
       // Pictures and libraries are kept a day by the phone. Pages and code are checked each time, and
       // sent again only if they changed (304 otherwise): an update shows at once, at little cost.
+      // "private": without it Cloudflare tells phones to keep them four hours, and an old menu stays
+      // beside new pages ("No screen is open to your role").
       const etag = `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
-      const cache = { 'Cache-Control': /^\/(img|icons|vendor)\//.test(rel) ? 'public, max-age=86400' : 'no-cache', ETag: etag };
+      const cache = { 'Cache-Control': /^\/(img|icons|vendor)\//.test(rel) ? 'public, max-age=86400' : 'private, no-cache', ETag: etag };
       if (String(req.headers['if-none-match'] || '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)) {
         res.writeHead(304, { ...cache, ...SECURITY_HEADERS });
         return res.end();

@@ -2100,7 +2100,7 @@ test('delivery end to end: priced by the server, one order per tap, paid once, o
 test('page files: sent again only when they changed, pictures kept by the phone', async () => {
   const first = await fetch(`${base}/js/app.js`);
   await first.text();
-  assert.equal(first.headers.get('cache-control'), 'no-cache');
+  assert.equal(first.headers.get('cache-control'), 'private, no-cache');
   const again = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': first.headers.get('etag') } });
   assert.deepEqual([again.status, (await again.text()).length], [304, 0]);
   const other = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': '"old"' } });
