@@ -992,8 +992,8 @@ function live(store, company, at = Date.now()) {
 
 // ---------- the Sika app -------------------------------------------------------------------------
 const waysOf = (c) => Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled).map(([k]) => k);
-/** Is this company in the app (`shown`: to whoever asks, a test venue only with the test code)? Checked by the Sika team, paid by mobile money, booking part of its offer. */
-export const inApp = (c, shown = c.appVisible !== false) => hasFeature(c, id) && hasFeature(c, 'reservations') && shown && !!c.rentalVerified && waysOf(c).length > 0;
+/** Is this company in the app (`shown`: to whoever asks, a test venue only with the test code)? Checked by the Sika team, paid by mobile money, a number to call (it is how a paid rental is cancelled), booking part of its offer. */
+export const inApp = (c, shown = c.appVisible !== false) => hasFeature(c, id) && hasFeature(c, 'reservations') && shown && !!c.rentalVerified && !!c.phone && waysOf(c).length > 0;
 const photosOf = (cid, v) => ['photo', 'photo2', 'photo3'].filter((k) => v[k]?.data).map((k, i) => `${pub}/${cid}/image/vehicle/${v.id}.${i + 1}?v=${encodeURIComponent(v.updatedAt || '')}`);
 const withTax = (company, price) => round2(price * (1 + (company.taxRate || 0) / 100));
 const onApp = (store, company, day = today()) => store.list(S('vehicles'), company.id, (v) => v.onApp && inOrder(v, day));
@@ -1039,7 +1039,7 @@ function clientView(store, company, s) {
   const v = store.find(S('vehicles'), company.id, s.vehicleId);
   const sure = ['confirmed', 'ongoing', 'returned', 'paid'].includes(s.status);
   return {
-    number: s.number, status: s.status === 'paid' ? 'done' : s.status, name: s.customerName, vehicle: s.vehicleName, photo: v ? photosOf(company.id, v)[0] || null : null, plate: sure ? s.plate : '',
+    number: s.number, phone: company.phone || '', status: s.status === 'paid' ? 'done' : s.status, name: s.customerName, vehicle: s.vehicleName, photo: v ? photosOf(company.id, v)[0] || null : null, plate: sure ? s.plate : '',
     from: s.from, to: s.to, days: s.days, withDriver: s.withDriver, driver: sure && s.driverId ? { name: s.driverName, phone: s.driverPhone } : null, outside: !!s.outside, destination: s.destination || '',
     lines: s.items.filter((i) => i.status !== 'cancelled').map((i) => ({ name: i.name, qty: i.qty, unitPrice: i.unitPrice, total: lineGross(i) })), total: s.total, paid: s.paidAmount || 0,
     deposit: s.deposit ? { amount: s.deposit.amount, status: s.deposit.status, kept: s.deposit.kept, reason: s.deposit.reason || '' } : { amount: s.depositDue, status: 'due', kept: 0, reason: '' },

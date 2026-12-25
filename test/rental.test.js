@@ -13,10 +13,10 @@ let server;
 let base;
 let store;
 let team;
-const call = async (method, path, { token, body, ip } = {}) => {
+const call = async (method, path, { token, body, ip, code } = {}) => {
   const res = await fetch(base + path, {
     method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'x-forwarded-for': ip } : {}) },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'x-forwarded-for': ip } : {}), ...(code ? { 'x-sika-test': code } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -41,6 +41,7 @@ async function company({ verified = true, momo = true, taxRate = 0 } = {}) {
   await call('POST', '/api/auth/password', { token, body: { password: 'Password456' } });
   if (taxRate) await call('PUT', '/api/company', { token, body: { taxRate } });
   if (momo) assert.equal((await call('PUT', '/api/company', { token, body: { mobileMoney: { mtn: { enabled: true, merchant: '000222', name: 'LOUEUR TEST' } } } })).status, 200);
+  assert.equal((await call('PUT', '/api/company', { token, body: { phone: '06 700 00 11' } })).status, 200);
   if (verified) assert.equal((await call('PUT', `/api/platform/companies/${cid}/rental-verified`, { token: team, body: { verified: true } })).status, 200);
   const make = async (coll, body) => { const r = await call('POST', `${m}/${coll}`, { token, body }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };
   const rav4 = await make('vehicles', { brand: 'Toyota', model: 'RAV4', plate: '123 ab 4', category: 'suv', seats: 5, priceSelf: 50000, priceDriver: 70000, weekDiscount: 10, monthDiscount: 20, outside: true, outsideFee: 15000, deposit: 200000, kmPerDay: 200, kmExtra: 150, mileage: 42000, insuranceUntil: day(300), onApp: true });
@@ -59,7 +60,7 @@ const handover = { documentKind: 'id', documentNumber: 'CG-1234', licenceNumber:
 
 before(async () => {
   store = testStore();
-  server = http.createServer(createApp({ store, publicDir: new URL('../public', import.meta.url).pathname, superAdmins: ['equipe@test.io'] }));
+  server = http.createServer(createApp({ store, testCode: 'ESSAI-1234-ABCD', publicDir: new URL('../public', import.meta.url).pathname, superAdmins: ['equipe@test.io'] }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
   const reg = await call('POST', '/api/auth/register', { ip: '10.5.0.1', body: { companyName: 'Sika', name: 'Équipe', email: 'equipe@test.io', password: 'Password123', establishmentType: 'bar' } });
@@ -261,6 +262,20 @@ test('Rental: only companies checked by the Sika team are in the app', async () 
   assert.equal((await call('PUT', `/api/platform/companies/${c.cid}/rental-verified`, { token: c.token, body: { verified: true } })).status, 403);
   const poor = await company({ momo: false });
   assert.equal((await ask(poor)).status, 403, 'nothing can be paid in advance without a merchant number');
+  const silent = await company();
+  await call('PUT', '/api/company', { token: silent.token, body: { phone: '' } });
+  assert.equal((await ask(silent)).status, 403, 'nobody books where nobody can be called');
+});
+
+test('Rental: a hidden test company shows and books only with the test code of the app', async () => {
+  const c = await company();
+  const own = store.getCompany(c.cid);
+  store.saveCompany({ ...own, appVisible: false, testVenue: true });
+  const seen = async (code) => (await call('GET', '/api/public/rentals', { code })).body.vehicles.filter((v) => v.company.companyId === c.cid).length;
+  assert.deepEqual([await seen(), await seen('ESSAI1234ABCD')], [0, 2]);
+  assert.equal((await ask(c)).status, 403);
+  const body = { clientKey: key(), customer: { name: 'Merveille', phone: '06 611 11 11' }, from: at(10), to: at(12), vehicleId: c.rav4.id, pay: 'mtn' };
+  assert.equal((await call('POST', `${c.pub}/book`, { code: 'ESSAI1234ABCD', body })).status, 201);
 });
 
 test('Rental: a driver with an account sees their own runs, without the money', async () => {
