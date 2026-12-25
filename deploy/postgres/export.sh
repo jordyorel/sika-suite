@@ -1,6 +1,7 @@
 #!/bin/sh
 # A clean copy of the database, to put online: without sign-in sessions, phone notification
-# subscriptions (tied to the old address) and the visitors' private demo copies. The database itself
+# subscriptions (tied to the old address), the QR code address written on this computer (the site's own is used
+# instead) and the visitors' private demo copies. The database itself
 # is only read. Runs inside the postgres container of compose.yml: scripts/db.sh export > copie.dump
 set -eu
 export PGUSER="$POSTGRES_USER" PGDATABASE=postgres
@@ -13,6 +14,7 @@ pg_restore --no-owner --exit-on-error -d "$TMP" --clean --if-exists /tmp/full.du
 psql -q -v ON_ERROR_STOP=1 -d "$TMP" >&2 <<'S'
 DELETE FROM docs WHERE company_id IN (SELECT id FROM docs WHERE kind = 'company' AND data->>'demo' = 'true' AND data->>'sandbox' IS NOT NULL);
 DELETE FROM docs WHERE kind = 'session' OR collection = 'push_subs';
+UPDATE docs SET data = (data::jsonb - 'publicUrl')::json WHERE kind = 'company' AND data->>'publicUrl' <> '';
 S
 psql -At -d "$TMP" >&2 <<'S'
 SELECT '  ' || (c.data->>'name') || ' : ' || (SELECT count(*) FROM docs d WHERE d.company_id = c.id) || ' éléments'
