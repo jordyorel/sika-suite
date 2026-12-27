@@ -30,8 +30,10 @@ const DEFAULT_SETTINGS = {
     bank: { enabled: false, bank: '', holder: '', account: '', swift: '' },
     cash: { enabled: true, instructions: 'Réglez en espèces auprès de l’équipe Sika contre un reçu.' },
   },
-  contact: { phone: '', email: '', whatsapp: '' },
+  contact: { phone: '', email: '', whatsapp: '', whatsapp2: '' }, // whatsapp2: a second number, not required
   provider: 'manual',
+  // Who opens an account: 'request' (the Sika team, after a word on WhatsApp) or 'open' (anyone, on the site).
+  signup: 'request',
 };
 
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -61,8 +63,9 @@ export function savePlatformSettings(store, input) {
       },
       cash: { enabled: !!(b.payment?.cash?.enabled ?? cur.payment.cash.enabled), instructions: str(b.payment?.cash?.instructions ?? cur.payment.cash.instructions, 500) },
     },
-    contact: { phone: str(b.contact?.phone ?? cur.contact.phone, 30), email: str(b.contact?.email ?? cur.contact.email, 120), whatsapp: str(b.contact?.whatsapp ?? cur.contact.whatsapp, 30) },
+    contact: { phone: str(b.contact?.phone ?? cur.contact.phone, 30), email: str(b.contact?.email ?? cur.contact.email, 120), whatsapp: str(b.contact?.whatsapp ?? cur.contact.whatsapp, 30), whatsapp2: str(b.contact?.whatsapp2 ?? cur.contact.whatsapp2, 30) },
     provider: PROVIDERS[b.provider]?.active ? b.provider : 'manual',
+    signup: ['request', 'open'].includes(b.signup) ? b.signup : cur.signup,
   };
   return store.save(SETTINGS, next);
 }

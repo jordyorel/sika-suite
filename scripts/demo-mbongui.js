@@ -17,7 +17,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const IMG = path.join(root, 'scripts', 'demo-img');
 const store = openStore();
 const existing = !!store.getUserByEmail('proprietaire@lembongui.test');
-const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public') }));
+const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public'), openSignup: true }));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const B = `http://127.0.0.1:${server.address().port}`;
 const call = async (m, p, body, token) => {

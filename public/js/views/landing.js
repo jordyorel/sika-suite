@@ -1,5 +1,6 @@
 // Public landing page: value proposition, the kinds of venues served, calls to action.
 import { t, state, get, post, setToken } from '../core.js';
+import { secondNumber, signupLink } from '../signup.js';
 import { h, icon, clear, toast, carousel, sikaBrand } from '../ui.js';
 
 const FEATURES = [
@@ -66,7 +67,7 @@ export function renderLanding(root, { changeLang, go }) {
     link('demo', t('Démo', 'Demo')),
     h('div', { class: 'nav-menu-actions' },
       h('a', { class: 'btn btn-ghost', href: '#/login' }, t('Se connecter', 'Sign in')),
-      h('a', { class: 'btn btn-primary', href: '#/register' }, t('Créer un compte', 'Create an account'))));
+      signupLink({ class: 'btn btn-primary' })));
   const burger = h('button', {
     class: 'icon-btn nav-burger', type: 'button', 'aria-label': t('Menu', 'Menu'), 'aria-expanded': 'false', 'aria-controls': 'landing-menu',
     onclick: () => { const open = !menu.classList.contains('open'); menu.classList.toggle('open', open); burger.setAttribute('aria-expanded', String(open)); },
@@ -78,7 +79,7 @@ export function renderLanding(root, { changeLang, go }) {
       h('div', { class: 'nav-actions' },
         langPick,
         h('a', { class: 'btn btn-ghost only-wide', href: '#/login' }, t('Se connecter', 'Sign in')),
-        h('a', { class: 'btn btn-primary only-wide', href: '#/register' }, t('Créer un compte', 'Create an account')),
+        signupLink({ class: 'btn btn-primary only-wide' }),
         burger)));
 
   // ---- hero ----
@@ -90,7 +91,7 @@ export function renderLanding(root, { changeLang, go }) {
           'Restaurant, bar ou boîte de nuit, Sika Suite centralise vos opérations, vos équipes et vos finances dans un seul espace.',
           'Restaurant, bar or nightclub: Sika Suite brings your operations, your teams and your finances together in one place.')),
         h('div', { class: 'hero-cta' },
-          h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, t('Créer un compte', 'Create an account')),
+          h('div', { class: 'signup-ways' }, signupLink({ class: 'btn btn-primary btn-lg' }), secondNumber()),
           toDemo('btn btn-lg btn-outline', icon('play'), t('Voir la démo', 'See the demo'))),
         h('div', { class: 'hero-trust' },
           h('span', {}, icon('badgeCheck'), t('Sans engagement', 'No commitment')),
@@ -229,10 +230,9 @@ export function renderLanding(root, { changeLang, go }) {
     h('div', { class: 'wrap' },
       h('div', { class: 'cta' },
         h('h2', {}, t('Prêt à passer à SIKA SUITE ?', 'Ready to switch to SIKA SUITE?')),
-        h('p', {}, t('Créez votre espace en deux minutes, invitez votre équipe et commencez à encaisser aujourd’hui.',
-          'Create your workspace in two minutes, invite your team and start collecting today.')),
+        h('p', {}, t('Votre espace, votre équipe et votre caisse au même endroit.', 'Your workspace, your team and your cashier in one place.')),
         h('div', { class: 'hero-cta', style: { justifyContent: 'center' } },
-          h('a', { class: 'btn btn-primary btn-lg', href: '#/register', style: { background: '#fff', color: '#4c1d95' } }, t('Créer un compte', 'Create an account')),
+          h('div', { class: 'signup-ways' }, signupLink({ class: 'btn btn-primary btn-lg', style: { background: '#fff', color: '#4c1d95' } }), secondNumber()),
           h('a', { class: 'btn btn-ghost btn-lg', href: '#/login' }, t('J’ai déjà un compte', 'I already have an account')),
           toDemo('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
 

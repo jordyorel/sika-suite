@@ -14,6 +14,7 @@ import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
 import { hotelPage, HOTEL_PAGES } from './views/hotel.js';
 import { rentalPage, RENTAL_PAGES } from './views/rental.js';
 import { videosPage } from './views/videos.js';
+import { signupLink } from './signup.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
 import { settingsPage } from './views/admin.js';
 import { supervisionPage } from './views/supervision.js';
@@ -397,7 +398,7 @@ function demoBanner() {
     h('label', { class: 'demo-as' }, h('small', {}, t('Voir comme', 'See as')), roles),
     share,
     restart,
-    h('a', { class: 'demo-signup', href: '#/register', onclick: leave('/register') }, t('Créer mon compte', 'Create my account')),
+    signupLink({ class: 'demo-signup' }, { open: t('Créer mon compte', 'Create my account'), onLeave: leave('/register') }),
     h('a', { href: '#/', onclick: leave('/') }, t('Quitter', 'Leave')));
 }
 

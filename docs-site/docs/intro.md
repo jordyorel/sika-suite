@@ -23,7 +23,7 @@ Suivez le [guide de démarrage](/guide-demarrage) : en une heure environ, votre 
 
 ## Les types d'établissement
 
-À l'inscription, vous choisissez votre type. Il décide des écrans proposés. Vous pouvez le changer plus tard dans **Mon établissement**.
+À la création du compte, votre type est choisi avec vous. Il décide des écrans proposés. Vous pouvez le changer plus tard dans **Mon établissement**.
 
 | Type | Ce qui change |
 | --- | --- |

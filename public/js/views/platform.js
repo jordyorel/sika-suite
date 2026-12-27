@@ -175,7 +175,7 @@ export async function platformPage({ content, query }) {
   const tab = query.tab || 'overview';
   const TABS = {
     overview: t('Tableau de bord', 'Dashboard'), approvals: t('À valider', 'To approve'), venues: t('Clients', 'Clients'), renewals: t('Échéances & relances', 'Renewals & reminders'),
-    invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), videos: t('Vidéos', 'Videos'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
+    invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), videos: t('Vidéos', 'Videos'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Réglages', 'Settings'),
   };
   const out = h('div', { class: 'stack' }, loading());
   const counts = Object.fromEntries(['approvals', 'videos'].map((k) => [k, h('span', { class: 'count-badge', hidden: true })]));
@@ -249,8 +249,8 @@ export async function platformPage({ content, query }) {
     const planTotal = Math.max(1, Object.values(o.byPlan).reduce((a, b) => a + b, 0));
     const planColors = { trial: '#a78bfa', essentiel: '#0ea5e9', pro: '#7c3aed', premium: '#f59e0b' };
     clear(out).append(
-      o.pricesSet ? null : h('div', { class: 'notice' }, icon('bell'), h('span', {}, t('Les tarifs ne sont pas encore fixés : le revenu mensuel récurrent restera à 0 tant qu’ils ne sont pas renseignés dans « Tarifs & moyens de paiement ».',
-        'Prices are not set yet: monthly recurring revenue stays at 0 until they are filled in under “Prices & payment details”.'))),
+      o.pricesSet ? null : h('div', { class: 'notice' }, icon('bell'), h('span', {}, t('Les tarifs ne sont pas encore fixés : le revenu mensuel récurrent restera à 0 tant qu’ils ne sont pas renseignés dans « Réglages ».',
+        'Prices are not set yet: monthly recurring revenue stays at 0 until they are filled in under “Settings”.'))),
       h('div', { class: 'kpis kpis-4' },
         kpi({ label: t('Revenu mensuel récurrent', 'Monthly recurring revenue'), value: money(k.mrr), iconName: 'wallet' }),
         kpi({ label: t('Encaissé ce mois', 'Collected this month'), value: money(k.revenueThisMonth), iconName: 'cash' }),
@@ -697,8 +697,26 @@ export async function platformPage({ content, query }) {
       bankOn: chk(s.payment.bank.enabled), bank: inp(s.payment.bank.bank, t('Banque', 'Bank')), holder: inp(s.payment.bank.holder, t('Titulaire', 'Holder')),
       account: inp(s.payment.bank.account, t('RIB / IBAN', 'Account / IBAN')), swift: inp(s.payment.bank.swift, 'SWIFT'),
       cashOn: chk(s.payment.cash.enabled), cash: h('textarea', { rows: 2 }, s.payment.cash.instructions || ''),
-      phone: inp(s.contact.phone, t('Téléphone', 'Phone')), whatsapp: inp(s.contact.whatsapp, 'WhatsApp'), email: inp(s.contact.email, 'E-mail'),
+      phone: inp(s.contact.phone, t('Téléphone', 'Phone')), email: inp(s.contact.email, 'E-mail'),
+      signup: h('select', {}, h('option', { value: 'request', selected: s.signup !== 'open' }, t('Sur demande', 'On request')), h('option', { value: 'open', selected: s.signup === 'open' }, t('Ouvertes', 'Open'))),
     };
+    const [whatsapp, whatsapp2] = [s.contact.whatsapp, s.contact.whatsapp2].map((number) => {
+      const field = phoneInput(number);
+      if (!field.input.value) field.input.value = number; // written before country codes were asked
+      return field;
+    });
+    const signupNote = h('p', { class: 'small muted', style: { margin: 0 } });
+    const explain = () => {
+      const lost = f.signup.value === 'request' && !whatsapp.value() && !whatsapp2.value();
+      signupNote.className = lost ? 'alert' : 'small muted';
+      signupNote.style.margin = 0;
+      signupNote.textContent = lost ? t('Aucun numéro WhatsApp : les visiteurs ne peuvent pas vous écrire depuis le site. Ajoutez-le ci-dessous.', 'No WhatsApp number: visitors cannot write to you from the site. Add it below.')
+        : f.signup.value === 'open' ? t('Tout le monde peut créer un compte sur le site.', 'Anyone can create an account on the site.')
+          : t('Le site propose de vous écrire sur WhatsApp. Vous créez le compte avec « Nouveau client ».', 'The site offers to write to you on WhatsApp. You create the account with “New client”.');
+    };
+    f.signup.addEventListener('change', explain);
+    for (const field of [whatsapp, whatsapp2]) field.input.addEventListener('input', explain);
+    explain();
     const row = (title, on, ...fields) => h('div', { class: 'card stack' }, h('label', { class: 'check' }, on, h('b', {}, title)), h('div', { class: 'form-row' }, ...fields));
     const save = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
       try {
@@ -711,18 +729,22 @@ export async function platformPage({ content, query }) {
             bank: { enabled: f.bankOn.checked, bank: f.bank.value, holder: f.holder.value, account: f.account.value, swift: f.swift.value },
             cash: { enabled: f.cashOn.checked, instructions: f.cash.value },
           },
-          contact: { phone: f.phone.value, whatsapp: f.whatsapp.value, email: f.email.value },
+          contact: { phone: f.phone.value, whatsapp: whatsapp.value(), whatsapp2: whatsapp2.value(), email: f.email.value },
+          signup: f.signup.value,
         });
-        toast(t('Réglages enregistrés : les établissements voient ces informations dans « Mon abonnement ».', 'Settings saved: venues see them in “My subscription”.'));
+        toast(t('Réglages enregistrés', 'Settings saved'));
       } catch (err) { toastError(err); }
     } }, t('Enregistrer', 'Save'));
     clear(out).append(
+      h('div', { class: 'card stack' }, h('b', {}, t('Inscriptions', 'Sign-ups')), f.signup, signupNote),
       h('div', { class: 'card stack' }, h('b', {}, t('Tarifs mensuels (vide = « tarif à venir »)', 'Monthly prices (empty = “price to come”)')), h('div', { class: 'form-row' }, h('label', {}, t('Devise', 'Currency'), f.currency), h('label', {}, 'Essentiel', f.essentiel), h('label', {}, 'Pro', f.pro), h('label', {}, 'Premium', f.premium))),
       row('MTN Mobile Money', f.mtnOn, f.mtnNum, f.mtnName),
       row('Airtel Money', f.airOn, f.airNum, f.airName),
       row(t('Virement bancaire', 'Bank transfer'), f.bankOn, f.bank, f.holder, f.account, f.swift),
       row(t('Espèces', 'Cash'), f.cashOn, f.cash),
-      h('div', { class: 'card stack' }, h('b', {}, t('Contact affiché aux établissements', 'Contact shown to venues')), h('div', { class: 'form-row' }, f.phone, f.whatsapp, f.email)),
+      h('div', { class: 'card stack' }, h('b', {}, t('Contact affiché aux établissements', 'Contact shown to venues')), h('div', { class: 'form-row' }, f.phone, f.email),
+        h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('WhatsApp (affiché aussi sur le site)', 'WhatsApp (also shown on the site)')), whatsapp.node),
+        h('div', { class: 'field' }, h('span', { class: 'lbl' }, t('Second WhatsApp (facultatif)', 'Second WhatsApp (optional)')), whatsapp2.node)),
       h('div', { class: 'card stack' }, h('b', {}, t('Paiement en ligne', 'Online payment')),
         h('p', { class: 'muted small' }, t('Pas encore branché. Emplacement prévu pour un agrégateur (SasPay ou autre) : il validera les paiements automatiquement, comme vous le faites ici à la main.',
           'Not connected yet. Slot ready for an aggregator (SasPay or another): it will confirm payments automatically, as you do here by hand.')),

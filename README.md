@@ -357,6 +357,12 @@ Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` o
 - **Échéances & relances** : échus, paiements attendus, essais finissant sous 7 jours, abonnements finissant sous 15 jours. « Relancer » prépare le message (référence, moyens de paiement, tarif) et l'ouvre dans WhatsApp, SMS ou e-mail ; la relance est notée. L'envoi automatique pourra être branché plus tard.
 - Code : `src/platform.js` (API), `public/js/views/platform.js` (écrans).
 
+### Inscriptions sur demande
+
+**Espace plateforme › Réglages › Inscriptions** : « Sur demande » (par défaut) ou « Ouvertes ». Sur demande, `POST /api/auth/register` répond 403 (`signup_on_request`) et le site propose d'écrire à l'équipe sur WhatsApp ; l'équipe crée le compte avec « Nouveau client ». Les deux numéros WhatsApp se règlent au même endroit ; `GET /api/public/signup` ne donne qu'eux et l'état des inscriptions. Restent possibles : la démo, les membres ajoutés par un propriétaire, un second établissement (il attend la validation), la connexion.
+
+Les scripts `demo-hotel.js` et `demo-night-accounts.js` s'inscrivent sur un serveur qui tourne : passez-le d'abord sur « Ouvertes ».
+
 ### Validation des nouveaux établissements
 
 Un établissement qui s'inscrit lui-même (ou qu'un propriétaire ajoute dans « Mes établissements ») reste hors de l'appli SIKA jusqu'à ce que l'équipe dise oui : **Espace plateforme › À valider**, « Valider » ou « Refuser » avec un motif facultatif lu par le propriétaire. La fiche d'un client permet aussi de « Masquer de l'app » un établissement déjà visible, puis de le revalider.

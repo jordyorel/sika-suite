@@ -203,7 +203,7 @@ export function clientIp(req) {
  */
 const siteAddress = (v) => String(v || '').trim().replace(/[?#].*$/, '').replace(/\/(r|t)(\/.*)?$/, '').replace(/\/+$/, '');
 
-export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo(), mediaDir = path.resolve('data/videos'), convert }) {
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo(), mediaDir = path.resolve('data/videos'), convert, openSignup = false }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
@@ -290,7 +290,17 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return { company, user };
   };
 
+  // Before the launch, only the Sika team opens accounts (its setting, src/billing.js). `openSignup`: our own scripts.
+  const signupOpen = () => openSignup || platformSettings(store).signup === 'open';
+  const ownAccount = (fr, en) => (signupOpen() ? [`Créez votre compte gratuit pour ${fr}.`, `Create your free account to ${en}.`] : [`Contactez l’équipe SIKA pour ${fr}.`, `Contact the SIKA team to ${en}.`]);
+  // Visitors get the WhatsApp numbers of the team and nothing else of its settings.
+  router.add('GET', '/api/public/signup', () => {
+    const { whatsapp, whatsapp2 } = platformSettings(store).contact;
+    return { open: signupOpen(), whatsapp: [...new Set([whatsapp, whatsapp2].map(accountPhone).filter(Boolean))] };
+  }, { public: true });
+
   router.add('POST', '/api/auth/register', (ctx) => {
+    if (!signupOpen()) throw new HttpError(403, 'signup_on_request', 'Les inscriptions se font sur demande : contactez l’équipe SIKA / Sign-ups are on request: contact the SIKA team');
     if (!limits.register(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives / Too many attempts');
     const b = ctx.body || {};
     const { company, user } = createVenue({ ...b, trialDays: TRIAL_DAYS });
@@ -800,7 +810,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('PUT', '/api/platform/settings', (ctx) => {
     needSuper(ctx);
     const saved = savePlatformSettings(store, ctx.body);
-    ctx.log = { action: 'platform.settings', detail: 'paiement / tarifs' };
+    ctx.log = { action: 'platform.settings', detail: `paiement / tarifs · inscriptions ${saved.signup === 'open' ? 'ouvertes' : 'sur demande'}` };
     return { ...saved, providers: PROVIDERS };
   });
 
@@ -1259,10 +1269,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     // apart from what would reach the outside world or the Sika team.
     if (isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD') {
       const why = sandboxBlocked(req.method, pathname);
-      if (why) throw new HttpError(403, 'demo_unavailable', `Démo : ${why.fr}. Créez votre compte gratuit pour le faire avec votre établissement. / Demo: ${why.en}. Create your free account to do it with your venue.`);
+      if (why) throw new HttpError(403, 'demo_unavailable', `Démo : ${why.fr}. ${ownAccount('le faire avec votre établissement', 'do it with your venue')[0]} / Demo: ${why.en}. ${ownAccount('le faire avec votre établissement', 'do it with your venue')[1]}`);
     }
     if (ctx.company.demo && !isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/auth/logout') {
-      throw new HttpError(403, 'demo_readonly', 'Mode démo : rien n’est enregistré. Créez votre compte gratuit pour essayer avec votre établissement. / Demo mode: nothing is saved. Create your free account to try with your venue.');
+      throw new HttpError(403, 'demo_readonly', `Mode démo : rien n’est enregistré. ${ownAccount('essayer avec votre établissement', 'try with your venue')[0]} / Demo mode: nothing is saved. ${ownAccount('essayer avec votre établissement', 'try with your venue')[1]}`);
     }
     const allowed = pathname === '/api/auth/logout' || pathname === '/api/auth/password' || pathname.startsWith('/api/subscription') || (pathname.startsWith('/api/platform/') && isSuperAdmin(user));
     if (req.method !== 'GET' && req.method !== 'HEAD' && !allowed && trialExpired(ctx.company)) {

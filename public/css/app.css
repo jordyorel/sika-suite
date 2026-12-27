@@ -5383,3 +5383,13 @@ body:has(.qr-page.qr-dark) .toast, body:has(.qr-page.qr-dark) .toast.err, body:h
   .pf-tabs .segmented { display: flex; flex-wrap: wrap; overflow: visible; }
   .pf-tabs .segmented > .seg { flex: 0 0 auto; min-height: 40px; padding-inline: .7rem; }
 }
+
+/* The second WhatsApp number of the team, under the main button (signup.js). */
+.signup-second { margin: .7rem 0 0; font-size: .92rem; color: var(--muted); }
+.signup-second a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+.cta .signup-second { color: rgba(255, 255, 255, .85); }
+.auth-box .signup-second { text-align: center; }
+.signup-ways { display: flex; flex-direction: column; align-items: center; }
+.signup-ways .signup-second { margin-top: .55rem; }
+.hero-cta:has(.signup-ways) { align-items: flex-start; }
+@media (max-width: 700px) { .hero-cta:has(.signup-ways) { flex-direction: column; align-items: center; } }
