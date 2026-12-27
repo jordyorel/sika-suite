@@ -88,6 +88,18 @@ export function readJson(req, limit = 6 * 1024 * 1024) {
   });
 }
 
+/** The body as it came (a piece of a video), up to `limit` bytes. */
+export async function readRaw(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw new HttpError(413, 'payload_too_large', 'Requête trop volumineuse / Payload too large');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Tiny router supporting :param segments. */
 export class Router {
   constructor() { this.routes = []; }

@@ -9,11 +9,12 @@ import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js
 import { registerAdRoutes } from './ads.js';
 import { followedOrders } from './guest-push.js';
 import { registerDirectoryRoutes } from './directory.js';
+import { registerVideoRoutes } from './videos.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { HttpError, Reply, RawReply, StreamReply, Router, readJson, sendError, sendJson, sendRaw, decodeImage } from './http.js';
+import { HttpError, Reply, RawReply, StreamReply, Router, readJson, readRaw, sendError, sendJson, sendRaw, decodeImage } from './http.js';
 import { hashPassword, verifyPassword, newToken, sha256, newId, rateLimiter, SECURITY_HEADERS } from './security.js';
 import { ROLES, permsFor, can } from './roles.js';
 import { vapidKeys, subscribe, unsubscribe, subscriptionsOf, anySubscriber, notify } from './push.js';
@@ -200,7 +201,7 @@ export function clientIp(req) {
  */
 const siteAddress = (v) => String(v || '').trim().replace(/[?#].*$/, '').replace(/\/(r|t)(\/.*)?$/, '').replace(/\/+$/, '');
 
-export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo() }) {
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo(), mediaDir = path.resolve('data/videos'), convert }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
@@ -776,6 +777,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   registerAdRoutes(router, { store, needSuper });
   // The venues, their nights and their dishes, as the Sika app for guests (Expo) lists them.
   registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
+  const videos = registerVideoRoutes(router, { store, needSuper, enabledModules, blocked: trialExpired, dir: mediaDir, origin: () => (typeof publicUrl === 'function' ? publicUrl() : publicUrl), ...(convert ? { convert } : {}) });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {
@@ -1332,6 +1334,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     for (const c of store.listCompanies()) if (hasFeature(c, 'delivery')) enabledModules(c)[0]?.callRiders?.(store, c);
     watchVenues();
   };
+  handle.videosReady = videos.idle;
   return handle;
   async function handle(req, res) {
     try {
@@ -1342,6 +1345,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Short address shared by the venue: /r/le-mbongui opens its public page.
         const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
         if (short) { res.writeHead(302, { Location: `/#/r/${short[1].toLowerCase()}`, ...SECURITY_HEADERS }); return res.end(); }
+        // A video shared from the Sika app (src/videos.js).
+        const video = /^\/v\/([0-9a-f-]{36})\/?$/.exec(pathname);
+        if (video) {
+          const { status, html } = videos.page(video[1], req);
+          res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'private, no-cache', ...SECURITY_HEADERS });
+          return res.end(req.method === 'HEAD' ? undefined : html);
+        }
         // Table QR codes carry a plain path (no "#"): some pages in between (link warnings, scanner
         // apps) drop what follows "#", and the guest would land on the home page instead of the menu.
         const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
@@ -1396,7 +1406,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         },
       };
       if (!route.opts.public) authenticate(req, ctx);
-      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') ctx.body = await readJson(req);
+      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') ctx.body = await (route.opts.raw ? readRaw(req, route.opts.raw) : readJson(req));
 
       // Module routes are only reachable when the module is enabled for the company.
       const routeMod = params.mod || (pathname.match(/^\/api\/m\/([^/]+)\//) || [])[1];
@@ -1411,7 +1421,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const status = result instanceof Reply ? result.status : 200;
       const body = result instanceof Reply ? result.body : result;
 
-      if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public) {
+      if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public && !ctx.quiet) {
         store.audit({
           companyId: ctx.user.companyId, userId: (ctx.staff || ctx.user).id, userName: (ctx.staff || ctx.user).name, role: (ctx.staff || ctx.user).role,
           ...(ctx.staff ? { screen: ctx.user.name } : {}),

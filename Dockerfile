@@ -1,5 +1,7 @@
 # Sika Suite, production image. One npm dependency: the PostgreSQL driver.
 FROM node:22-slim
+# ffmpeg prepares the venues' short videos (src/videos.js).
+RUN apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force

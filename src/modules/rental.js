@@ -1009,7 +1009,7 @@ const waysOf = (c) => Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabl
 export const inApp = (c, shown = c.appVisible !== false) => hasFeature(c, id) && hasFeature(c, 'reservations') && shown && !!c.rentalVerified && !!c.phone && waysOf(c).length > 0;
 const photosOf = (cid, v) => ['photo', 'photo2', 'photo3'].filter((k) => v[k]?.data).map((k, i) => `${pub}/${cid}/image/vehicle/${v.id}.${i + 1}?v=${encodeURIComponent(v.updatedAt || '')}`);
 const withTax = (company, price) => round2(price * (1 + (company.taxRate || 0) / 100));
-const onApp = (store, company, day = today()) => store.list(S('vehicles'), company.id, (v) => v.onApp && inOrder(v, day));
+export const onApp = (store, company, day = today()) => store.list(S('vehicles'), company.id, (v) => v.onApp && inOrder(v, day));
 
 /** One vehicle as the clients see it. The plate is given once it is theirs. */
 function card(store, company, v) {

@@ -362,6 +362,8 @@ Les nouveautés commencent dans les établissements test. Dans la fiche d'un cli
 
 Un établissement test peut être masqué au public (« Afficher l'établissement dans l'appli Sika » : non). L'appli SIKA le montre encore aux téléphones où le code de test du serveur a été tapé (`SIKA_TEST_CODE`).
 
+Vidéos courtes (Clients › Vidéos) : 30 secondes au plus, validées par l'équipe Sika (Espace plateforme › Vidéos), puis montrées dans « Découvrir » de l'appli. Le serveur les prépare avec `ffmpeg` (sur un Mac : `brew install ffmpeg`) et les range dans `SIKA_MEDIA_DIR` (`data/videos` par défaut).
+
 1. Dans `src/plans.js`, écrire la nouveauté dans `FEATURES` avec `testing: true`, et l'ajouter aux offres qui la comprendront. Ses routes appellent `ctx.feature('…')`, son entrée de menu porte `feature: '…'`.
 2. Mettre en ligne : seuls les établissements test la voient. Pour les autres, rien n'apparaît, ni menu, ni cadenas, ni ligne dans les offres.
 3. Une fois validée, enlever `testing: true` et remettre en ligne : tout le monde l'a, selon son offre.

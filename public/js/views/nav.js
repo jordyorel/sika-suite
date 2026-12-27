@@ -23,6 +23,9 @@ const ACCOUNTING = [
   item('acc-ohada', 'Livres OHADA', 'OHADA books', 'layers'),
 ];
 
+/** The short videos of the Sika app, in every kind of venue (views/videos.js). */
+const VIDEOS = { page: 'videos', fr: 'Vidéos', en: 'Videos', icon: 'play', need: 'core.settings', feature: 'videos' };
+
 export const NAV = {
   restaurant: [
     { page: 'dashboard', fr: 'Tableau de bord', en: 'Dashboard', icon: 'dashboard', need: 'restaurant.read' },
@@ -50,6 +53,7 @@ export const NAV = {
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'restaurant.reports', feature: 'monthly_review' },
     ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+    VIDEOS,
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'restaurant.read' },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'restaurant.read' },
     { coll: 'customers', icon: 'users' },
@@ -83,6 +87,7 @@ export const NAV = {
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'bar.reports', feature: 'monthly_review' },
     ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+    VIDEOS,
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'bar.read', when: has('online') },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'bar.read' },
     { coll: 'customers', icon: 'users' },
@@ -109,6 +114,7 @@ NAV.hotel = [
   { page: 'reports', fr: 'Rapports', en: 'Reports', icon: 'chart', need: 'hotel.reports', feature: 'reports' },
   ...ACCOUNTING,
   { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+  VIDEOS,
   { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'hotel.read' },
   { coll: 'customers', icon: 'users', need: 'hotel.read' },
   { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'hotel.read', feature: 'customers' },
@@ -134,6 +140,7 @@ NAV.rental = [
   { page: 'reports', fr: 'Rapports', en: 'Reports', icon: 'chart', need: 'rental.reports', feature: 'reports' },
   ...ACCOUNTING,
   { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+  VIDEOS,
   { page: 'reviews', fr: 'Avis clients', en: 'Client reviews', icon: 'star', need: 'rental.read' },
   { coll: 'customers', icon: 'users', need: 'rental.read' },
   { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'rental.read', feature: 'customers' },

@@ -35,6 +35,10 @@ services:
       SIKA_DEMO: ${SIKA_DEMO:-on}
       SIKA_TEST_CODE: ${SIKA_TEST_CODE:-}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      SIKA_APP_URL: ${SIKA_APP_URL:-}
+      SIKA_MEDIA_DIR: /videos
+    # The venues' short videos stay on the disk of the Droplet from one version to the next.
+    volumes: ["${SIKA_DIR:-/opt/sika}/videos:/videos"]
     logging: *logs
 
   caddy:

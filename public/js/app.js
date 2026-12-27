@@ -13,6 +13,7 @@ import { crudPage } from './views/crud.js';
 import { hospitalityPage, cartsWaiting } from './views/hospitality.js';
 import { hotelPage, HOTEL_PAGES } from './views/hotel.js';
 import { rentalPage, RENTAL_PAGES } from './views/rental.js';
+import { videosPage } from './views/videos.js';
 import { growthPage, GROWTH_PAGES } from './views/growth.js';
 import { settingsPage } from './views/admin.js';
 import { supervisionPage } from './views/supervision.js';
@@ -738,6 +739,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   const hasCustom = ['dashboard', 'plan', 'pos', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);
+  if (page === 'videos') return videosPage(ctx);
   if (page.startsWith('acc')) return accountingPage(ctx);
   if (page === 'staff') return teamPage(ctx);
   if (mod.collections[page]) return crudPage(ctx);

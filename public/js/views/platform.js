@@ -6,6 +6,7 @@ import { phoneInput, showPhone } from '../phone.js';
 import { get, put, post, del, t, fmtDate, fmtDateTime, isoDay, state } from '../core.js';
 import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, filePick, readImageField } from '../ui.js';
 import { barChart } from './hospitality.js';
+import { platformVideos } from './videos.js';
 
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
 const METHOD = { mtn: 'MTN MoMo', airtel: 'Airtel Money', bank: 'Virement', cash: 'Espèces', online: 'En ligne' };
@@ -171,7 +172,7 @@ export async function platformPage({ content, query }) {
   const tab = query.tab || 'overview';
   const TABS = {
     overview: t('Tableau de bord', 'Dashboard'), venues: t('Clients', 'Clients'), renewals: t('Échéances & relances', 'Renewals & reminders'),
-    invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
+    invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), videos: t('Vidéos', 'Videos'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
   };
   const out = h('div', { class: 'stack' }, loading());
   content.append(pageHead(t('Espace plateforme', 'Platform space'),
@@ -182,7 +183,7 @@ export async function platformPage({ content, query }) {
     clear(out).append(loading());
     try {
       const s = await get('/api/platform/settings'); CURRENCY = s.currency || 'XAF';
-      await ({ overview, venues, renewals, invoices, ads, payments, settings, client }[tab] || overview)();
+      await ({ overview, venues, renewals, invoices, ads, videos: () => platformVideos(out, load), payments, settings, client }[tab] || overview)();
     } catch (err) { clear(out).append(empty(err.message)); }
   };
 
