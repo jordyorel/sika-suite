@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { testStore } from './pg.js';
+import { approve, testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { nightOf } from '../src/venue.js';
 
@@ -30,6 +30,7 @@ async function hotel({ taxRate = 0, momo = true } = {}) {
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const token = reg.body.token;
   const cid = reg.body.company.id;
+  approve(store, cid);
   if (taxRate) await call('PUT', '/api/company', { token, body: { taxRate } });
   if (momo) assert.equal((await call('PUT', '/api/company', { token, body: { mobileMoney: { mtn: { enabled: true, merchant: '000111', name: 'HOTEL TEST' } } } })).status, 200);
   const make = async (coll, body) => { const r = await call('POST', `${m}/${coll}`, { token, body }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };

@@ -11,6 +11,15 @@
 //   hotel       its own module (src/modules/hotel.js): rooms, stays, housekeeping. No tables, no kitchen.
 //   rental      its own module (src/modules/rental.js): vehicles, drivers, rentals. No tables, no kitchen.
 
+/**
+ * A venue that signed up by itself stays out of the Sika app until the Sika team says yes
+ * (`appReview`, decided in src/platform.js). Without this field it was there before the rule, or the
+ * team made it: nothing to decide. Its tables' QR codes work all along.
+ */
+export const approved = (c) => !c.appReview || c.appReview.status === 'approved';
+/** Seen by everybody in the app: approved, and not hidden by its owner. */
+export const shownInApp = (c) => approved(c) && c.appVisible !== false;
+
 /** Products made behind the bar; everything else goes to the kitchen. */
 export const DRINK_KINDS = new Set(['drink', 'cocktail', 'beer', 'wine', 'spirit', 'soft', 'bottle']);
 

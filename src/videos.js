@@ -13,7 +13,7 @@ import path from 'node:path';
 import { HttpError, Reply, StreamReply } from './http.js';
 import { hasFeature } from './plans.js';
 import { rateLimiter, sha256, SECURITY_HEADERS } from './security.js';
-import { venueType } from './venue.js';
+import { approved, venueType } from './venue.js';
 import { onlineOf } from './online.js';
 import { onApp } from './modules/rental.js';
 
@@ -289,7 +289,7 @@ export function registerVideoRoutes(router, { store, needSuper, enabledModules, 
   const open = (c) => !!c && !c.demo && !c.internal && !blocked(c) && hasFeature(c, 'videos') && enabledModules(c).length > 0;
   const shown = (ctx) => {
     const v = anyVideo(ctx.params.id);
-    if (v?.status !== 'published' || !open(store.getCompany(v.companyId))) throw notFound();
+    if (v?.status !== 'published' || !open(store.getCompany(v.companyId)) || !ctx.approved(store.getCompany(v.companyId))) throw notFound();
     return v;
   };
   const deviceOf = (ctx) => {
@@ -384,7 +384,7 @@ export function registerVideoRoutes(router, { store, needSuper, enabledModules, 
   function page(id, req) {
     const v = anyVideo(id);
     const c = v?.status === 'published' ? store.getCompany(v.companyId) : null;
-    const found = open(c);
+    const found = open(c) && approved(c);
     const site = String(origin() || `http://${req.headers.host || 'localhost'}`).replace(/\/+$/, '');
     const online = found ? onlineOf(c) : null;
     const venue = online?.enabled && online.slug ? `/r/${encodeURIComponent(online.slug)}` : '';

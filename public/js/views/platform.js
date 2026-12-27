@@ -7,6 +7,7 @@ import { get, put, post, del, t, fmtDate, fmtDateTime, isoDay, state } from '../
 import { h, icon, pageHead, kpi, badge, empty, loading, toast, toastError, clear, table, openModal, confirmDialog, filePick, readImageField } from '../ui.js';
 import { barChart } from './hospitality.js';
 import { platformVideos } from './videos.js';
+import { platformApprovals, decideReview, missingText } from './approvals.js';
 
 const PLAN_LABEL = { trial: 'Essai', essentiel: 'Essentiel', pro: 'Pro', premium: 'Premium' };
 const METHOD = { mtn: 'MTN MoMo', airtel: 'Airtel Money', bank: 'Virement', cash: 'Espèces', online: 'En ligne' };
@@ -21,6 +22,8 @@ const DUE = {
   trial_ending: [() => t('Fin d’essai', 'Trial ending'), 'warn'], renewal: [() => t('Renouvellement', 'Renewal'), ''], suspended: [() => t('Suspendu', 'Suspended'), 'danger'],
 };
 const CHANNEL = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'E-mail', call: t('Appel', 'Call') };
+/** null: in the app, or free to be. */
+const reviewBadge = (status) => (status ? badge(status === 'refused' ? t('Masqué dans l’app', 'Hidden from the app') : t('À valider', 'To approve'), status === 'refused' ? 'danger' : 'warn') : null);
 const statusBadge = (s) => badge((STATUS[s.status]?.[0] || (() => s.status))(), STATUS[s.status]?.[1] || '');
 let CURRENCY = 'XAF';
 const money = (n) => `${new Intl.NumberFormat('fr-FR').format(Math.round(Number(n) || 0))} ${CURRENCY === 'XAF' || CURRENCY === 'XOF' ? 'FCFA' : CURRENCY}`;
@@ -171,7 +174,7 @@ export async function platformPage({ content, query }) {
   }
   const tab = query.tab || 'overview';
   const TABS = {
-    overview: t('Tableau de bord', 'Dashboard'), venues: t('Clients', 'Clients'), renewals: t('Échéances & relances', 'Renewals & reminders'),
+    overview: t('Tableau de bord', 'Dashboard'), approvals: t('À valider', 'To approve'), venues: t('Clients', 'Clients'), renewals: t('Échéances & relances', 'Renewals & reminders'),
     invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), videos: t('Vidéos', 'Videos'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
   };
   const out = h('div', { class: 'stack' }, loading());
@@ -183,7 +186,7 @@ export async function platformPage({ content, query }) {
     clear(out).append(loading());
     try {
       const s = await get('/api/platform/settings'); CURRENCY = s.currency || 'XAF';
-      await ({ overview, venues, renewals, invoices, ads, videos: () => platformVideos(out, load), payments, settings, client }[tab] || overview)();
+      await ({ overview, approvals: () => platformApprovals(out, load, TYPE_LABEL), venues, renewals, invoices, ads, videos: () => platformVideos(out, load), payments, settings, client }[tab] || overview)();
     } catch (err) { clear(out).append(empty(err.message)); }
   };
 
@@ -289,11 +292,11 @@ export async function platformPage({ content, query }) {
     const list = await get('/api/platform/companies');
     const search = h('input', { type: 'search', placeholder: t('Rechercher un établissement, un numéro, une référence…', 'Search a venue, a number, a reference…'), oninput: () => draw() });
     let filter = 'all';
-    const filters = { all: t('Tous', 'All'), trial: t('Essai', 'Trial'), active: t('Payés', 'Paid'), late: t('À relancer', 'To remind'), test: t('Test', 'Test') };
+    const filters = { all: t('Tous', 'All'), trial: t('Essai', 'Trial'), active: t('Payés', 'Paid'), late: t('À relancer', 'To remind'), test: t('Test', 'Test'), hidden: t('Hors de l’app', 'Not in the app') };
     const seg = h('div', { class: 'segmented' });
     const drawSeg = () => clear(seg).append(...Object.entries(filters).map(([k, l]) => h('button', { class: `seg${filter === k ? ' on' : ''}`, type: 'button', onclick: () => { filter = k; drawSeg(); draw(); } },
       l, ' ', h('small', { class: 'muted' }, String(list.filter((c) => match(c, k)).length)))));
-    const match = (c, f) => f === 'all' || (f === 'test' ? c.testVenue : f === 'late' ? ['payment_pending', 'expired', 'suspended'].includes(c.subscription.status) : c.subscription.status === f);
+    const match = (c, f) => f === 'all' || (f === 'test' ? c.testVenue : f === 'hidden' ? !!c.appReview : f === 'late' ? ['payment_pending', 'expired', 'suspended'].includes(c.subscription.status) : c.subscription.status === f);
     const host = h('div');
     function draw() {
       const q = search.value.trim().toLowerCase();
@@ -302,7 +305,7 @@ export async function platformPage({ content, query }) {
         { label: t('Établissement', 'Venue'), render: (c) => h('a', { href: `#/admin/platform?tab=client&id=${c.id}`, class: 'pf-link' }, h('b', {}, c.name), h('div', { class: 'small muted' }, `${TYPE_LABEL[c.establishmentType] || c.establishmentType} · ${c.reference}`)) },
         { label: t('Propriétaire', 'Owner'), render: (c) => (c.owner ? h('div', {}, c.owner.name, h('div', { class: 'small muted' }, showPhone(c.owner.phone) || c.owner.email)) : '—') },
         { label: t('Offre', 'Plan'), render: (c) => PLAN_LABEL[c.subscription.plan] || c.subscription.plan },
-        { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription), c.testVenue ? badge(t('Test', 'Test')) : null,
+        { label: t('État', 'Status'), render: (c) => h('div', { class: 'gap' }, statusBadge(c.subscription), c.testVenue ? badge(t('Test', 'Test')) : null, reviewBadge(c.appReview),
           c.subscription.requestedPlan ? badge(t(`Demande : ${PLAN_LABEL[c.subscription.requestedPlan]}`, `Asks: ${PLAN_LABEL[c.subscription.requestedPlan]}`), 'warn') : null) },
         { label: t('Fin', 'Ends'), render: (c) => fmtDate(c.subscription.paidUntil || c.subscription.graceUntil || c.subscription.trialEndsAt) },
         { label: t('Dernière activité', 'Last activity'), render: (c) => (c.lastSeenAt ? fmtDateTime(c.lastSeenAt) : '—') },
@@ -421,19 +424,24 @@ export async function platformPage({ content, query }) {
       try { await put(`/api/platform/companies/${c.id}/rental-verified`, { verified: !c.rentalVerified }); toast(t('Enregistré', 'Saved')); load(); } catch (err) { toastError(err); }
     };
 
+    const review = c.appReview ? h('div', { class: 'notice' }, icon('eye'), h('span', {}, c.appReview.status === 'refused' ? t('Masqué dans l’app SIKA. ', 'Hidden from the SIKA app. ') : t('Pas encore visible dans l’app SIKA. ', 'Not in the SIKA app yet. '),
+      c.appReview.reason ? `${t('Motif : ', 'Reason: ')}${c.appReview.reason.replace(/[.\s]+$/, '')}. ` : '', missingText(c.missing))) : null;
     clear(out).append(
       h('a', { class: 'pf-back', href: '#/admin/platform?tab=venues' }, '← ', t('Tous les clients', 'All clients')),
       h('section', { class: 'card pf-head' },
         h('div', { class: 'pf-head-main' },
           h('div', { class: 'pf-avatar' }, (c.name || '?').slice(0, 1).toUpperCase()),
           h('div', {}, h('h2', {}, c.name), h('div', { class: 'small muted' }, [TYPE_LABEL[c.establishmentType] || c.establishmentType, c.reference, t(`client depuis le ${fmtDate(c.createdAt)}`, `client since ${fmtDate(c.createdAt)}`)].join(' · ')),
-            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, c.testVenue ? badge(t('Établissement test', 'Test venue')) : null, c.establishmentType === 'rental' ? badge(c.rentalVerified ? t('Loueur vérifié', 'Checked') : t('Loueur à vérifier', 'To check'), c.rentalVerified ? 'ok' : 'warn') : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
+            h('div', { class: 'gap', style: { marginTop: '.45rem' } }, statusBadge(s), s.plan !== 'trial' ? badge(PLAN_LABEL[s.plan] || s.plan, '') : null, c.testVenue ? badge(t('Établissement test', 'Test venue')) : null, reviewBadge(c.appReview?.status), c.establishmentType === 'rental' ? badge(c.rentalVerified ? t('Loueur vérifié', 'Checked') : t('Loueur à vérifier', 'To check'), c.rentalVerified ? 'ok' : 'warn') : null, end ? h('span', { class: 'small muted' }, t(`fin le ${fmtDate(end)}`, `ends ${fmtDate(end)}`), s.daysLeft != null ? ` (${daysText(s.daysLeft)})` : '') : null))),
         h('div', { class: 'gap' },
           h('button', { class: 'btn', type: 'button', onclick: () => remindDialog(dueInfo, load) }, icon('bell'), t('Relancer', 'Remind')),
           h('button', { class: 'btn', type: 'button', onclick: manualInvoice }, icon('invoice'), t('Facture', 'Invoice')),
           c.establishmentType === 'rental' ? h('button', { class: 'btn', type: 'button', onclick: switchVerified }, icon('shield'), c.rentalVerified ? t('Retirer la vérification', 'Remove the check') : t('Marquer vérifié', 'Mark as checked')) : null,
+          c.appReview ? h('button', { class: 'btn', type: 'button', onclick: () => decideReview(c, true, load) }, icon('check'), t('Valider pour l’app', 'Approve for the app')) : null,
+          c.appReview?.status === 'refused' ? null : h('button', { class: 'btn', type: 'button', onclick: () => decideReview(c, false, load) }, icon('close'), c.appReview ? t('Refuser', 'Refuse') : t('Masquer de l’app', 'Hide from the app')),
           h('button', { class: 'btn', type: 'button', onclick: switchTest }, icon('eye'), c.testVenue ? t('Retirer des tests', 'Take out of tests') : t('Mettre en test', 'Make a test venue')),
           h('button', { class: 'btn btn-primary', type: 'button', onclick: () => editSubscription(row) }, icon('sparkle'), t('Abonnement', 'Subscription')))),
+      review,
       h('div', { class: 'kpis kpis-4' },
         kpi({ label: t('Ventes sur 30 jours', 'Sales, last 30 days'), value: `${new Intl.NumberFormat('fr-FR').format(c.activity.sales30)} ${c.activity.currency === 'XAF' || c.activity.currency === 'XOF' ? 'FCFA' : c.activity.currency}`, iconName: 'chart' }),
         kpi({ label: t('Tickets sur 30 jours', 'Receipts, last 30 days'), value: c.activity.invoices30, iconName: 'receipt' }),
@@ -474,7 +482,7 @@ export async function platformPage({ content, query }) {
   function historyText(a) {
     const map = { 'company.created': t('Compte créé', 'Account created'), 'platform.company_created': t('Client créé par l’équipe', 'Client created by the team'),
       'platform.subscription': t('Abonnement', 'Subscription'), 'platform.invoice': t('Facture', 'Invoice'), 'platform.password_reset': t('Mot de passe réinitialisé', 'Password reset'),
-      'platform.user': t('Accès modifié', 'Access changed'), 'platform.profile': t('Fiche modifiée', 'File updated'), 'platform.test_venue': t('Établissement test', 'Test venue'), 'auth.password': t('Mot de passe changé par le client', 'Password changed by the client') };
+      'platform.user': t('Accès modifié', 'Access changed'), 'platform.profile': t('Fiche modifiée', 'File updated'), 'platform.test_venue': t('Établissement test', 'Test venue'), 'platform.app_approved': t('Validé pour l’app SIKA', 'Approved for the SIKA app'), 'platform.app_refused': t('Masqué dans l’app SIKA', 'Hidden from the SIKA app'), 'auth.password': t('Mot de passe changé par le client', 'Password changed by the client') };
     return `${map[a.action] || a.action}${a.detail && a.action !== 'platform.profile' ? ` · ${a.detail}` : ''}`;
   }
 

@@ -862,6 +862,7 @@ async function settings(ctx) {
   const ways = PROVIDERS.filter(([k]) => c.mobileMoney?.[k]?.enabled).map(([, name]) => name);
   const check = (ok, title, sub, href) => ({ lead: tile(icon(ok ? 'check' : 'alert'), ok ? 'ok' : 'danger'), title, sub, href: ok ? null : href });
   const ready = [
+    ...(c.appReview ? [check(false, t('Pas encore validé par l’équipe SIKA', 'Not approved by the SIKA team yet'), c.appReview.reason || null)] : []),
     check(c.appVisible !== false, t('Hôtel affiché dans l’appli', 'Hotel shown in the app'), c.appVisible === false ? t('À activer dans « Mon établissement », Page client', 'Turn it on in “My venue”, Guest page') : null, '#/admin/settings'),
     check(hasFeature('reservations'), t('Réservations comprises dans l’offre', 'Bookings included in the plan'), hasFeature('reservations') ? null : t('Voir les offres', 'See the plans'), '#/admin/subscription'),
     check(ways.length > 0, ways.length ? t(`Paiement à l’avance par ${ways.join(' et ')}`, `Paid in advance by ${ways.join(' and ')}`) : t('Pas de numéro marchand Mobile Money', 'No mobile money merchant number'), ways.length ? null : t('Sans lui, aucune réservation dans l’appli : une chambre se paie à l’avance', 'Without it, no booking in the app: a room is paid for in advance'), '#/admin/settings'),

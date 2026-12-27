@@ -8,6 +8,9 @@ import { HttpError, Reply } from './http.js';
 import { PLANS, subscriptionOf } from './plans.js';
 import { PLATFORM, PAYMENTS, platformSettings, paymentReference } from './billing.js';
 import { storageKey } from './collections.js';
+import { notify, subscribers } from './push.js';
+import { approved, venueProfile } from './venue.js';
+import { onlineOf } from './online.js';
 
 export const INVOICES = 'platform_invoices';
 export const REMINDERS = 'platform_reminders';
@@ -155,6 +158,29 @@ export function tempPassword() {
   return `Sika-${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
+/** What a guest would miss on the page of this venue: read by the Sika team before it says yes. */
+export function missingOf(store, c) {
+  const { type, online } = venueProfile(c);
+  const some = (collection, keep) => (c.modules || []).some((m) => store.list(storageKey(m, collection), c.id, keep).length > 0);
+  const [collection, fr, en] = { hotel: ['roomtypes', 'Chambres', 'Rooms'], rental: ['vehicles', 'Véhicules', 'Vehicles'] }[type] || ['products', 'Menu', 'Menu'];
+  return [
+    [c.phone, 'Téléphone', 'Phone'], [c.address, 'Adresse', 'Address'], [onlineOf(c).origin, 'Position sur la carte', 'Position on the map'],
+    [c.logo, 'Logo', 'Logo'], [c.cover, 'Photo de couverture', 'Cover photo'], [c.description, 'Présentation', 'Description'], [c.hours || (online && onlineOf(c).enabled) || type === 'hotel' || type === 'rental', 'Horaires', 'Opening hours'],
+    [some(collection), fr, en], [!online || onlineOf(c).enabled, 'Commande en ligne', 'Online ordering'],
+    [type !== 'rental' || c.rentalVerified, 'Contrôle du loueur', 'Company check'],
+  ].filter(([there]) => !there).map(([, a, b]) => ({ fr: a, en: b }));
+}
+
+/** A venue signed up: the phones of the Sika team hear about it. */
+export function tellTeam(store, isTeam, c) {
+  for (const u of subscribers(store).filter(isTeam)) {
+    notify(store, {
+      companyId: u.companyId, userId: u.id, type: 'approval', url: '/#/admin/platform?tab=approvals', tag: `approval-${c.id}`, ttl: 86400,
+      title: { fr: 'Établissement à valider', en: 'Venue to approve' }, body: { fr: c.name, en: c.name },
+    });
+  }
+}
+
 export function registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue }) {
   router.add('GET', '/api/platform/overview', (ctx) => { needSuper(ctx); return overview(store); });
 
@@ -166,7 +192,7 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     const group = c.groupId ? store.listCompanies().filter((x) => (x.groupId || x.id) === c.groupId && x.id !== c.id).map((x) => ({ id: x.id, name: x.name })) : [];
     return {
       id: c.id, name: c.name, establishmentType: c.establishmentType, address: c.address || '', phone: c.phone || '', currency: c.currency,
-      testVenue: !!c.testVenue, rentalVerified: c.rentalVerified || null, createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
+      testVenue: !!c.testVenue, appReview: approved(c) ? null : c.appReview, missing: missingOf(store, c), rentalVerified: c.rentalVerified || null, createdAt: c.createdAt, reference: paymentReference(c), subscription: subscriptionOf(c), sites: group,
       profile: store.find(CLIENTS, PLATFORM, c.id) || {},
       users: store.listUsers(c.id).map(userView).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.name.localeCompare(b.name))),
       invoices: invoicesOf(store, c.id),
@@ -205,6 +231,40 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
     store.saveCompany(c);
     store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: 'platform.test_venue', detail: c.testVenue ? 'oui' : 'non' });
     return { id: c.id, testVenue: !!c.testVenue };
+  });
+
+  // ---- new venues ----------------------------------------------------------
+  // Whoever signs up stays out of the Sika app until the team approves it (src/venue.js, approved).
+  router.add('GET', '/api/platform/approvals', (ctx) => {
+    needSuper(ctx);
+    return store.listCompanies().filter((c) => !c.internal && !c.demo && !approved(c)).map((c) => {
+      const owner = store.listUsers(c.id).find((u) => u.role === 'owner');
+      return {
+        id: c.id, name: c.name, establishmentType: c.establishmentType, createdAt: c.createdAt, city: store.find(CLIENTS, PLATFORM, c.id)?.city || c.address || '',
+        status: c.appReview.status, reason: c.appReview.reason || '', owner: owner ? { name: owner.name, phone: owner.phone || '', email: owner.email || '' } : null, missing: missingOf(store, c),
+      };
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+  // Yes: guests see it. No, before or after it was in the app: the owner reads why, when a reason is given.
+  router.add('PUT', '/api/platform/companies/:cid/app-review', (ctx) => {
+    needSuper(ctx);
+    const c = store.getCompany(ctx.params.cid);
+    if (!c || c.internal || c.demo) throw new HttpError(404, 'not_found', 'Établissement introuvable / Venue not found');
+    if (typeof ctx.body?.publish !== 'boolean') throw new HttpError(400, 'validation', 'Réglage invalide / Invalid setting', { fields: { publish: 'option' } });
+    const ok = ctx.body.publish;
+    const reason = ok ? '' : str(ctx.body.reason, 300);
+    c.appReview = { status: ok ? 'approved' : 'refused', at: new Date().toISOString(), by: ctx.user.name, ...(reason ? { reason } : {}) };
+    store.saveCompany(c);
+    store.audit({ companyId: c.id, userId: ctx.user.id, userName: ctx.user.name, action: ok ? 'platform.app_approved' : 'platform.app_refused', detail: reason });
+    const owner = store.listUsers(c.id).find((u) => u.role === 'owner');
+    if (owner) {
+      notify(store, {
+        companyId: c.id, userId: owner.id, type: 'approval', url: '/#/admin/settings', tag: 'approval', ttl: 86400,
+        title: ok ? { fr: 'Établissement validé', en: 'Venue approved' } : { fr: 'Établissement masqué dans l’app SIKA', en: 'Venue hidden from the SIKA app' },
+        body: ok ? { fr: `${c.name} peut maintenant apparaître dans l’app SIKA`, en: `${c.name} can now show in the SIKA app` } : { fr: reason || c.name, en: reason || c.name },
+      });
+    }
+    return { id: c.id, appReview: c.appReview };
   });
 
   // A vehicle rental company shows in the Sika app once the team has checked it: a real, registered

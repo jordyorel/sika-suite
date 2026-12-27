@@ -198,6 +198,7 @@ public/
                           qr-public
   vendor/qrcode.js        génération des QR codes (qrcode-generator, MIT)
 test/api.test.js          tests d’API de bout en bout
+test/approval.test.js     nouveaux établissements : cachés de l’appli jusqu’à la validation
 ```
 
 ### Principes
@@ -355,6 +356,15 @@ Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` o
 - **Factures** : numérotées `SIKA-AAAA-0001`, créées automatiquement quand un abonnement est activé avec un montant ou un paiement signalé validé ; facture manuelle possible ; impression A4. Le client les voit dans « Mon abonnement ».
 - **Échéances & relances** : échus, paiements attendus, essais finissant sous 7 jours, abonnements finissant sous 15 jours. « Relancer » prépare le message (référence, moyens de paiement, tarif) et l'ouvre dans WhatsApp, SMS ou e-mail ; la relance est notée. L'envoi automatique pourra être branché plus tard.
 - Code : `src/platform.js` (API), `public/js/views/platform.js` (écrans).
+
+### Validation des nouveaux établissements
+
+Un établissement qui s'inscrit lui-même (ou qu'un propriétaire ajoute dans « Mes établissements ») reste hors de l'appli SIKA jusqu'à ce que l'équipe dise oui : **Espace plateforme › À valider**, « Valider » ou « Refuser » avec un motif facultatif lu par le propriétaire. La fiche d'un client permet aussi de « Masquer de l'app » un établissement déjà visible, puis de le revalider.
+
+- Le champ `appReview` de l'établissement porte la décision (`pending`, `approved`, `refused`). **Absent : déjà validé** (établissements d'avant cette règle, et ceux créés par l'équipe). Tout passe par `approved()` (`src/venue.js`) et `ctx.approved()` / `ctx.inApp()` (`src/app.js`).
+- En attente ou refusé : absent des listes, de la recherche, des vidéos et des publicités ; sa fiche, sa page publique `/r/…`, la commande et la réservation à distance répondent 404 (`not_approved`).
+- Les QR codes de ses tables marchent (menu, commande, suivi) : la clé de la table fait la différence. Son équipe voit l'aperçu de sa page dans Suite.
+- Les téléphones de l'équipe SIKA qui ont activé les notifications sont prévenus à chaque inscription.
 
 ### Établissements test
 

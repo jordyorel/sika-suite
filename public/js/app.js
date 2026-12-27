@@ -33,6 +33,7 @@ import { backLayer, onSpareEntry } from './back.js';
 import { isAndroid } from './platform.js';
 import { startOffline, forgetData } from './offline.js';
 import { subscriptionPage, subscriptionBanner, lockedPage, hasFeature, planNeeded, planLabel } from './views/subscription.js';
+import { reviewBanner } from './views/approvals.js';
 
 const root = document.getElementById('app');
 let cleanups = [];
@@ -340,6 +341,8 @@ function shell(activeMod, activePage) {
   sidebar.addEventListener('scroll', () => { sideScroll = sidebar.scrollTop; }, { passive: true });
   const banner = state.meta.company?.demo ? demoBanner() : activePage === 'subscription' ? null : subscriptionBanner();
   if (banner) content.before(banner);
+  const review = reviewBanner();
+  if (review) content.before(review);
   if (inService) { startAlerts(meta, activePage); watchTickets(meta, activePage); }
   syncPush(meta);
   startOffline();

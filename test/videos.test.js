@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { testStore } from './pg.js';
+import { approve, testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 
 const CODE = 'ESSAI-1234-ABCD';
@@ -28,6 +28,7 @@ async function venue(type, { testVenue = true } = {}) {
   n += 1;
   const reg = await call('POST', '/api/auth/register', { body: { companyName: `${type} ${n}`, name: 'Patron', email: `v${n}@test.io`, password: 'Password123', establishmentType: type } });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  approve(store, reg.body.company.id);
   const c = store.getCompany(reg.body.company.id);
   if (testVenue) store.saveCompany({ ...c, testVenue: true });
   return { token: reg.body.token, id: c.id };

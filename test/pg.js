@@ -3,6 +3,12 @@
 import { randomBytes } from 'node:crypto';
 import { LOCAL_DATABASE, Store } from '../src/db.js';
 
+/** Says yes to a venue that has just signed up, as the Sika team does: it shows in the app (test/approval.test.js). */
+export function approve(store, cid) {
+  const { appReview, ...c } = store.getCompany(cid);
+  store.saveCompany(c);
+}
+
 export function testStore() {
   const schema = `test_${process.pid}_${randomBytes(4).toString('hex')}`;
   let store;

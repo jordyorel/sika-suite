@@ -94,6 +94,8 @@ export function unsubscribe(store, user, endpoint) {
 
 /** Does any phone of this venue receive notifications? */
 export const anySubscriber = (store, companyId) => store.list(SUBS, companyId).length > 0;
+/** The accounts with at least one phone that receives notifications, whatever their venue. */
+export const subscribers = (store) => [...new Set(store.list(SUBS, undefined).map((s) => s.userId))].map((id) => store.getUser(id)).filter((u) => u && u.active !== false);
 export const subscriptionsOf = (store, user) => store.list(SUBS, user.companyId, (s) => s.userId === user.id);
 
 // Notifications on their way: a serverless host (Netlify) waits for them before freezing the function.

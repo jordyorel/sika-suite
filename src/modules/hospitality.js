@@ -2,7 +2,7 @@
 // cashier (multi-method payments), invoices, stock deduction, reports and QR ordering.
 import { applyDiscounts, lineGross, lineNet, publicDiscount, readDiscount, readReason } from '../discounts.js';
 import { chargeRoom, guestIn, hotelFor, inHouse } from '../hotel-bill.js';
-import { HttpError, Reply, RawReply, StreamReply, decodeImage } from '../http.js';
+import { HttpError, NOT_APPROVED, Reply, RawReply, StreamReply, decodeImage } from '../http.js';
 import { f, storageKey, newestFirst } from '../collections.js';
 import { newId, newToken, sha256 } from '../security.js';
 import { MOBILE_MONEY, mobileMoneyOf } from '../payments.js';
@@ -2443,6 +2443,9 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       if (!c || !(c.modules || []).includes(id)) throw new HttpError(404, 'not_found', 'Établissement introuvable / Not found');
       return c;
     };
+    // From afar (the app, the public page), a venue waiting for the Sika team, or refused, does not
+    // open. With the key of one of its tables it does: the QR codes in the room never stop.
+    const needApproved = (ctx, c) => { if (!ctx.approved(c)) throw new HttpError(404, 'not_approved', NOT_APPROVED); };
     const pub = `/api/public/${id}`;
     // A printed QR carries the table's secret key. Older QR codes carried the table id: they keep
     // working until the table gets its own key (first visit of the QR page or a regeneration).
@@ -2511,6 +2514,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       openOrdersOf(ctx.store, c.id); // dishes held by expired unpaid orders come back on the menu
       let table = null;
       if (ctx.query.table) table = resolveTable(ctx.store, c, ctx.query.table);
+      else needApproved(ctx, c);
       // A table's link opened from elsewhere: the menu is shown, as on the public page.
       const here = !!table && onSite(ctx.store, c, ctx.query.table, ctx.req.headers['x-sika-visit']);
       const noPrices = !here && pricesKept(c);
@@ -2544,7 +2548,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
         nights: nightsOf(ctx.store, c),
         popular: popularOf(ctx.store, c.id).ids,
         sold: popularOf(ctx.store, c.id).sold,
-        bookings: hasFeatureOf(c, 'reservations'), // tables can be asked for from the Sika app
+        bookings: hasFeatureOf(c, 'reservations') && ctx.approved(c), // tables can be asked for from the Sika app
         collectCustomers: hasFeatureOf(c, 'customers'),
         rating: (({ average, count }) => ({ average, count }))(ratingOf(ctx.store, c.id)),
         payments: Object.fromEntries(Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled)
@@ -2578,7 +2582,10 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
 
       if (b.mode === 'takeaway' || b.mode === 'delivery') {
         if (!venueProfile(c).online) throw new HttpError(400, 'on_site_only', 'Cet établissement sert seulement sur place / This venue only serves on site');
-        if (!b.tableId) return onlineOrder(ctx, c, b, key, tokenHash, null);
+        if (!b.tableId) {
+          needApproved(ctx, c);
+          return onlineOrder(ctx, c, b, key, tokenHash, null);
+        }
         if (c.qrOrdering === false) throw new HttpError(403, 'ordering_closed', 'Commandes en ligne fermées : appelez un serveur / Online ordering is closed: please call a waiter');
         const from = resolveTable(ctx.store, c, b.tableId);
         needOnSite(ctx, c, b);
@@ -2910,6 +2917,7 @@ export function hospitalityModule({ id, name, icon, color, extraCollections = {}
       const tokenHash = sha256(String(b.clientKey));
       const already = ctx.store.list(S('reservations'), c.id, (x) => x.tokenHash === tokenHash)[0];
       if (already) return new Reply(200, bookingView(ctx.store, already));
+      needApproved(ctx, c);
       if (!hasFeatureOf(c, 'reservations')) throw new HttpError(403, 'bookings_closed', 'Cet établissement ne prend pas de réservation ici / This venue does not take bookings here');
       if (!rateLimit(`qrbook:${ctx.ip}:${c.id}`)) throw new HttpError(429, 'rate_limited', 'Trop de requêtes / Too many requests');
       const { name, phone, errors } = guestContact(b);

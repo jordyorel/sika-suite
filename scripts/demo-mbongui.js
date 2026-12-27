@@ -62,6 +62,7 @@ if (existing) {
 
 const reg = await call('POST', '/api/auth/register', { companyName: 'Le Mbongui', name: 'Hierat (propriétaire)', email: 'proprietaire@lembongui.test', phone: '+242 06 900 10 01', password: PASS, currency: 'XAF', language: 'fr', establishmentType: 'restaurant' });
 const T = reg.token; const cid = reg.company.id; const M = '/api/m/restaurant';
+{ const { appReview, ...ours } = store.getCompany(cid); store.saveCompany(ours); } // ours: nothing to approve
 await call('PUT', '/api/company', {
   phone: '+242 06 000 00 00', address: 'Avenue de la Paix, Moungali, Brazzaville', taxRate: 0,
   description: 'Cuisine congolaise et grillades au feu de bois, dans une ambiance de mbongui.',

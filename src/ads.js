@@ -177,6 +177,8 @@ export function registerAdRoutes(router, { store, needSuper }) {
   router.add('GET', '/api/ads', (ctx) => {
     const place = PLACEMENTS.includes(ctx.query?.placement) ? ctx.query.placement : 'landing';
     let live = store.list(ADS, PLATFORM, (a) => isLive(a) && placementsOf(a).includes(place)).sort(byPriority);
+    // The banner of a venue the Sika team has not approved, or refused, waits with it.
+    live = live.filter((ad) => { const c = ad.venueId && store.getCompany(ad.venueId); return !c || ctx.approved(c); });
     // "À la une" shows venues: only those the guest can order from.
     if (place === 'app_featured') live = live.filter((ad) => venueOf(ad));
     // One view per visitor, banner and place per hour: reloading the page does not inflate the figures.

@@ -3,7 +3,7 @@ import { FEATURES, PLANS } from '../src/plans.js';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { testStore } from './pg.js';
+import { approve, testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
@@ -94,6 +94,7 @@ before(async () => {
   assert.equal(reg.status, 201);
   owner = reg.body.token;
   ids.companyId = reg.body.company.id;
+  approve(store, ids.companyId);
 
   const reg2 = await call('POST', '/api/auth/register', {
     body: { companyName: 'Other Bar', name: 'Other', email: 'other@test.io', password: 'Password123', establishmentType: 'nightclub' },

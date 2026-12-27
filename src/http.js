@@ -1,5 +1,8 @@
 import { SECURITY_HEADERS } from './security.js';
 
+/** Said to guests when a venue is not in the Sika app yet, or no longer (src/venue.js, approved). */
+export const NOT_APPROVED = 'Cet établissement n’est pas encore ouvert sur SIKA / This venue is not open on SIKA yet';
+
 export class HttpError extends Error {
   constructor(status, code, message, extra = {}) {
     super(message || code);

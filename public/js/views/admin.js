@@ -86,6 +86,7 @@ export async function settingsPage({ content, company, refreshMeta, rerender, us
       card('mobile', hotel ? t('Dans l’appli Sika', 'In the Sika app') : t('Page client', 'Guest page'), () => guestPagePart(company),
         hotel ? line(car ? t('Loueur affiché', 'Company shown') : t('Hôtel affiché', 'Hotel shown'), yesNo(company.appVisible)) : line(t('Commande depuis la table', 'Order from the table'), yesNo(company.qrOrdering)), line(t('Horaires', 'Hours'), company.hours),
         company.profile?.type === 'nightclub' ? line(t('Prix à distance', 'Prices from afar'), company.remotePrices === false ? t('Cachés', 'Hidden') : t('Visibles', 'Shown')) : null,
+        company.appReview ? line(t('Appli SIKA', 'SIKA app'), company.appReview.status === 'refused' ? t('Masqué par l’équipe SIKA', 'Hidden by the SIKA team') : t('En attente de validation', 'Waiting for approval')) : null,
         line(t('Présentation', 'Description'), company.description)),
       card('print', t('Tickets', 'Receipts'), () => receiptPart(company),
         line(t('Papier', 'Paper'), `${receipt.width} mm`), line(t('À chaque encaissement', 'On every payment'), receipt.auto ? t('Automatique', 'Automatic') : t('Sur demande', 'On request')),
