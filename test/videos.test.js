@@ -74,6 +74,7 @@ test('Videos: sent in pieces, read by the team, then seen by guests', async () =
   const { body: made } = await send(v);
   assert.equal(film.source, 'le film du restaurant');
   assert.deepEqual([made.status, made.seconds, made.action], ['pending', 12, 'order']);
+  assert.equal((await call('GET', '/api/platform/waiting', { token: team.token })).body.videos, 1);
   assert.deepEqual(fs.readdirSync(path.join(dir, made.id)).sort(), ['light.mp4', 'poster.jpg', 'video.mp4'], 'the film as sent is deleted');
   assert.equal((await feed()).length, 0);
   assert.equal((await call('PUT', `/api/platform/videos/${made.id}/decision`, { token: v.token, body: { publish: true } })).status, 403);

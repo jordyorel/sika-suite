@@ -160,12 +160,13 @@ test('Approval: the team reads who waits and what is missing; nobody else can', 
   const v = await signUp();
   await ok('PUT', '/api/company', { token: v.token, body: { phone: '06 444 22 11', address: 'Bacongo, Brazzaville' } });
   const row = (await waiting()).find((x) => x.id === v.id);
+  assert.equal((await ok('GET', '/api/platform/waiting', { token: team })).approvals, (await waiting()).filter((x) => x.status === 'pending').length);
   assert.deepEqual([row.name, row.establishmentType, row.city, row.status, row.owner], [v.name, 'restaurant', 'Bacongo, Brazzaville', 'pending', { name: 'Patron', phone: '', email: `nouveau${n}@test.io` }]);
   assert.ok(row.createdAt);
   assert.deepEqual(row.missing.map((x) => x.fr), ['Position sur la carte', 'Logo', 'Photo de couverture', 'Présentation']);
   for (const token of [v.token, '']) {
     const denied = token ? 403 : 401;
-    assert.equal((await call('GET', '/api/platform/approvals', { token })).status, denied);
+    for (const path of ['approvals', 'waiting']) assert.equal((await call('GET', `/api/platform/${path}`, { token })).status, denied);
     assert.equal((await decide(v, { publish: true }, token)).status, denied);
   }
   assert.equal((await decide(v, { publish: 'oui' })).status, 400);

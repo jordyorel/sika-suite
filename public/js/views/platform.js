@@ -178,12 +178,18 @@ export async function platformPage({ content, query }) {
     invoices: t('Factures', 'Invoices'), ads: t('Publicités', 'Ads'), videos: t('Vidéos', 'Videos'), payments: t('Paiements signalés', 'Reported payments'), settings: t('Tarifs & moyens de paiement', 'Prices & payment details'),
   };
   const out = h('div', { class: 'stack' }, loading());
+  const counts = Object.fromEntries(['approvals', 'videos'].map((k) => [k, h('span', { class: 'count-badge', hidden: true })]));
+  const count = async () => {
+    const waiting = await get('/api/platform/waiting').catch(() => null);
+    if (waiting) for (const [k, el] of Object.entries(counts)) { el.textContent = waiting[k]; el.hidden = !waiting[k]; }
+  };
   content.append(pageHead(t('Espace plateforme', 'Platform space'),
     h('button', { class: 'btn btn-primary', type: 'button', onclick: () => newClient() }, icon('plus'), t('Nouveau client', 'New client'))),
   h('div', { class: 'pf-tabs' }, h('div', { class: 'segmented' }, ...Object.entries(TABS).map(([k, l]) =>
-    h('button', { class: `seg${(tab === k || (tab === 'client' && k === 'venues')) ? ' on' : ''}`, type: 'button', onclick: () => go({ tab: k }) }, l)))), out);
+    h('button', { class: `seg${(tab === k || (tab === 'client' && k === 'venues')) ? ' on' : ''}`, type: 'button', onclick: () => go({ tab: k }) }, l, counts[k])))), out);
   const load = async () => {
     clear(out).append(loading());
+    count();
     try {
       const s = await get('/api/platform/settings'); CURRENCY = s.currency || 'XAF';
       await ({ overview, approvals: () => platformApprovals(out, load, TYPE_LABEL), venues, renewals, invoices, ads, videos: () => platformVideos(out, load), payments, settings, client }[tab] || overview)();

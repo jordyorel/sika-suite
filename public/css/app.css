@@ -1174,6 +1174,9 @@ table.data td .icon-btn { width: 32px; height: 32px; }
 /* ==================== Platform administration ==================== */
 .pf-tabs { margin: 0 0 1rem; overflow-x: auto; }
 .pf-tabs .segmented { flex-wrap: nowrap; }
+.pf-tabs .seg { display: inline-flex; align-items: center; }
+.pf-tabs .count-badge { margin: -2px 0 -2px .4rem; }
+.pf-tabs .count-badge[hidden] { display: none; }
 .pf-link { color: inherit; text-decoration: none; display: block; }
 .pf-link:hover b { color: var(--p-700); text-decoration: underline; }
 .pf-urgent { color: var(--danger); font-weight: 650; }
@@ -5374,3 +5377,9 @@ body:has(.qr-page.qr-dark) .toast, body:has(.qr-page.qr-dark) .toast.err, body:h
 .vid-progress { display: flex; align-items: center; gap: .8rem; }
 .vid-progress[hidden] { display: none; }
 .vid-progress progress { flex: 1; height: 8px; accent-color: var(--p-700); }
+
+/* On a phone every tab of the platform space shows: the row goes to the next line instead of sliding. */
+@media (max-width: 700px) {
+  .pf-tabs .segmented { display: flex; flex-wrap: wrap; overflow: visible; }
+  .pf-tabs .segmented > .seg { flex: 0 0 auto; min-height: 40px; padding-inline: .7rem; }
+}

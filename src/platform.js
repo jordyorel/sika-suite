@@ -5,12 +5,13 @@
 // (WhatsApp / SMS / e-mail links). Automatic sending can be plugged in later: it only has to
 // record the same reminder with status "sent".
 import { HttpError, Reply } from './http.js';
-import { PLANS, subscriptionOf } from './plans.js';
+import { PLANS, hasFeature, subscriptionOf } from './plans.js';
 import { PLATFORM, PAYMENTS, platformSettings, paymentReference } from './billing.js';
 import { storageKey } from './collections.js';
 import { notify, subscribers } from './push.js';
 import { approved, venueProfile } from './venue.js';
 import { onlineOf } from './online.js';
+import { VIDEOS } from './videos.js';
 
 export const INVOICES = 'platform_invoices';
 export const REMINDERS = 'platform_reminders';
@@ -181,6 +182,8 @@ export function tellTeam(store, isTeam, c) {
   }
 }
 
+const waitsForTeam = (c) => !c.internal && !c.demo && c.appReview?.status === 'pending';
+
 export function registerPlatformRoutes(router, { store, needSuper, hashPassword, createVenue }) {
   router.add('GET', '/api/platform/overview', (ctx) => { needSuper(ctx); return overview(store); });
 
@@ -244,6 +247,15 @@ export function registerPlatformRoutes(router, { store, needSuper, hashPassword,
         status: c.appReview.status, reason: c.appReview.reason || '', owner: owner ? { name: owner.name, phone: owner.phone || '', email: owner.email || '' } : null, missing: missingOf(store, c),
       };
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+  // The numbers on the tabs: what waits for a yes or a no.
+  router.add('GET', '/api/platform/waiting', (ctx) => {
+    needSuper(ctx);
+    const all = store.listCompanies();
+    return {
+      approvals: all.filter(waitsForTeam).length,
+      videos: all.filter((c) => hasFeature(c, 'videos')).reduce((sum, c) => sum + store.list(VIDEOS, c.id, (v) => v.status === 'pending').length, 0),
+    };
   });
   // Yes: guests see it. No, before or after it was in the app: the owner reads why, when a reason is given.
   router.add('PUT', '/api/platform/companies/:cid/app-review', (ctx) => {
