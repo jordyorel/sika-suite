@@ -15,8 +15,8 @@ export const signupInfo = () => {
 
 /** WhatsApp with the message ready, the three things to fill in. */
 export const whatsappLink = (number) => `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(t(
-  'Bonjour, je souhaite inscrire mon établissement sur SIKA Suite.\nNom du lieu : \nType (restaurant, bar, hôtel…) : \nVille : ',
-  'Hello, I would like to sign my venue up to SIKA Suite.\nName of the place: \nKind (restaurant, bar, hotel…): \nCity: '))}`;
+  'Bonjour, je souhaite inscrire mon établissement sur SIKA Suite.\nNom du lieu : \nType (restaurant, bar, lounge, boîte de nuit, hôtel, location de véhicules) : \nVille : ',
+  'Hello, I would like to sign my venue up to SIKA Suite.\nName of the place: \nKind (restaurant, bar, lounge, nightclub, hotel, vehicle rental): \nCity: '))}`;
 
 /** The way in for a new venue: the form when sign-ups are open, else WhatsApp, else the page that explains. */
 export function signupLink(props = {}, { open = t('Créer un compte', 'Create an account'), onLeave } = {}) {

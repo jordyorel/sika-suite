@@ -5,7 +5,7 @@ slug: /
 
 ## Qu'est-ce que Sika Suite ?
 
-Sika Suite est l'outil de gestion des lieux de sortie : restaurant, bar, lounge bar et boîte de nuit. Il réunit au même endroit la salle, la prise de commande, la cuisine et le bar, la caisse, les paiements MTN MoMo et Airtel Money, les QR codes des tables, la commande en ligne, la livraison, le stock et les rapports. Il fonctionne sur ordinateur, tablette et téléphone, en français et en anglais.
+Sika Suite est l'outil de gestion pour restaurant, bar, lounge bar, boîte de nuit, hôtel et location de véhicules. Pour les lieux où l'on mange et l'on boit, il réunit au même endroit la salle, la prise de commande, la cuisine et le bar, la caisse, les paiements MTN MoMo et Airtel Money, les QR codes des tables, la commande en ligne, la livraison, le stock et les rapports. Il fonctionne sur ordinateur, tablette et téléphone, en français et en anglais.
 
 Vos clients, eux, n'ont rien à installer : ils scannent le QR code de leur table, ou ouvrent le lien de votre établissement, et commandent depuis leur téléphone sans créer de compte.
 
@@ -31,3 +31,5 @@ Suivez le [guide de démarrage](/guide-demarrage) : en une heure environ, votre 
 | Bar | Écran Bar, boissons et bouteilles, verres et équipements, soirées. |
 | Lounge bar | Comme un bar, avec une cuisine que vous pouvez activer ou non. Tables VIP, soirées. |
 | Boîte de nuit | Pas de cuisine ni de livraison. Tables et carrés VIP, service bouteille, soirées. Thème sombre par défaut pour la page client. |
+| Hôtel | Chambres, planning, réservations, arrivées et départs, ménage. |
+| Location de véhicules | Véhicules, planning, réservations, départs et retours, cautions. En cours d'essai : l'équipe SIKA ouvre ce type avec vous. |

@@ -1,8 +1,8 @@
 # SIKA SUITE
 
-Plateforme de gestion pour les lieux de sortie : **restaurant**, **bar**, **lounge bar** et **boîte de nuit**,
+Plateforme de gestion pour **restaurant**, **bar**, **lounge bar**, **boîte de nuit**, **hôtel** et **location de véhicules**,
 en **français** et en **English**. À l’inscription, le propriétaire choisit son type d’établissement
-(un restaurant utilise le moteur « restaurant », les trois autres le moteur « bar » : bouteilles, VIP, soirées).
+(un restaurant utilise le moteur « restaurant » ; bar, lounge et boîte de nuit le moteur « bar » : bouteilles, VIP, soirées ; l'hôtel et la location de véhicules ont chacun le leur).
 
 Chaque établissement dispose de son propre espace isolé, avec des accès selon le rôle de chaque membre.
 
@@ -226,7 +226,7 @@ test/approval.test.js     nouveaux établissements : cachés de l’appli jusqu�
 
 | Méthode & chemin | Rôle |
 | --- | --- |
-| `POST /api/auth/register` | Créer un établissement (`establishmentType` : restaurant, bar, lounge, nightclub) et son propriétaire |
+| `POST /api/auth/register` | Créer un établissement (`establishmentType` : restaurant, bar, lounge, nightclub, hotel ; `rental` : par l'équipe seulement, établissement test) et son propriétaire |
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Session |
 | `GET /api/meta` | Entreprise, utilisateur, permissions, modules et schémas |
 | `GET/PUT /api/company` | Paramètres et modules |

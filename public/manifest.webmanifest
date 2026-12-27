@@ -1,7 +1,7 @@
 {
   "name": "SIKA SUITE",
   "short_name": "SIKA",
-  "description": "Gestion de votre restaurant, bar ou lounge depuis votre téléphone.",
+  "description": "Gestion de votre restaurant, bar, lounge, boîte de nuit, hôtel ou location de véhicules depuis votre téléphone.",
   "lang": "fr",
   "start_url": "/#/app",
   "scope": "/",

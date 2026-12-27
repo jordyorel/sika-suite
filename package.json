@@ -1,7 +1,7 @@
 {
   "name": "sika-suite",
   "version": "1.0.0",
-  "description": "SIKA SUITE - plateforme SaaS de gestion pour restaurants, bars, lounges et boîtes de nuit",
+  "description": "SIKA SUITE - plateforme SaaS de gestion pour restaurants, bars, lounges, boîtes de nuit, hôtels et locations de véhicules",
   "type": "module",
   "private": true,
   "engines": {
