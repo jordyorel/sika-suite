@@ -4,12 +4,12 @@
 // on the phone each time it loads. The network always comes first; without network the app opens
 // from this copy and shows the latest data seen, marked "X-Sika-Offline" so the app can say so.
 // Orders taken offline are not handled here: the app keeps them and sends them back (offline.js).
-const SHELL = 'sika-shell-v38';
+const SHELL = 'sika-shell-v40';
 const DATA = 'sika-api-v1';
 const NETWORK_WAIT = 6000; // a very slow network counts as none for the page files
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/css/app.css', '/js/app.js', '/manifest.webmanifest', '/icons/icon-192.png']).catch(() => {})));
+  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/css/app.css', '/js/app.js', '/manifest.webmanifest', '/icons/icon-192.png'].map((p) => new Request(p, { cache: 'no-cache' }))).catch(() => {})));
   self.skipWaiting();
 });
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
@@ -66,8 +66,10 @@ async function fileFirstFromNetwork(req) {
   // The app is one page: any address of it opens the saved home page (the React guest journey has its own).
   const guest = /^\/app(\/|$)/.test(new URL(req.url).pathname);
   const key = req.mode === 'navigate' ? (guest ? '/app/' : '/') : req;
+  // Pages and code are always checked with the server: the browser's own copy may be from before an update.
+  const fresh = /^\/(img|icons|vendor)\//.test(new URL(req.url).pathname) ? {} : { cache: 'no-cache' };
   try {
-    const res = await Promise.race([fetch(req), new Promise((_, no) => setTimeout(() => no(new Error('slow')), NETWORK_WAIT))]);
+    const res = await Promise.race([fetch(req, fresh), new Promise((_, no) => setTimeout(() => no(new Error('slow')), NETWORK_WAIT))]);
     if (res.ok && res.type === 'basic') cache.put(key, res.clone()).catch(() => {});
     return res;
   } catch {

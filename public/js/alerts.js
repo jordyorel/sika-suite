@@ -11,22 +11,22 @@ const SOUND_KEY = 'sika_alert_sound';
 // Which events ring for which role. Badges on the tabs are shown to everyone concerned.
 const ROLE_EVENTS = {
   kitchen: ['toCook'],
-  barman: ['toCook', 'ready', 'qr', 'momo', 'toLeave'],
+  barman: ['toCook', 'counterReady', 'ready', 'qr', 'momo', 'toLeave'],
   waiter: ['ready', 'qr', 'toLeave', 'booking'],
   driver: ['toLeave'],
   screen_floor: ['ready', 'qr', 'booking'],
-  screen_bar: ['toCook', 'momo', 'booking'],
+  screen_bar: ['toCook', 'counterReady', 'momo', 'booking'],
   screen_kitchen: ['toCook'],
   screen_desk: ['booking'],
   screen_counter: ['booking', 'overdue'],
   screen_housekeeping: ['toClean'],
-  cashier: ['qr', 'momo', 'toLeave', 'booking'],
+  cashier: ['counterReady', 'qr', 'momo', 'toLeave', 'booking'],
   manager: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
   admin: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
   owner: ['overdue', 'papers', 'late', 'qr', 'momo', 'toLeave', 'lowStock', 'review', 'booking'],
 };
 // On these screens the matching events ring too, whatever the role (an owner helping in the kitchen).
-const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook'], plan: ['ready'], pos: ['ready'], cashier: ['momo'], housekeeping: ['toClean'] };
+const PAGE_EVENTS = { kitchen: ['toCook'], bar: ['toCook', 'counterReady'], plan: ['ready'], pos: ['ready'], cashier: ['momo'], housekeeping: ['toClean'] };
 
 let timer = null;
 let modId = null;
@@ -101,6 +101,11 @@ function diff(before, now) {
   for (const i of newOnes('ready')) {
     events.push({ type: 'ready', urgent: true, page: 'plan', icon: 'check',
       title: L ? 'Ready to serve' : 'Prêt à servir', text: [i.place, i.server, `${i.qty} × ${i.name}`].filter(Boolean).join(' · ') });
+  }
+  // A dish for a guest at the counter: the bar is called, not the room.
+  for (const i of newOnes('counterReady')) {
+    events.push({ type: 'counterReady', urgent: true, page: 'bar', icon: 'check',
+      title: L ? 'Dish ready for the counter' : 'Plat prêt pour le comptoir', text: `${i.place} · ${i.qty} × ${i.name}` });
   }
   for (const o of newOnes('toLeave')) {
     events.push({ type: 'toLeave', urgent: true, page: 'deliveries', icon: 'scooter',

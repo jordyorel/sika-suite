@@ -884,6 +884,7 @@ async function settings(ctx) {
   const check = (ok, title, sub, href) => ({ lead: tile(icon(ok ? 'check' : 'alert'), ok ? 'ok' : 'danger'), title, sub, href: ok ? null : href });
   const ready = [
     check(s.verified, s.verified ? t('Loueur vérifié par Sika', 'Company checked by Sika') : t('Pas encore vérifié par Sika', 'Not checked by Sika yet'), s.verified ? null : t('L’équipe Sika contrôle votre entreprise avant de vous montrer aux clients', 'The Sika team checks your company before showing you to clients')),
+    ...(c.appReview ? [check(false, t('Pas encore validé par l’équipe SIKA', 'Not approved by the SIKA team yet'), c.appReview.reason || null)] : []),
     check(c.appVisible !== false, t('Affiché dans l’appli', 'Shown in the app'), c.appVisible === false ? t('À activer dans « Mon établissement »', 'Turn it on in “My venue”') : null, '#/admin/settings'),
     check(hasFeature('reservations'), t('Réservations comprises dans l’offre', 'Bookings included in the plan'), hasFeature('reservations') ? null : t('Voir les offres', 'See the plans'), '#/admin/subscription'),
     check(ways.length > 0, ways.length ? t(`Paiement à l’avance par ${ways.join(' et ')}`, `Paid in advance by ${ways.join(' and ')}`) : t('Pas de numéro marchand Mobile Money', 'No mobile money merchant number'), ways.length ? null : t('Sans lui, aucune réservation dans l’appli : une location se paie à l’avance', 'Without it, no booking in the app: a rental is paid for in advance'), '#/admin/settings'),

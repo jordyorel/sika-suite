@@ -23,6 +23,10 @@ const ACCOUNTING = [
   item('acc-ohada', 'Livres OHADA', 'OHADA books', 'layers'),
 ];
 
+/** The short videos of the Sika app, in every kind of venue (views/videos.js). */
+const VIDEOS = { page: 'videos', fr: 'Vidéos', en: 'Videos', icon: 'play', need: 'core.settings', feature: 'videos' };
+
+// `hidden`: a page opened from another one, absent from the menus.
 export const NAV = {
   restaurant: [
     { page: 'dashboard', fr: 'Tableau de bord', en: 'Dashboard', icon: 'dashboard', need: 'restaurant.read' },
@@ -31,6 +35,7 @@ export const NAV = {
     { page: 'watch', fr: 'En préparation', en: 'In preparation', icon: 'clock', need: 'restaurant.watch', when: () => !!state.meta?.screen },
     { page: 'kitchen', fr: 'Cuisine', en: 'Kitchen', icon: 'kitchen', need: 'restaurant.kitchen' },
     { page: 'bar', fr: 'Bar (boissons)', en: 'Bar (drinks)', icon: 'cocktail', need: 'restaurant.bar' },
+    { page: 'counter', fr: 'Commande au bar', en: 'Order at the bar', icon: 'cocktail', need: ['restaurant.order', 'restaurant.pos'], feature: 'counter_orders', hidden: true }, // opened from the Bar screen
     { page: 'cashier', fr: 'Caisse', en: 'Cashier', icon: 'cash', need: 'restaurant.cash' },
     { page: 'deliveries', fr: 'Livraisons', en: 'Deliveries', icon: 'scooter', need: ['restaurant.pos', 'restaurant.serve', 'restaurant.cash', 'restaurant.deliver'], feature: 'delivery' },
     { coll: 'reservations', icon: 'calendar' },
@@ -50,6 +55,7 @@ export const NAV = {
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'restaurant.reports', feature: 'monthly_review' },
     ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+    VIDEOS,
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'restaurant.read' },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'restaurant.read' },
     { coll: 'customers', icon: 'users' },
@@ -61,6 +67,7 @@ export const NAV = {
     { page: 'pos', fr: 'Commandes & consos', en: 'Orders & tabs', icon: 'cocktail', need: 'bar.pos' },
     { page: 'watch', fr: 'En préparation', en: 'In preparation', icon: 'clock', need: 'bar.watch', when: () => !!state.meta?.screen },
     { page: 'bar', fr: 'Bar (boissons)', en: 'Bar (drinks)', icon: 'cocktail', need: 'bar.bar' },
+    { page: 'counter', fr: 'Commande au bar', en: 'Order at the bar', icon: 'cocktail', need: ['bar.order', 'bar.pos'], feature: 'counter_orders', hidden: true }, // opened from the Bar screen
     { page: 'kitchen', fr: 'Cuisine', en: 'Kitchen', icon: 'kitchen', need: 'bar.kitchen', when: has('kitchen') },
     { page: 'cashier', fr: 'Caisse', en: 'Cashier', icon: 'cash', need: 'bar.cash' },
     { page: 'deliveries', fr: 'Livraisons', en: 'Deliveries', icon: 'scooter', need: ['bar.pos', 'bar.serve', 'bar.cash', 'bar.deliver'], feature: 'delivery', when: has('delivery') },
@@ -83,6 +90,7 @@ export const NAV = {
     { page: 'review', fr: 'Bilan mensuel', en: 'Monthly review', icon: 'doc', need: 'bar.reports', feature: 'monthly_review' },
     ...ACCOUNTING,
     { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+    VIDEOS,
     { page: 'online', fr: 'Commande en ligne', en: 'Online ordering', icon: 'globe', need: 'bar.read', when: has('online') },
     { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'bar.read' },
     { coll: 'customers', icon: 'users' },
@@ -109,6 +117,7 @@ NAV.hotel = [
   { page: 'reports', fr: 'Rapports', en: 'Reports', icon: 'chart', need: 'hotel.reports', feature: 'reports' },
   ...ACCOUNTING,
   { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+  VIDEOS,
   { page: 'reviews', fr: 'Avis clients', en: 'Guest reviews', icon: 'star', need: 'hotel.read' },
   { coll: 'customers', icon: 'users', need: 'hotel.read' },
   { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'hotel.read', feature: 'customers' },
@@ -134,13 +143,14 @@ NAV.rental = [
   { page: 'reports', fr: 'Rapports', en: 'Reports', icon: 'chart', need: 'rental.reports', feature: 'reports' },
   ...ACCOUNTING,
   { section: { fr: 'Clients', en: 'Customers' }, icon: 'heart' },
+  VIDEOS,
   { page: 'reviews', fr: 'Avis clients', en: 'Client reviews', icon: 'star', need: 'rental.read' },
   { coll: 'customers', icon: 'users', need: 'rental.read' },
   { page: 'promos', fr: 'Promos SMS', en: 'SMS promotions', icon: 'mobile', need: 'rental.read', feature: 'customers' },
 ];
 
 /** What a shared screen of each mode opens, and nothing else (src/screens.js). */
-export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'cashier'], kitchen: ['kitchen'], desk: ['planning', 'stays', 'housekeeping', 'cashier'], housekeeping: ['housekeeping'], counter: ['planning', 'rentals', 'garage', 'cashier'] };
+export const SCREEN_PAGES = { floor: ['plan', 'pos', 'watch'], bar: ['bar', 'counter', 'cashier'], kitchen: ['kitchen'], desk: ['planning', 'stays', 'housekeeping', 'cashier'], housekeeping: ['housekeeping'], counter: ['planning', 'rentals', 'garage', 'cashier'] };
 /** False for a feature still being tried in the test venues: nothing of it is shown elsewhere (src/plans.js). */
 export const isKnown = (key) => !key || !state.meta?.planFor || key in state.meta.planFor;
 /** Is this screen part of this kind of venue (a nightclub has no kitchen, no delivery…)? */
@@ -157,7 +167,7 @@ export function canUse(perms, need) {
 /** First screen of a module this user may open (the dashboard for managers, the kitchen for a cook…). */
 export function firstPage(mod, perms) {
   for (const item of NAV[mod.id] || []) {
-    if (item.section || !shownFor(item) || (item.need && !canUse(perms, item.need))) continue;
+    if (item.section || item.hidden || !shownFor(item) || (item.need && !canUse(perms, item.need))) continue;
     if (item.coll && !mod.collections[item.coll]?.canRead) continue;
     return item.coll || item.page;
   }

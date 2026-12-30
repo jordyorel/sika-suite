@@ -160,9 +160,12 @@ export const laterText = (o) => (o.scheduled ? `${new Date(o.scheduled.for).toLo
 export const waitsSince = (o, at) => (o.scheduled?.start > at ? o.scheduled.start : at);
 export const tooEarly = (o) => !!o.scheduled && Date.parse(o.scheduled.start) > Date.now();
 
-/** Where an order goes: its table, or delivery, or takeaway with who it is for (the guest's table, or a name). */
+/** On the counter now (a guest who took a table is at that table). Same as the server: src/venue.js. */
+export const atCounter = (o) => o?.type === 'counter' && !o.tableName;
+/** Where an order goes: its table, the counter ("Comptoir · Awa"), or delivery, or takeaway with who it is for (the guest's table, or a name). */
 export function placeOf(o) {
   if (o.tableName) return o.tableName;
+  if (atCounter(o)) return [t('Comptoir', 'Counter'), o.counter?.name || o.counter?.no].filter(Boolean).join(' · ');
   if (o.type === 'delivery') return t('Livraison', 'Delivery');
   const from = o.fromTable ? `${/^\d/.test(o.fromTable) ? 'table ' : ''}${o.fromTable}` : o.type === 'takeaway' ? o.customerName : '';
   return [t('À emporter', 'Takeaway'), from].filter(Boolean).join(' · ');

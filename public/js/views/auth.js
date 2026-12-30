@@ -1,6 +1,7 @@
 // Sign in and account creation (establishment + owner). The owner picks the kind of place first.
 import { state, post, setToken, setLang, t, fieldErrorText } from '../core.js';
 import { phoneInput, loginInput } from '../phone.js';
+import { secondNumber, signupInfo, signupLink } from '../signup.js';
 import { h, icon, clear, langSwitch, toast, sikaBrand } from '../ui.js';
 
 // Kinds of places (mirrors ESTABLISHMENT_TYPES in src/app.js).
@@ -12,8 +13,13 @@ const TYPES = [
   { id: 'hotel', icon: 'bed', fr: 'Hôtel', en: 'Hotel', d: 'Chambres, planning, réservations, ménage', dEn: 'Rooms, planning, bookings, housekeeping' },
 ];
 
-export function renderAuth(root, mode, { go, rerender }) {
+export async function renderAuth(root, mode, { go, rerender }) {
   const isRegister = mode === 'register';
+  if (isRegister) {
+    const info = await signupInfo();
+    if (!location.hash.startsWith('#/register')) return; // gone elsewhere meanwhile
+    if (!info.open) { onRequest(root, info.whatsapp.length > 0, rerender); return; }
+  }
   const alert = h('div', { class: 'alert hidden', role: 'alert' });
   const showError = (msg) => { alert.textContent = msg; alert.classList.remove('hidden'); };
   const submit = h('button', { class: 'btn btn-primary btn-lg btn-block', type: 'submit' }, isRegister ? t('Créer mon espace', 'Create my workspace') : t('Se connecter', 'Sign in'));
@@ -108,7 +114,7 @@ export function renderAuth(root, mode, { go, rerender }) {
 
   const switcher = h('p', { class: 'auth-switch' },
     isRegister ? t('Vous avez déjà un compte ? ', 'Already have an account? ') : t('Pas encore de compte ? ', 'No account yet? '),
-    h('a', { href: isRegister ? '#/login' : '#/register', style: { fontWeight: '700' } }, isRegister ? t('Se connecter', 'Sign in') : t('Créer un compte', 'Create an account')),
+    isRegister ? h('a', { href: '#/login', style: { fontWeight: '700' } }, t('Se connecter', 'Sign in')) : signupLink({ style: { fontWeight: '700' } }),
     isRegister ? null : h('a', { class: 'auth-screen', href: '#/ecran' }, icon('mobile'), h('span', {}, h('b', {}, t('Installer un écran de service', 'Set up a service screen')), h('small', {}, t('Sur le POS des serveurs, du bar ou de la cuisine', 'On the POS of the waiters, the bar or the kitchen')))));
 
   const box = h('div', { class: 'auth-box' },
@@ -124,4 +130,19 @@ export function renderAuth(root, mode, { go, rerender }) {
 
   clear(root).append(h('div', { class: 'auth-page' }, side, h('main', { class: 'auth-main' }, box)));
   setTimeout(() => form.querySelector('input')?.focus(), 30);
+}
+
+/** Sign-ups on request: two sentences, and the way to reach the team. */
+function onRequest(root, whatsapp, rerender) {
+  clear(root).append(h('div', { class: 'auth-page' },
+    h('aside', { class: 'auth-side' }, sikaBrand('#/', 'on-dark'),
+      h('div', {}, h('h2', {}, t('Votre espace, préparé avec vous', 'Your workspace, set up with you'))), h('small', {}, '© SIKA SUITE')),
+    h('main', { class: 'auth-main' }, h('div', { class: 'auth-box' },
+      h('div', { class: 'gap', style: { justifyContent: 'space-between', marginBottom: '1.2rem' } }, sikaBrand('#/'), langSwitch((code) => { setLang(code); rerender(); })),
+      h('h1', { style: { fontSize: '1.8rem' } }, t('Inscrire votre établissement', 'Sign your venue up')),
+      h('p', { class: 'muted', style: { marginBottom: '1.4rem' } }, whatsapp
+        ? t('SIKA Suite n’est pas encore ouvert à tous. Écrivez-nous sur WhatsApp : nous créons votre compte avec vous.', 'SIKA Suite is not open to everyone yet. Write to us on WhatsApp: we set your account up with you.')
+        : t('SIKA Suite n’est pas encore ouvert à tous. Les inscriptions se font pour l’instant avec l’équipe SIKA.', 'SIKA Suite is not open to everyone yet. For now, accounts are opened with the SIKA team.')),
+      whatsapp ? signupLink({ class: 'btn btn-primary btn-lg btn-block' }) : null, secondNumber(),
+      h('p', { class: 'auth-switch' }, t('Vous avez déjà un compte ? ', 'Already have an account? '), h('a', { href: '#/login', style: { fontWeight: '700' } }, t('Se connecter', 'Sign in')))))));
 }

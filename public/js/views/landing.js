@@ -1,5 +1,6 @@
 // Public landing page: value proposition, the kinds of venues served, calls to action.
 import { t, state, get, post, setToken } from '../core.js';
+import { secondNumber, signupLink } from '../signup.js';
 import { h, icon, clear, toast, carousel, sikaBrand } from '../ui.js';
 
 const FEATURES = [
@@ -66,7 +67,7 @@ export function renderLanding(root, { changeLang, go }) {
     link('demo', t('Démo', 'Demo')),
     h('div', { class: 'nav-menu-actions' },
       h('a', { class: 'btn btn-ghost', href: '#/login' }, t('Se connecter', 'Sign in')),
-      h('a', { class: 'btn btn-primary', href: '#/register' }, t('Créer un compte', 'Create an account'))));
+      signupLink({ class: 'btn btn-primary' })));
   const burger = h('button', {
     class: 'icon-btn nav-burger', type: 'button', 'aria-label': t('Menu', 'Menu'), 'aria-expanded': 'false', 'aria-controls': 'landing-menu',
     onclick: () => { const open = !menu.classList.contains('open'); menu.classList.toggle('open', open); burger.setAttribute('aria-expanded', String(open)); },
@@ -78,7 +79,7 @@ export function renderLanding(root, { changeLang, go }) {
       h('div', { class: 'nav-actions' },
         langPick,
         h('a', { class: 'btn btn-ghost only-wide', href: '#/login' }, t('Se connecter', 'Sign in')),
-        h('a', { class: 'btn btn-primary only-wide', href: '#/register' }, t('Créer un compte', 'Create an account')),
+        signupLink({ class: 'btn btn-primary only-wide' }),
         burger)));
 
   // ---- hero ----
@@ -87,10 +88,10 @@ export function renderLanding(root, { changeLang, go }) {
       h('div', { class: 'hero-copy' },
         h('h1', {}, t('Pilotez votre activité', 'Run your business'), h('br'), h('span', { class: 'grad' }, t('en toute simplicité.', 'with ease.'))),
         h('p', { class: 'lead' }, t(
-          'Restaurant, bar ou boîte de nuit, Sika Suite centralise vos opérations, vos équipes et vos finances dans un seul espace.',
-          'Restaurant, bar or nightclub: Sika Suite brings your operations, your teams and your finances together in one place.')),
+          'Restaurant, bar, lounge, boîte de nuit, hôtel ou location de véhicules : Sika Suite centralise vos opérations, vos équipes et vos finances dans un seul espace.',
+          'Restaurant, bar, lounge, nightclub, hotel or vehicle rental: Sika Suite brings your operations, your teams and your finances together in one place.')),
         h('div', { class: 'hero-cta' },
-          h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, t('Créer un compte', 'Create an account')),
+          h('div', { class: 'signup-ways' }, signupLink({ class: 'btn btn-primary btn-lg' }), secondNumber()),
           toDemo('btn btn-lg btn-outline', icon('play'), t('Voir la démo', 'See the demo'))),
         h('div', { class: 'hero-trust' },
           h('span', {}, icon('badgeCheck'), t('Sans engagement', 'No commitment')),
@@ -147,22 +148,27 @@ export function renderLanding(root, { changeLang, go }) {
   const modules = h('section', { class: 'section alt', id: 'modules' },
     h('div', { class: 'wrap' },
       h('div', { class: 'section-head' },
-        h('h2', {}, t('Pensé pour chaque lieu de sortie', 'Made for every place people go out')),
-        h('p', {}, t('À l’inscription, choisissez votre type d’établissement : SIKA SUITE s’adapte.',
-          'Pick your kind of venue when you sign up: SIKA SUITE adapts.'))),
+        h('h2', {}, t('Pensé pour chaque établissement', 'Made for every kind of venue')),
+        h('p', {}, t('SIKA SUITE s’adapte à votre activité.', 'SIKA SUITE adapts to your business.'))),
       h('div', { class: 'modules' },
         moduleCard('a', 'restaurant', t('Gestion de restaurant', 'Restaurant management'),
           t('Menus, produits, prix, tables, commandes, serveurs, caisse, factures et paiements.', 'Menus, products, prices, tables, orders, waiters, cashier, invoices and payments.'),
           [t('Commande par QR code', 'QR code ordering'), t('Suivi de la cuisine en temps réel', 'Live kitchen tracking'), t('Stocks & rapports de ventes', 'Stock & sales reports')]),
-        moduleCard('b', 'bar', t('Bar & lounge bar', 'Bar & lounge bar'),
-          t('Boissons, bouteilles, verres, tables, barmen, consommations par table et événements.', 'Drinks, bottles, glassware, tables, bartenders, tab tracking and events.'),
-          [t('Consommations par table', 'Tab tracking per table'), t('Tables VIP & seuils', 'VIP tables & minimum spend'), t('Événements & soirées', 'Events & nights')]),
-        moduleCard('c', 'club', t('Boîte de nuit', 'Nightclub'),
+        moduleCard('b', 'bar', t('Bar', 'Bar'),
+          t('Boissons, bouteilles, verres, tables, barmen et caisse.', 'Drinks, bottles, glassware, tables, bartenders and cashier.'),
+          [t('Consommations par table', 'Tab tracking per table'), t('Écran Bar en temps réel', 'Live Bar screen'), t('Stock des bouteilles', 'Bottle stock')]),
+        moduleCard('c', 'lounge', t('Lounge bar', 'Lounge bar'),
+          t('Cocktails, bouteilles et tables VIP, avec ou sans cuisine.', 'Cocktails, bottles and VIP tables, with or without a kitchen.'),
+          [t('Tables VIP & consommation minimale', 'VIP tables & minimum spend'), t('Événements & soirées', 'Events & nights'), t('Commande par QR code', 'QR code ordering')]),
+        moduleCard('d', 'club', t('Boîte de nuit', 'Nightclub'),
           t('Tables VIP, bouteilles, soirées et commandes depuis la table, même quand la musique est forte.', 'VIP tables, bottles, events and table ordering, even when the music is loud.'),
           [t('Tables VIP & consommation minimale', 'VIP tables & minimum spend'), t('Soirées & prix d’entrée', 'Events & entry price'), t('Commande par QR code', 'QR code ordering')]),
-        moduleCard('d', 'hotel', t('Hôtel', 'Hotel'),
+        moduleCard('b', 'hotel', t('Hôtel', 'Hotel'),
           t('Chambres, prix, planning, réservations, arrivées et départs, ménage, factures.', 'Rooms, prices, planning, bookings, check-in and check-out, housekeeping, invoices.'),
-          [t('Réservation dans l’appli Sika', 'Booking in the Sika app'), t('Jamais deux fois la même chambre', 'Never the same room twice'), t('Suivi du ménage', 'Housekeeping tracking')]))));
+          [t('Réservation dans l’appli Sika', 'Booking in the Sika app'), t('Jamais deux fois la même chambre', 'Never the same room twice'), t('Suivi du ménage', 'Housekeeping tracking')]),
+        moduleCard('a', 'rental', t('Location de véhicules', 'Vehicle rental'),
+          t('Véhicules, prix, planning, réservations, départs et retours, cautions, factures.', 'Vehicles, prices, planning, bookings, pick-ups and returns, deposits, invoices.'),
+          [t('Réservation dans l’appli Sika', 'Booking in the Sika app'), t('Jamais deux fois le même véhicule', 'Never the same vehicle twice'), t('État du véhicule au départ et au retour', 'Vehicle condition at pick-up and return')]))));
 
   // ---- demo: live figures of the demo venue, and a preview of its dashboard ----
   const point = (n, text) => h('li', {}, h('b', {}, n), text);
@@ -229,10 +235,9 @@ export function renderLanding(root, { changeLang, go }) {
     h('div', { class: 'wrap' },
       h('div', { class: 'cta' },
         h('h2', {}, t('Prêt à passer à SIKA SUITE ?', 'Ready to switch to SIKA SUITE?')),
-        h('p', {}, t('Créez votre espace en deux minutes, invitez votre équipe et commencez à encaisser aujourd’hui.',
-          'Create your workspace in two minutes, invite your team and start collecting today.')),
+        h('p', {}, t('Votre espace, votre équipe et votre caisse au même endroit.', 'Your workspace, your team and your cashier in one place.')),
         h('div', { class: 'hero-cta', style: { justifyContent: 'center' } },
-          h('a', { class: 'btn btn-primary btn-lg', href: '#/register', style: { background: '#fff', color: '#4c1d95' } }, t('Créer un compte', 'Create an account')),
+          h('div', { class: 'signup-ways' }, signupLink({ class: 'btn btn-primary btn-lg', style: { background: '#fff', color: '#4c1d95' } }), secondNumber()),
           h('a', { class: 'btn btn-ghost btn-lg', href: '#/login' }, t('J’ai déjà un compte', 'I already have an account')),
           toDemo('btn btn-ghost btn-lg', icon('eye'), t('Voir la démo', 'See the demo'))))));
 
@@ -247,7 +252,7 @@ export function renderLanding(root, { changeLang, go }) {
       h('div', { class: 'footer-grid' },
         h('div', { class: 'footer-about' },
           sikaBrand('#/'),
-          h('p', {}, t('L’outil de gestion des restaurants, bars, lounges, boîtes de nuit et hôtels.', 'The management tool for restaurants, bars, lounges, nightclubs and hotels.'))),
+          h('p', {}, t('L’outil de gestion des restaurants, bars, lounge bars, boîtes de nuit, hôtels et locations de véhicules.', 'The management tool for restaurants, bars, lounge bars, nightclubs, hotels and vehicle rentals.'))),
         footCol(t('Produit', 'Product'),
           h('a', { href: '#/', onclick: jump('features') }, t('Fonctionnalités', 'Features')),
           to('/docs/centre-aide/abonnement.html', t('Offres et tarifs', 'Plans and pricing')),
@@ -278,7 +283,7 @@ function sparkline() {
 
 function moduleCard(variant, iconName, title, text, bullets) {
   return h('article', { class: `module-card ${variant === 'a' ? '' : variant}`.trim() },
-    h('div', { class: 'ico' }, icon(iconName === 'restaurant' ? 'cake' : iconName === 'bar' ? 'cocktail' : iconName === 'hotel' ? 'bed' : 'star')),
+    h('div', { class: 'ico' }, icon(iconName === 'restaurant' ? 'cake' : iconName === 'bar' ? 'bar' : iconName === 'lounge' ? 'cocktail' : iconName === 'hotel' ? 'bed' : iconName === 'rental' ? 'car' : 'star')),
     h('h3', {}, title),
     h('p', {}, text),
     h('ul', {}, ...bullets.map((b) => h('li', {}, b))));

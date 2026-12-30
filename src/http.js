@@ -1,5 +1,8 @@
 import { SECURITY_HEADERS } from './security.js';
 
+/** Said to guests when a venue is not in the Sika app yet, or no longer (src/venue.js, approved). */
+export const NOT_APPROVED = 'Cet établissement n’est pas encore ouvert sur SIKA / This venue is not open on SIKA yet';
+
 export class HttpError extends Error {
   constructor(status, code, message, extra = {}) {
     super(message || code);
@@ -86,6 +89,18 @@ export function readJson(req, limit = 6 * 1024 * 1024) {
     });
     req.on('error', reject);
   });
+}
+
+/** The body as it came (a piece of a video), up to `limit` bytes. */
+export async function readRaw(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw new HttpError(413, 'payload_too_large', 'Requête trop volumineuse / Payload too large');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** Tiny router supporting :param segments. */

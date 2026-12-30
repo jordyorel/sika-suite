@@ -1,8 +1,8 @@
 # SIKA SUITE
 
-Plateforme de gestion pour les lieux de sortie : **restaurant**, **bar**, **lounge bar** et **boîte de nuit**,
+Plateforme de gestion pour **restaurant**, **bar**, **lounge bar**, **boîte de nuit**, **hôtel** et **location de véhicules**,
 en **français** et en **English**. À l’inscription, le propriétaire choisit son type d’établissement
-(un restaurant utilise le moteur « restaurant », les trois autres le moteur « bar » : bouteilles, VIP, soirées).
+(un restaurant utilise le moteur « restaurant » ; bar, lounge et boîte de nuit le moteur « bar » : bouteilles, VIP, soirées ; l'hôtel et la location de véhicules ont chacun le leur).
 
 Chaque établissement dispose de son propre espace isolé, avec des accès selon le rôle de chaque membre.
 
@@ -198,6 +198,7 @@ public/
                           qr-public
   vendor/qrcode.js        génération des QR codes (qrcode-generator, MIT)
 test/api.test.js          tests d’API de bout en bout
+test/approval.test.js     nouveaux établissements : cachés de l’appli jusqu’à la validation
 ```
 
 ### Principes
@@ -225,7 +226,7 @@ test/api.test.js          tests d’API de bout en bout
 
 | Méthode & chemin | Rôle |
 | --- | --- |
-| `POST /api/auth/register` | Créer un établissement (`establishmentType` : restaurant, bar, lounge, nightclub) et son propriétaire |
+| `POST /api/auth/register` | Créer un établissement (`establishmentType` : restaurant, bar, lounge, nightclub, hotel ; `rental` : par l'équipe seulement, établissement test) et son propriétaire |
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Session |
 | `GET /api/meta` | Entreprise, utilisateur, permissions, modules et schémas |
 | `GET/PUT /api/company` | Paramètres et modules |
@@ -356,11 +357,28 @@ Réservé aux super-administrateurs (`npm run superadmin -- email [mdp] [nom]` o
 - **Échéances & relances** : échus, paiements attendus, essais finissant sous 7 jours, abonnements finissant sous 15 jours. « Relancer » prépare le message (référence, moyens de paiement, tarif) et l'ouvre dans WhatsApp, SMS ou e-mail ; la relance est notée. L'envoi automatique pourra être branché plus tard.
 - Code : `src/platform.js` (API), `public/js/views/platform.js` (écrans).
 
+### Inscriptions sur demande
+
+**Espace plateforme › Réglages › Inscriptions** : « Sur demande » (par défaut) ou « Ouvertes ». Sur demande, `POST /api/auth/register` répond 403 (`signup_on_request`) et le site propose d'écrire à l'équipe sur WhatsApp ; l'équipe crée le compte avec « Nouveau client ». Les deux numéros WhatsApp se règlent au même endroit ; `GET /api/public/signup` ne donne qu'eux et l'état des inscriptions. Restent possibles : la démo, les membres ajoutés par un propriétaire, un second établissement (il attend la validation), la connexion.
+
+Les scripts `demo-hotel.js` et `demo-night-accounts.js` s'inscrivent sur un serveur qui tourne : passez-le d'abord sur « Ouvertes ».
+
+### Validation des nouveaux établissements
+
+Un établissement qui s'inscrit lui-même (ou qu'un propriétaire ajoute dans « Mes établissements ») reste hors de l'appli SIKA jusqu'à ce que l'équipe dise oui : **Espace plateforme › À valider**, « Valider » ou « Refuser » avec un motif facultatif lu par le propriétaire. La fiche d'un client permet aussi de « Masquer de l'app » un établissement déjà visible, puis de le revalider.
+
+- Le champ `appReview` de l'établissement porte la décision (`pending`, `approved`, `refused`). **Absent : déjà validé** (établissements d'avant cette règle, et ceux créés par l'équipe). Tout passe par `approved()` (`src/venue.js`) et `ctx.approved()` / `ctx.inApp()` (`src/app.js`).
+- En attente ou refusé : absent des listes, de la recherche, des vidéos et des publicités ; sa fiche, sa page publique `/r/…`, la commande et la réservation à distance répondent 404 (`not_approved`).
+- Les QR codes de ses tables marchent (menu, commande, suivi) : la clé de la table fait la différence. Son équipe voit l'aperçu de sa page dans Suite.
+- Les téléphones de l'équipe SIKA qui ont activé les notifications sont prévenus à chaque inscription.
+
 ### Établissements test
 
 Les nouveautés commencent dans les établissements test. Dans la fiche d'un client, « Mettre en test » (ou « Retirer des tests ») ; la liste des clients a un filtre « Test ».
 
 Un établissement test peut être masqué au public (« Afficher l'établissement dans l'appli Sika » : non). L'appli SIKA le montre encore aux téléphones où le code de test du serveur a été tapé (`SIKA_TEST_CODE`).
+
+Vidéos courtes (Clients › Vidéos) : 30 secondes au plus, validées par l'équipe Sika (Espace plateforme › Vidéos), puis montrées dans « Découvrir » de l'appli. Le serveur les prépare avec `ffmpeg` (sur un Mac : `brew install ffmpeg`) et les range dans `SIKA_MEDIA_DIR` (`data/videos` par défaut).
 
 1. Dans `src/plans.js`, écrire la nouveauté dans `FEATURES` avec `testing: true`, et l'ajouter aux offres qui la comprendront. Ses routes appellent `ctx.feature('…')`, son entrée de menu porte `feature: '…'`.
 2. Mettre en ligne : seuls les établissements test la voient. Pour les autres, rien n'apparaît, ni menu, ni cadenas, ni ligne dans les offres.
@@ -404,6 +422,15 @@ Le carrousel de photos de la page d'accueil peut mettre en avant des établissem
 - **Affichage :** pendant ses dates, la bannière remplace les photos du carrousel, avec la mention « Sponsorisé ». Sans bannière en cours, nos propres photos s'affichent.
 - **Paiement :** le bouton « Paiement » crée une facture payée au nom de l'établissement. Elle apparaît dans l'onglet Factures.
 - **Suivi :** vues et clics (chacun compté une fois par visiteur et par heure), pour montrer à l'établissement ce qu'il a obtenu.
+
+## Commande au comptoir (à l’essai, établissements de test)
+
+- Fonction `counter_orders` (`src/plans.js`, `testing: true`) : bouton **Nouvelle commande** sur l’écran Bar, avec un compte ou sur l’écran partagé « Bar / caisse » (`public/js/views/counter.js`).
+- Commande `type: 'counter'`, sans table : `counter: { no, name }`, numéro qui repart à 1 chaque nuit. Libellé « Comptoir · Awa » ou « Comptoir · 12 » partout (`counterLabel` dans `src/venue.js`, `placeOf` dans `public/js/core.js`). L’ancienne vente à emporter « Comptoir » reste une vente à emporter.
+- `POST /api/m/<module>/orders` accepte `serve: true` (boissons du bar servies aussitôt), `takerId` (« Prise par ») et `pay: { payments, customer }` avec `clientKey` : commande, service et paiement en une requête, tout ou rien. `POST …/orders/:id/items` accepte aussi `clientKey`, `serve` et `takerId`.
+- L’écran partagé du bar a le droit `order` : au comptoir, à table, à emporter ; jamais une livraison.
+- `GET …/closing` renvoie `tabs` (notes encore dues, sans bloquer) et `GET …/reports` renvoie `byPlace` (tables, comptoir, à emporter, livraison).
+- Tests : `test/counter.test.js`.
 
 ## Commande en ligne et livraison (page publique sans QR)
 

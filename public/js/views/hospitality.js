@@ -1,6 +1,6 @@
 // Restaurant & bar operations: dashboard, table plan, order taking (POS), kitchen display,
 // cashier (split payments, cash closing), QR codes for guests, invoices and sales reports.
-import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtNum, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay, serviceDayOf, placeOf, laterText, waitsSince, tooEarly, METHOD_LABEL, ROLE_LABEL } from '../core.js';
+import { api, get, post, patch, state, t, lbl, unitLabel, fmtMoney, fmtNum, fmtDate, fmtDateTime, fmtTime, elapsed, serviceDay, serviceDayOf, placeOf, atCounter, laterText, waitsSince, tooEarly, METHOD_LABEL, ROLE_LABEL } from '../core.js';
 import { printReceipt, printKitchen, giveReceipt, receiptChoice, cashDrawer, invoiceReceipt, momoReceipt, partialReceipt, refundReceipt, offlineReceipt, receiptSettings, receiptLogo } from '../receipt.js';
 import { hasDevice, hasPrinter } from '../printer.js';
 import { h, icon, pageHead, dateRange, cardHead, listRows, tile, badge, laterBadge, empty, loading, toast, toastError, openModal, clear, table, confirmDialog, download, csvEscape, carousel } from '../ui.js';
@@ -11,7 +11,8 @@ import { renderQrCard, ensureFont, loadImage, DEFAULT_QR_STYLE, QR_HD, QR_PRINT,
 import { qrStyleEditor } from './appearance.js';
 import { pushPrompt } from '../push.js';
 import { isIOS } from '../platform.js';
-import { keepOrder, keepPayment, pendingOrders, pendingPaid } from '../offline.js';
+import { keepOrder, keepPayment, pendingAdded, pendingOrders, pendingPaid } from '../offline.js';
+import { counterPage, counterTabs } from './counter.js';
 import { onScreen, signed } from '../sign.js';
 import { assignTables } from './team.js';
 import { dayTitle } from './lists.js';
@@ -60,7 +61,7 @@ export function dropOldCarts(ms) {
 }
 
 export async function hospitalityPage(ctx) {
-  const map = { dashboard, plan, pos, kitchen: (c) => kitchen(c, 'kitchen'), bar: (c) => kitchen(c, 'bar'), watch: (c) => kitchen(c, 'watch'), cashier, qr, invoices, reports, reviews };
+  const map = { dashboard, plan, pos, counter: counterPage, kitchen: (c) => kitchen(c, 'kitchen'), bar: (c) => kitchen(c, 'bar'), watch: (c) => kitchen(c, 'watch'), cashier, qr, invoices, reports, reviews };
   return map[ctx.page](ctx);
 }
 
@@ -127,8 +128,8 @@ async function dashboard(ctx) {
         cardHead('receipt', t('Commandes ouvertes', 'Open orders'), open.length ? badge(String(open.length)) : null),
         open.length
           ? listRows(open.map((o) => { const n = o.items.filter((i) => i.status !== 'cancelled').reduce((k, i) => k + i.qty, 0); return {
-            lead: tile(icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : 'table')), title: placeOf(o), sub: `${t(`${n} ${n > 1 ? 'articles' : 'article'}`, `${n} ${n > 1 ? 'items' : 'item'}`)}${tooEarly(o) ? '' : ` · ${elapsed(waitsSince(o, o.openedAt))}`}`,
-            value: fmtMoney(o.total), note: servedAll(o) ? badge(t('À encaisser', 'To collect'), 'warn') : laterBadge(o) || badge(t('En cours', 'In progress')), href: o.tableId && can(ctx, `${mod.id}.pos`) ? `#/app/${mod.id}/pos?table=${o.tableId}` : null };
+            lead: tile(icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : atCounter(o) ? 'cocktail' : 'table')), title: placeOf(o), sub: `${t(`${n} ${n > 1 ? 'articles' : 'article'}`, `${n} ${n > 1 ? 'items' : 'item'}`)}${tooEarly(o) ? '' : ` · ${elapsed(waitsSince(o, o.openedAt))}`}`,
+            value: fmtMoney(o.total), note: servedAll(o) ? badge(t('À encaisser', 'To collect'), 'warn') : laterBadge(o) || badge(t('En cours', 'In progress')), href: atCounter(o) && canOpen(mod, 'counter', ctx.meta.user.perms) ? `#/app/${mod.id}/bar` : o.tableId && can(ctx, `${mod.id}.pos`) ? `#/app/${mod.id}/pos?table=${o.tableId}` : null };
           }))
           : empty(t('Aucune commande en cours.', 'No open orders.'), 'cart'));
     } catch (err) { toastError(err); }
@@ -250,12 +251,13 @@ async function plan(ctx) {
  * mark them served), the total and what is left to pay, then: add items, print the bill, take
  * payment, move to another table. Each button only for those allowed to use it.
  */
-async function tableSheet(ctx, tb, tables, onChange) {
+export async function tableSheet(ctx, tb, tables, onChange) {
   const { mod } = ctx;
   const base = apiBase(mod);
   const canServe = can(ctx, `${mod.id}.serve`) || can(ctx, `${mod.id}.cash`);
   const canCash = can(ctx, `${mod.id}.cash`);
   const canPos = can(ctx, `${mod.id}.pos`);
+  const canAdd = (o) => canPos || (atCounter(o) && can(ctx, `${mod.id}.order`));
   const body = h('div', { class: 'table-sheet' }, loading());
   const m = openModal({ title: tb.name, body });
   let order = null;
@@ -276,7 +278,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     } catch (err) { toastError(err); }
   }
   async function allServed(of) {
-    if (!await confirmDialog(t('Tout a été servi à cette table ? Les articles quittent la cuisine et le bar, et le client les voit comme servis.', 'Has everything been served at this table? The items leave the kitchen and the bar, and the guest sees them as served.'))) return;
+    if (!await confirmDialog(atCounter(of) ? t('Tout a été remis au client ? Les articles quittent la cuisine et le bar.', 'Has everything been handed over? The items leave the kitchen and the bar.') : t('Tout a été servi à cette table ? Les articles quittent la cuisine et le bar, et le client les voit comme servis.', 'Has everything been served at this table? The items leave the kitchen and the bar, and the guest sees them as served.'))) return;
     try { await post(`${base}/orders/${of.id}/served`, {}); await load(); onChange?.(); } catch (err) { toastError(err); }
   }
   /** The bill on screen, to show the guests; printing is one more tap (till printer or browser). */
@@ -285,7 +287,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     const due = Math.max(0, round2(order.total - (order.paidAmount || 0)));
     const c = ctx.meta.company;
     openModal({
-      title: t(`Addition · ${order.tableName}`, `Bill · ${order.tableName}`),
+      title: t(`Addition · ${placeOf(order)}`, `Bill · ${placeOf(order)}`),
       body: h('div', { class: 'bill' },
         h('div', { class: 'bill-head' }, h('b', {}, c.name), h('small', {}, `${order.number} · ${fmtDateTime(new Date().toISOString())}`)),
         h('div', { class: 'bill-lines' }, ...live.map((i) => h('div', { class: 'bill-line' },
@@ -302,7 +304,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     const live = order.items.filter((i) => i.status !== 'cancelled');
     printReceipt({
       title: t('Addition', 'Bill'), number: order.number, date: new Date().toISOString(),
-      place: order.tableName, order: order.number,
+      place: placeOf(order), counter: atCounter(order), order: order.number,
       lines: ticketLines(live), ...ticketCut(order),
       subtotal: order.subtotal, tax: order.tax, taxRate: ctx.meta.company.taxRate, total: order.total,
       payments: (order.paid || []).map((p) => ({ label: lbl(METHOD_LABEL[p.method]) || p.method, amount: p.amount })),
@@ -312,12 +314,14 @@ async function tableSheet(ctx, tb, tables, onChange) {
   function moveTo() {
     const free = tables.filter((x) => !x.orderId && !x.paidOrderIds?.length); // the guests may already have scanned their new table
     if (!free.length) return toast(t('Aucune table libre pour le moment.', 'No free table right now.'), 'err');
-    const sel = h('select', {}, ...free.map((x) => h('option', { value: x.id }, x.zone ? `${x.name} · ${x.zone}` : x.name)));
+    // From the counter nothing says which table it will be: it has to be chosen.
+    const sel = h('select', {}, atCounter(order) ? h('option', { value: '' }, t('Choisir la table', 'Choose the table')) : null, ...free.map((x) => h('option', { value: x.id }, x.zone ? `${x.name} · ${x.zone}` : x.name)));
     const mm = openModal({
-      title: t(`Déplacer ${order.tableName}`, `Move ${order.tableName}`),
-      body: h('div', { class: 'stack' }, h('p', { class: 'muted small', style: { margin: 0 } }, t('Toute la commande suit les clients vers la nouvelle table.', 'The whole order follows the guests to the new table.')),
+      title: atCounter(order) ? t(`${placeOf(order)} passe à une table`, `${placeOf(order)} takes a table`) : t(`Déplacer ${order.tableName}`, `Move ${order.tableName}`),
+      body: h('div', { class: 'stack' }, h('p', { class: 'muted small', style: { margin: 0 } }, atCounter(order) ? t('Toute la note suit le client. Seules les tables libres sont proposées.', 'The whole tab follows the guest. Only free tables are listed.') : t('Toute la commande suit les clients vers la nouvelle table.', 'The whole order follows the guests to the new table.')),
         h('label', { class: 'field' }, t('Nouvelle table', 'New table'), sel)),
       actions: [h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+        if (!sel.value) return sel.focus();
         try {
           const o = await signed(mod.id, 'order', (sign) => post(`${base}/orders/${order.id}/move`, { tableId: sel.value, sign }), { preselect: tb.staffId, title: t('Qui déplace la table ?', 'Who is moving the table?') });
           if (!o) return;
@@ -350,7 +354,7 @@ async function tableSheet(ctx, tb, tables, onChange) {
     clear(body).append(
       h('div', { class: 'ts-head' },
         h('span', {}, h('b', {}, order.number), ` · ${t('ouverte', 'open')} ${elapsed(order.openedAt)}`),
-        order.staffName || order.customerName ? h('span', { class: 'muted' }, [order.staffName, order.customerName].filter(Boolean).join(' · ')) : null),
+        order.staffName || order.customerName ? h('span', { class: 'muted' }, [order.staffName, order.typedBy ? t(`saisie par ${order.typedBy}`, `typed by ${order.typedBy}`) : null, atCounter(order) ? null : order.customerName].filter(Boolean).join(' · ')) : null),
       ready.length ? h('div', { class: 'ts-ready' }, h('h4', {}, icon('bell'), t(`Prêt à servir (${ready.length})`, `Ready to serve (${ready.length})`)), ...ready.map((i) => row(i))) : null,
       h('div', { class: 'ts-list' }, ...rest.map((i) => row(i))),
       ...paidBefore.filter((o) => left(o).length).map((o) => h('div', { class: 'ts-list ts-paid' },
@@ -366,13 +370,13 @@ async function tableSheet(ctx, tb, tables, onChange) {
           if (!await takeOrder(mod.id, { orderId: order.id, place: order.tableName })) return;
           tb.nobody = false; await load(); onChange?.();
         } }, icon('users'), t('Je prends cette table', 'I’ll take this table')) : null,
-        canPos ? h('a', { class: 'btn btn-primary', href: `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), closed ? t('Nouvelle commande', 'New order') : t('Ajouter des articles', 'Add items')) : null,
+        canAdd(order) ? h('a', { class: 'btn btn-primary', href: atCounter(order) ? `#/app/${mod.id}/counter?tab=${order.id}` : `#/app/${mod.id}/pos?table=${order.tableId}`, onclick: () => m.close() }, icon('plus'), atCounter(order) ? t('Ajouter une tournée', 'Add a round') : closed ? t('Nouvelle commande', 'New order') : t('Ajouter des articles', 'Add items')) : null,
         canCash && left(order).length ? h('button', { class: 'btn', type: 'button', onclick: () => allServed(order) }, icon('check'), t('Tout est servi', 'All served')) : null,
         h('button', { class: 'btn', type: 'button', onclick: showBill }, icon('receipt'), t('Addition', 'Bill')),
         canCash && due > 0 ? h('button', { class: 'btn btn-soft', type: 'button', onclick: () => { m.close(); openPayment(ctx, order.id, { order, onDone: onChange }); } }, icon('cash'), t('Encaisser', 'Take payment')) : null,
         canCash && toClose(order) ? h('button', { class: 'btn btn-soft', type: 'button', onclick: () => { m.close(); closeFree(ctx, order, onChange); } }, icon('check'), t('Clôturer', 'Close')) : null,
         canManage(ctx, order) ? h('button', { class: 'btn', type: 'button', onclick: () => managerActions(ctx, order, afterManager) }, icon('lock'), t('Actions du gérant', 'Manager actions')) : null,
-        !closed && (canPos || canCash) ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), t('Changer de table', 'Move table')) : null));
+        !closed && (canPos || canCash) ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: moveTo }, icon('table'), atCounter(order) ? t('Passer à une table', 'Move to a table') : t('Changer de table', 'Move table')) : null));
   }
   await load();
 }
@@ -381,6 +385,36 @@ async function tableSheet(ctx, tb, tables, onChange) {
    Order taking (POS)
    ============================================================================ */
 const DRINKS = ['beer', 'wine', 'spirit', 'soft', 'bottle', 'cocktail'];
+/** Why a product cannot be ordered now, as written on its tile ('' when it can). */
+const gone = (p) => (!p.available ? t('Indisponible', 'Unavailable') : p.stockLeft != null && p.stockLeft < 1 ? t('Épuisé', 'Sold out') : '');
+/** The products to tap, for one category or all of them. `S`: { products, categories, cat }. */
+export function productGroups({ mod, meta }, S, qtyOf, onAdd) {
+  const list = S.products.filter((p) => S.cat === 'all' || p.categoryId === S.cat);
+  const photoUrl = (p) => (p.photo?.hasData || p.photo?.data
+    ? `/api/public/${mod.id}/${meta.company.id}/image/product/${p.id}?v=${encodeURIComponent(p.updatedAt || '')}` : null);
+  const tileOf = (p) => h('button', {
+    class: `product${photoUrl(p) ? ' has-photo' : ''}${qtyOf(p) ? ' in-cart' : ''}${gone(p) ? ' out' : ''}`, type: 'button', disabled: !!gone(p), onclick: () => onAdd(p),
+    'aria-label': `${p.name} ${gone(p) || fmtMoney(p.price)}`,
+  }, photoUrl(p) ? h('img', { src: photoUrl(p), alt: '', loading: 'lazy' }) : h('span', { class: 'product-none' }, icon(DRINKS.includes(p.kind) ? 'cocktail' : 'kitchen')),
+  qtyOf(p) ? h('span', { class: 'product-qty' }, String(qtyOf(p))) : null,
+  h('b', {}, p.name), gone(p) ? h('span', { class: 'product-out' }, gone(p)) : h('span', { class: 'price' }, fmtMoney(p.price)),
+  !gone(p) && p.stockLeft != null && p.stockLeft < 10 ? h('small', { class: 'product-left' }, t(`Reste ${p.stockLeft}`, `${p.stockLeft} left`)) : null);
+  if (!list.length) return [empty(t('Aucun produit dans cette catégorie.', 'No products in this category.'), 'tag')];
+  // "All": one block per category, in menu order, so the waiter finds a dish by where it sits on the menu.
+  const groups = S.cat === 'all'
+    ? [...S.categories.map((c) => ({ name: c.name, items: list.filter((p) => p.categoryId === c.id) })),
+      { name: t('Autres', 'Other'), items: list.filter((p) => !S.categories.some((c) => c.id === p.categoryId)) }].filter((g) => g.items.length)
+    : [{ name: null, items: list }];
+  return groups.map((g) => h('section', { class: 'product-group' },
+    g.name ? h('h4', {}, g.name, h('span', {}, String(g.items.length))) : null,
+    h('div', { class: 'products' }, ...g.items.map(tileOf))));
+}
+/** The items not sent yet of an order screen (kept while moving between pages). */
+export function cartOf(key) {
+  if (!CARTS.has(key)) CARTS.set(key, []);
+  return CARTS.get(key);
+}
+export const emptyCart = (key) => CARTS.set(key, []);
 async function pos(ctx) {
   const { content, mod, meta, query, ctl } = ctx;
   const base = apiBase(mod);
@@ -508,8 +542,6 @@ async function pos(ctx) {
       ...S.categories.map((c) => h('button', { class: `chip${S.cat === c.id ? ' on' : ''}`, type: 'button', onclick: () => { S.cat = c.id; renderCats(); renderProducts(); } }, c.name)));
   }
 
-  /** Why a product cannot be ordered now, as written on its tile ('' when it can). */
-  const gone = (p) => (!p.available ? t('Indisponible', 'Unavailable') : p.stockLeft != null && p.stockLeft < 1 ? t('Épuisé', 'Sold out') : '');
   /** One more of this product: refused when the stock does not allow it. */
   function oneMore(productId) {
     const p = S.products.find((x) => x.id === productId);
@@ -520,26 +552,8 @@ async function pos(ctx) {
   }
 
   function renderProducts() {
-    const list = S.products.filter((p) => S.cat === 'all' || p.categoryId === S.cat);
     const inCart = new Map(cart().map((l) => [l.productId, l.qty]));
-    const photoUrl = (p) => (p.photo?.hasData || p.photo?.data
-      ? `/api/public/${mod.id}/${company.id}/image/product/${p.id}?v=${encodeURIComponent(p.updatedAt || '')}` : null);
-    const tile = (p) => h('button', {
-      class: `product${photoUrl(p) ? ' has-photo' : ''}${inCart.get(p.id) ? ' in-cart' : ''}${gone(p) ? ' out' : ''}`, type: 'button', disabled: !!gone(p), onclick: () => addToCart(p),
-      'aria-label': `${p.name} ${gone(p) || fmtMoney(p.price)}`,
-    }, photoUrl(p) ? h('img', { src: photoUrl(p), alt: '', loading: 'lazy' }) : h('span', { class: 'product-none' }, icon(DRINKS.includes(p.kind) ? 'cocktail' : 'kitchen')),
-    inCart.get(p.id) ? h('span', { class: 'product-qty' }, String(inCart.get(p.id))) : null,
-    h('b', {}, p.name), gone(p) ? h('span', { class: 'product-out' }, gone(p)) : h('span', { class: 'price' }, fmtMoney(p.price)),
-    !gone(p) && p.stockLeft != null && p.stockLeft < 10 ? h('small', { class: 'product-left' }, t(`Reste ${p.stockLeft}`, `${p.stockLeft} left`)) : null);
-    if (!list.length) { clear(productsEl).append(empty(t('Aucun produit dans cette catégorie.', 'No products in this category.'), 'tag')); return; }
-    // "All": one block per category, in menu order, so the waiter finds a dish by where it sits on the menu.
-    const groups = S.cat === 'all'
-      ? [...S.categories.map((c) => ({ name: c.name, items: list.filter((p) => p.categoryId === c.id) })),
-        { name: t('Autres', 'Other'), items: list.filter((p) => !S.categories.some((c) => c.id === p.categoryId)) }].filter((g) => g.items.length)
-      : [{ name: null, items: list }];
-    clear(productsEl).append(...groups.map((g) => h('section', { class: 'product-group' },
-      g.name ? h('h4', {}, g.name, h('span', {}, String(g.items.length))) : null,
-      h('div', { class: 'products' }, ...g.items.map(tile)))));
+    clear(productsEl).append(...productGroups(ctx, S, (p) => inCart.get(p.id), addToCart));
   }
 
   function addToCart(p) {
@@ -750,7 +764,7 @@ async function pos(ctx) {
    ============================================================================ */
 /** A paid order not handed over yet, paid by mobile money: it may be cancelled and refunded. */
 export const canRefund = (o) => o.status === 'open' && !o.refund && o.delivery?.status !== 'delivered'
-  && (o.paid || []).some((p) => p.amount > 0 && (p.method === 'mobile' || !o.tableId));
+  && (o.paid || []).some((p) => p.amount > 0 && (p.method === 'mobile' || !(o.tableId || o.type === 'counter')));
 
 const REFUND_REASONS = [
   ['dish_unavailable', 'Plat indisponible', 'Dish unavailable'],
@@ -764,7 +778,7 @@ const REFUND_REASONS = [
  */
 export function openRefund(ctx, o, { onDone } = {}) {
   const paidMomo = (o.paid || []).filter((p) => p.method === 'mobile').reduce((t2, p) => t2 + p.amount, 0);
-  const paid = o.tableId ? paidMomo : o.paidAmount || 0; // same rule as the server
+  const paid = o.tableId || o.type === 'counter' ? paidMomo : o.paidAmount || 0; // same rule as the server
   const provider = (o.paid || []).find((p) => p.method === 'mobile' && p.provider)?.provider;
   const phone = o.delivery?.phone || o.customerPhone || '';
   const reason = h('select', { required: true }, h('option', { value: '' }, t('— Choisir —', '— Choose —')), ...REFUND_REASONS.map(([v, fr, en]) => h('option', { value: v }, t(fr, en))));
@@ -841,15 +855,17 @@ const guestPhone = (o) => o?.delivery?.phone || (o?.batches || []).map((b) => b.
  * Payment window. Without network it still works: `order` (the copy already on screen) stands in
  * for the server's, or `offline` (an order taken offline, still on the till) is paid directly.
  * The payment is then kept on the till and sent when the network is back (offline.js).
+ * `draft`: an order not sent yet, paid in the same request (counter.js): { order, send, keep }.
  */
-export async function openPayment(ctx, orderId, { onDone, order: shown, offline } = {}) {
+export async function openPayment(ctx, orderId, { onDone, order: shown, offline, draft } = {}) {
   const base = apiBase(ctx.mod);
   const company = ctx.meta.company;
   const body = h('div', {}, loading());
   const modal = openModal({ title: t('Encaissement', 'Payment'), body, wide: false });
   let order;
-  if (offline) {
-    order = { id: null, number: '', tableName: offline.place, total: offline.total, paidAmount: 0, customerName: '', items: offline.lines };
+  if (draft) order = draft.order;
+  else if (offline) {
+    order = { id: null, number: '', tableName: offline.place, total: round2(offline.total + pendingAdded(offline.key)), paidAmount: 0, customerName: '', items: offline.lines };
   } else {
     try {
       order = await get(`${base}/orders/${orderId}`);
@@ -861,7 +877,7 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
   const ref = offline ? offline.key : order.id;
   // The restaurant or bar of a hotel: the bill can go on the room of a guest in the house.
   const guests = company.hotelId && !offline && order.type !== 'delivery' ? await get(`${base}/hotel-guests`).then((x) => x.guests, () => []) : [];
-  const due = round2(order.total - (order.paidAmount || 0) - pendingPaid(ref));
+  const due = round2(order.total - (order.paidAmount || 0) - (draft ? 0 : pendingPaid(ref)) + (draft || offline ? 0 : pendingAdded(ref)));
   const rows = [{ method: 'cash', amount: due }];
   const rowsEl = h('div', { class: 'stack' });
   const summary = h('div', { class: 'totals' });
@@ -885,9 +901,11 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
       h('div', { class: 'row' }, h('span', {}, t('Reste à payer', 'Balance due')), h('span', {}, fmtMoney(due))),
       h('div', { class: 'row' }, h('span', {}, t('Saisi', 'Entered')), h('span', {}, fmtMoney(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0)))),
       h('div', { class: 'row grand' }, h('span', {}, t('Rendu monnaie', 'Change')), h('span', {}, fmtMoney(change))),
+      // An order paid at once is paid in full: part of it means an open tab.
+      draft && remaining > 0 && !error ? h('p', { class: 'muted small' }, t('Pour un acompte, revenez en arrière et gardez la note ouverte.', 'For a partial payment, go back and keep the tab open.')) : null,
       error ? h('div', { class: 'alert' }, error) : null);
-    submit.disabled = !!error || !rows.some((r) => Number(r.amount) > 0);
-    submit.textContent = remaining <= 0 ? t('Valider le paiement', 'Confirm payment') : t('Encaisser un acompte', 'Take a partial payment');
+    submit.disabled = !!error || !rows.some((r) => Number(r.amount) > 0) || (!!draft && remaining > 0);
+    submit.textContent = remaining <= 0 || draft ? t('Valider le paiement', 'Confirm payment') : t('Encaisser un acompte', 'Take a partial payment');
     submit.prepend(icon('check'));
   }
 
@@ -917,10 +935,10 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
     const change = round2(Math.max(0, entered - due));
     const remaining = round2(due - applied);
     const place = placeOf(order);
-    const key = keepPayment(ctx.mod.id, offline ? { orderKey: offline.key } : { orderId: order.id }, paid, { name: customer.value.trim() }, { place, number: order.number, applied, sign });
+    const key = draft ? await draft.keep(paid, { name: customer.value.trim() }, sign) : keepPayment(ctx.mod.id, offline ? { orderKey: offline.key } : { orderId: order.id }, paid, { name: customer.value.trim() }, { place, number: order.number, applied, sign });
     cashDrawer(company, paid);
     const items = offline ? offline.lines : (order.items || []).filter((i) => i.status !== 'cancelled');
-    const ticket = offlineReceipt({ key, place, order: order.number, lines: items, total: due, discount: order.discount }, paid, change, remaining);
+    const ticket = offlineReceipt({ key, place, counter: atCounter(order) || offline?.body?.type === 'counter', order: order.number, lines: items, total: due, discount: order.discount }, paid, change, remaining);
     const printer = await hasPrinter();
     if (printer && receiptSettings(company).auto) printReceipt(ticket, company, { logoUrl });
     onDone?.({ offline: true, remaining });
@@ -939,6 +957,7 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
       const res = await signed(ctx.mod.id, 'cash', async (sign) => {
         try {
           if (offline) throw Object.assign(new Error('offline'), { code: 'network' });
+          if (draft) return await draft.send(paid, { name: customer.value.trim() }, sign);
           return await post(`${base}/orders/${order.id}/pay`, { payments: paid, customer: { name: customer.value.trim() }, sign });
         } catch (err) {
           if (err.code !== 'network' || paid.some((p) => p.method === 'room')) throw err;
@@ -979,7 +998,7 @@ export async function openPayment(ctx, orderId, { onDone, order: shown, offline 
 
   clear(body).append(
     h('div', { class: 'stack' },
-      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number), h('div', { class: 'small muted' }, placeOf(order)), laterBadge(order)), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
+      h('div', { class: 'card-head', style: { marginBottom: 0 } }, h('div', {}, h('b', {}, order.number || placeOf(order)), order.number ? h('div', { class: 'small muted' }, placeOf(order)) : null, laterBadge(order)), h('span', { class: 'big', style: { fontSize: '1.4rem', fontWeight: 800 } }, fmtMoney(due))),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, t('Client', 'Customer')), customer),
       h('div', {}, h('span', { class: 'lbl', style: { fontSize: '.85rem', fontWeight: 600 } }, t('Modes de paiement', 'Payment methods')), rowsEl),
       h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { rows.push({ method: 'card', amount: 0 }); renderRows(); } }, icon('plus'), t('Ajouter un mode de paiement', 'Add a payment method')),
@@ -1006,7 +1025,8 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
   const atBar = station === 'bar';
   const watching = station === 'watch';
   // Where each product goes is set on the product ("Préparé en"); drinks go to the bar by default.
-  content.append(pageHead(watching ? t('En préparation', 'In preparation') : atBar ? t('Bar', 'Bar') : t('Cuisine', 'Kitchen'), counter), steps, board);
+  const tabs = atBar && canOpen(mod, 'counter', ctx.meta.user.perms) && hasFeature('counter_orders') ? counterTabs(ctx) : null;
+  content.append(pageHead(watching ? t('En préparation', 'In preparation') : atBar ? t('Bar', 'Bar') : t('Cuisine', 'Kitchen'), counter, tabs?.button), ...(tabs ? [tabs.el] : []), steps, board);
 
   const COLS = [['new', t('À préparer', 'To prepare')], ['preparing', t('En cours', 'In progress')], ['ready', t('À servir', 'To serve')]];
   // On a phone, one step at a time: the three steps stay in sight with their count.
@@ -1058,7 +1078,7 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
     const allowed = !watching && (status !== 'ready' || canServe);
     // A delivery is not served: once ready, a rider takes it (Deliveries screen).
     const leaves = status === 'ready' && first.type === 'delivery';
-    const label = () => (status === 'ready' && first.type === 'takeaway' ? [icon('check'), t('Remise au client', 'Handed over')] : actionLabel(status));
+    const label = () => (status === 'ready' && ['takeaway', 'counter'].includes(first.type) ? [icon('check'), t('Remise au client', 'Handed over')] : actionLabel(status));
     const guest = list.find((i) => i.source === 'qr' && i.customerName);
     return h('article', { class: `kcard${minutes > 15 ? ' late' : ''}` },
       h('div', { class: 'khead' },
@@ -1109,8 +1129,9 @@ async function kitchen(ctx, station = 'kitchen') { // 'watch': both stations, to
     drawSteps();
   }
 
-  await refresh();
+  await Promise.all([refresh(), tabs?.refresh()]);
   ctl.every(refresh, 4000);
+  if (tabs) ctl.every(tabs.refresh, 6000);
 }
 
 /* ============================================================================
@@ -1150,7 +1171,7 @@ async function cashier(ctx) {
   let showRejected = false;
   /** One bill to collect, like a small receipt: the place, how long, the amount, the button. */
   const dueTicket = (o, { sum, tags, action }) => h('article', { class: 'due' },
-    h('div', { class: 'due-top' }, icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : 'table'), h('b', {}, place(o)), tooEarly(o) ? null : h('small', {}, elapsed(waitsSince(o, o.openedAt)))),
+    h('div', { class: 'due-top' }, icon(o.type === 'delivery' ? 'scooter' : o.type === 'takeaway' ? 'bag' : atCounter(o) ? 'cocktail' : 'table'), h('b', {}, place(o)), tooEarly(o) ? null : h('small', {}, elapsed(waitsSince(o, o.openedAt)))),
     h('div', { class: 'due-sum' }, h('b', {}, sum), h('small', {}, [o.number, tillFirst(o) ? o.customerName : null].filter(Boolean).join(' · '))),
     tags.length ? h('div', { class: 'gap' }, ...tags) : null, action);
 
@@ -1188,7 +1209,7 @@ async function cashier(ctx) {
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => checkMomo(o, b, 'reject') }, t('Pas reçu', 'Not received')))), waiting, { rowKey: ({ b }) => b.id })
           : h('p', { class: 'muted' }, t('Aucun paiement en attente.', 'No payment waiting.')),
         rejectedBlock)] : []));
-      const due = (o) => o.total - (o.paidAmount || 0) - pendingPaid(o.id);
+      const due = (o) => o.total - (o.paidAmount || 0) - pendingPaid(o.id) + pendingAdded(o.id);
       const live = open.filter((o) => !heldForMomo(o));
       const toCollect = live.filter((o) => due(o) > 0 || pendingPaid(o.id) > 0 || toClose(o));
       dueSum.textContent = toCollect.length ? fmtMoney(toCollect.reduce((n, o) => n + Math.max(0, due(o)), 0)) : '';
@@ -1255,7 +1276,7 @@ async function cashier(ctx) {
         label: c.date === serviceDay(0) ? t('Encaissé aujourd’hui', 'Collected today') : t(`Encaissé, ${longDay(c.date).toLowerCase()}`, `Collected, ${longDay(c.date)}`), value: fmtMoney(c.total),
         side: [...received.map(([m, v]) => ({ label: lbl(METHOD_LABEL[m]), value: fmtMoney(v) })), { label: t('Encaissements', 'Payments'), value: c.count }],
       }));
-      clear(dayCards).append(
+      clear(dayCards).append(...[c.tabs ? unpaidCard(c.tabs) : null].filter(Boolean),
         h('div', { class: 'card' }, cardHead('cash', t('Espèces à remettre', 'Cash to hand over')), tillList(base, c.date, c.till, closing)),
         h('div', { class: 'card' }, cardHead('users', t('Ventes par serveur', 'Sales per server')), salesList(c.sales)),
         h('div', { class: 'card' }, cardHead('shield', t('Annulations, remises et offerts', 'Cancellations, discounts and free items')), sensitiveList(signedFor)));
@@ -1267,12 +1288,21 @@ async function cashier(ctx) {
   ctl.every(refresh, 8000);
 }
 
+/** What is still to be paid in the house, seen before closing: it never blocks the closing. */
+function unpaidCard({ count, total, list }) {
+  return h('div', { class: 'card till-unpaid' }, cardHead('receipt', t('Notes encore ouvertes', 'Tabs still open'), count ? badge(`${count} · ${fmtMoney(total)}`, 'warn') : null),
+    count ? [h('p', { class: 'muted small' }, t('Pas encore payées : elles ne sont pas dans le total encaissé. Vous pouvez clôturer quand même.', 'Not paid yet: they are not in the total collected. You can still close.')),
+      listRows(list.map((o) => ({ lead: tile(icon(o.counter ? 'cocktail' : 'table')), title: o.place, sub: [o.number, `${t('ouverte', 'open')} ${elapsed(o.openedAt)}`, o.server].filter(Boolean).join(' · '), value: fmtMoney(o.due) })))]
+      : empty(t('Tout est payé.', 'Everything is paid.'), 'check'));
+}
+
 function printClosing(c) {
   openModal({
     title: t(`Clôture du ${fmtDate(c.date)}`, `Cash closing ${fmtDate(c.date)}`),
     body: h('div', { class: 'invoice' },
       h('p', {}, `${t('Total encaissé', 'Total collected')} : ${fmtMoney(c.total)} · ${c.count} ${t('paiements', 'payments')}`),
       h('table', {}, h('tbody', {}, ...Object.entries(c.byMethod).map(([m, v]) => h('tr', {}, h('td', {}, lbl(METHOD_LABEL[m])), h('td', { class: 'right' }, fmtMoney(v)))))),
+      ...(c.tabs?.count ? [h('h4', {}, `${t('Notes encore ouvertes', 'Tabs still open')} : ${c.tabs.count} · ${fmtMoney(c.tabs.total)}`), h('table', {}, h('tbody', {}, ...c.tabs.list.map((o) => h('tr', {}, h('td', {}, `${o.place} · ${o.number}`), h('td', { class: 'right' }, fmtMoney(o.due))))))] : []),
       ...closingTables(c)),
     actions: [h('button', { class: 'btn btn-primary', type: 'button', onclick: () => window.print() }, icon('print'), t('Imprimer', 'Print'))],
   });
@@ -1396,7 +1426,7 @@ async function reviews(ctx) {
 }
 
 /** Print the till receipt of an invoice (auto after payment, or again on demand). */
-async function ticketForInvoice(ctx, id) {
+export async function ticketForInvoice(ctx, id) {
   try {
     const inv = await get(`${apiBase(ctx.mod)}/invoices/${id}`);
     printReceipt(invoiceReceipt(inv), ctx.meta.company, { logoUrl: receiptLogo(ctx.meta.company, ctx.mod.id) });
@@ -1637,6 +1667,8 @@ async function reports(ctx) {
           h('div', { class: 'card' }, cardHead('wallet', t('Modes de paiement', 'Payment methods')),
             payMethods(Object.entries(r.byPayment).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([m, v]) => ({ key: m, value: v })))),
           peakHours(r)) : null,
+        r.byPlace && r.orders ? h('div', { class: 'card' }, cardHead('cocktail', t('Où c’est vendu', 'Where it sells')),
+          listRows(placeRows(r).map(([ic, name, x]) => ({ lead: tile(icon(ic)), title: name, sub: t(`${fmtNum(x.orders)} ${x.orders > 1 ? 'commandes' : 'commande'}`, `${fmtNum(x.orders)} ${x.orders > 1 ? 'orders' : 'order'}`), value: fmtMoney(x.revenue) })))) : null,
         r.previous ? detailedCharts(r) : null,
         h('div', { class: 'card' }, cardHead('users', t('Ventes par serveur', 'Sales per server')),
           r.byPerson?.people.length ? salesList(r.byPerson) : empty(t('Aucune vente sur la période.', 'No sales in this period.'), 'users')),
@@ -1646,6 +1678,10 @@ async function reports(ctx) {
       );
     } catch (err) { toastError(err); }
   }
+
+  /** Tables, counter, takeaway, delivery: those that sold something. */
+  const placeRows = (r) => [['table', t('Tables', 'Tables'), 'table'], ['cocktail', t('Comptoir', 'Counter'), 'counter'], ['bag', t('À emporter', 'Takeaway'), 'takeaway'], ['scooter', t('Livraison', 'Delivery'), 'delivery']]
+    .map(([ic, name, k]) => [ic, name, r.byPlace[k]]).filter(([, , x]) => x.orders);
 
   /** Only the opening hours that had orders, from the first to the last of the service (it starts at 6 a.m.). */
   function peakHours(r) {
@@ -1673,6 +1709,7 @@ async function reports(ctx) {
     lines.push('');
     lines.push([t('Produit', 'Product'), t('Quantité', 'Quantity'), t('Chiffre d’affaires', 'Revenue')].map(csvEscape).join(','));
     current.topProducts.forEach((p) => lines.push([p.name, p.qty, p.revenue].map(csvEscape).join(',')));
+    if (current.byPlace) lines.push('', [t('Lieu de vente', 'Where'), t('Commandes', 'Orders'), t('Chiffre d’affaires', 'Revenue')].map(csvEscape).join(','), ...placeRows(current).map(([, name, x]) => [name, x.orders, x.revenue].map(csvEscape).join(',')));
     if (current.byPerson?.people.length) lines.push('', ...salesRows(current.byPerson).map((r) => r.map(csvEscape).join(',')));
     download(`rapport-${from.value}_${to.value}.csv`, new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
   }

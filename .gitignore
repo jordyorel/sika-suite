@@ -17,6 +17,9 @@ docs-site/.docusaurus/
 *.db-wal
 *.db-journal
 
+# Vidéos des établissements (elles vivent sur le serveur)
+data/videos/
+
 # Logs
 logs/
 *.log

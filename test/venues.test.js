@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { testStore } from './pg.js';
+import { approve, testStore } from './pg.js';
 import { createApp, themeOf } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
@@ -32,6 +32,7 @@ async function venue(type) {
   n += 1;
   const reg = await call('POST', '/api/auth/register', { body: { companyName: `${type} ${n}`, name: 'Patron', email: `${type}${n}@test.io`, password: 'Password123', establishmentType: type } });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  approve(store, reg.body.company.id);
   const owner = reg.body.token;
   const member = async (role) => {
     const email = `${role}${n}@test.io`;

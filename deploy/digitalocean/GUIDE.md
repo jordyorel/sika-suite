@@ -182,6 +182,7 @@ deploy/digitalocean/deploy.sh root@IP
 | `SIKA_SUPERADMINS` | e-mails de l'équipe Sika, séparés par des virgules |
 | `SIKA_DEMO` | `off` retire la démo publique |
 | `SIKA_TEST_CODE` | code à taper dans l'appli SIKA (Moi → Accès de test) pour voir les établissements test masqués ; le changer ferme l'accès à tous les téléphones |
+| `SIKA_APP_URL` | adresse pour installer l'appli SIKA, proposée sur la page d'une vidéo partagée ; vide tant qu'elle n'est pas sur les magasins |
 | `GOOGLE_MAPS_API_KEY` | facultatif |
 
 Changer de domaine : `deploy/digitalocean/deploy.sh root@IP nouveau.domaine.com`, puis réimprimer les QR codes.
@@ -197,6 +198,9 @@ ssh root@IP docker exec sika-backup-1 sh /sika/backup.sh once      # en faire un
 ```
 
 Copiez-en une sur le Mac chaque semaine.
+
+Les vidéos des établissements sont dans `/opt/sika/videos`, hors de ces sauvegardes : seule la copie du serveur chez
+DigitalOcean (Backups, étape 2) les garde.
 
 **Remettre une sauvegarde** (ce qui a été saisi depuis ne sera plus visible). Sur le serveur, en
 remplaçant `NOM.dump` :
@@ -233,7 +237,7 @@ ssh root@IP docker logs --tail 50 sika-app-1          # les derniers messages de
 | Mot de passe oublié | Comme à l'étape 6 b. |
 | Tout est bloqué | `ssh root@IP reboot` : tout redémarre seul en quelques minutes. |
 
-**À ne jamais faire :** effacer `/opt/sika/postgres`, `/opt/sika/backups` ou `/opt/sika/.env`, ou détruire le Droplet sans avoir
+**À ne jamais faire :** effacer `/opt/sika/postgres`, `/opt/sika/videos`, `/opt/sika/backups` ou `/opt/sika/.env`, ou détruire le Droplet sans avoir
 copié une sauvegarde sur le Mac.
 
 ---

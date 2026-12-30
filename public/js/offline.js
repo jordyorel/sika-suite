@@ -18,21 +18,32 @@ const read = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]
 const write = (list) => { localStorage.setItem(OUTBOX, JSON.stringify(list)); render(); };
 const sentIds = () => { try { return JSON.parse(localStorage.getItem(SENT_IDS) || '{}'); } catch { return {}; } };
 const mine = (e) => e.userId === state.meta?.user?.id && e.companyId === state.meta?.company?.id;
-const newKey = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const newKey = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const isPay = (e) => e.kind === 'pay';
+const isRound = (e) => e.kind === 'round'; // added to a tab of the counter
 
 /** Orders of this account still on the till (for one table, or the takeaways with null). */
 export const pendingOrders = (tableId) => read().filter((e) => !isPay(e) && mine(e)
-  && (tableId === undefined || (e.body.tableId ?? null) === tableId) && (tableId !== null || e.body.type !== 'delivery'));
+  && (tableId === undefined || (!isRound(e) && (e.body.tableId ?? null) === tableId)) && (tableId !== null || !['delivery', 'counter'].includes(e.body.type)));
+
+/** Counter orders still on the till and not paid there: open tabs like the others. */
+export const pendingTabs = () => pendingOrders().filter((e) => e.body.type === 'counter' && !e.body.pay);
+/** Rounds still on the till for a tab (server id, or key of a tab opened offline), and what they add to it. */
+export const pendingRounds = (ref) => (ref ? read().filter((e) => isRound(e) && mine(e) && (e.orderId === ref || e.orderKey === ref)) : []);
+export const pendingAdded = (ref) => pendingRounds(ref).reduce((s, e) => s + (e.total || 0), 0);
 
 /** Payments still on the till for an order (server id, or key of an order taken offline). */
 export const pendingPayments = (ref) => read().filter((e) => isPay(e) && mine(e) && (e.orderId === ref || e.orderKey === ref));
 export const pendingPaid = (ref) => pendingPayments(ref).reduce((s, e) => s + (e.applied || 0), 0);
 
-/** Keeps an order taken without network; it leaves as soon as the server answers again. Returns its key. */
-export function keepOrder(modId, body, place, lines = [], total = 0) {
-  const key = newKey();
+/**
+ * Keeps an order taken without network; it leaves as soon as the server answers again. Returns its key.
+ * `key`: the one the order was first sent with, in case the server had received it. `to`: the tab a
+ * round is for, { orderId } or { orderKey }.
+ */
+export function keepOrder(modId, body, place, lines = [], total = 0, { key = newKey(), to = null } = {}) {
   write([...read(), {
+    ...(to ? { kind: 'round', orderId: to.orderId || null, orderKey: to.orderKey || null } : {}),
     key, modId, body: { ...body, takenAt: new Date().toISOString() }, place, lines, total,
     userId: state.meta?.user?.id, companyId: state.meta?.company?.id, at: new Date().toISOString(),
   }]);
@@ -77,8 +88,11 @@ export async function sendKept() {
           await post(`/api/m/${e.modId}/orders/${orderId}/pay`, { ...e.body, clientKey: e.key });
           paid++;
         } else {
-          const order = await post(`/api/m/${e.modId}/orders`, { ...e.body, clientKey: e.key });
-          localStorage.setItem(SENT_IDS, JSON.stringify({ ...Object.fromEntries(Object.entries(sentIds()).slice(-100)), [e.key]: order.id }));
+          const tab = isRound(e) ? e.orderId || sentIds()[e.orderKey] : null;
+          if (isRound(e) && !tab) throw new Error(t('La note de cette tournée a été refusée.', 'The tab of this round was refused.'));
+          const res = await post(`/api/m/${e.modId}/orders${tab ? `/${tab}/items` : ''}`, { ...e.body, clientKey: e.key });
+          const order = res?.order || res; // paid at once: the answer holds the payment too
+          localStorage.setItem(SENT_IDS, JSON.stringify({ ...Object.fromEntries(Object.entries(sentIds()).slice(-100)), [e.key]: order?.id }));
           sent++;
         }
         drop(e);
@@ -105,7 +119,8 @@ function showRefused(list) {
         isPay(e)
           ? [h('b', {}, `${t('Paiement', 'Payment')} · ${e.place || ''} ${e.number || ''} · ${fmtTime(e.at)} — `),
             e.body.payments.map((p) => fmtMoney(p.amount)).join(' + ')]
-          : [h('b', {}, `${e.place} · ${fmtTime(e.at)} — `), (e.lines || []).map((i) => `${i.qty} × ${i.name}`).join(', ')],
+          : [h('b', {}, `${e.place} · ${fmtTime(e.at)} — `), (e.lines || []).map((i) => `${i.qty} × ${i.name}`).join(', '),
+            e.body.pay ? h('b', {}, ` · ${t('déjà encaissé', 'already paid')} ${fmtMoney(e.total)}`) : null],
         h('br'), h('small', {}, err.message))))),
   });
 }

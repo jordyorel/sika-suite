@@ -11,7 +11,7 @@
 //
 // The deposit is not a sale: it is the client's money, kept apart in `deposit`, counted in the drawer
 // and owed in the books until it is given back. The part kept for a damage pays the bill.
-import { HttpError, RawReply, Reply, decodeImage } from '../http.js';
+import { HttpError, NOT_APPROVED, RawReply, Reply, decodeImage } from '../http.js';
 import { f, storageKey } from '../collections.js';
 import { newId, sha256 } from '../security.js';
 import { readDiscount, readReason, publicDiscount, lineGross } from '../discounts.js';
@@ -22,7 +22,7 @@ import { onlineOf } from '../online.js';
 import { invoicePrefixOf } from '../invoice-number.js';
 import { authorOf, requireSign } from '../screens.js';
 import { liveOf } from '../supervision.js';
-import { nightOf } from '../venue.js';
+import { nightOf, shownInApp } from '../venue.js';
 import { hospitalityModule, normPhone, PAY_METHODS } from './hospitality.js';
 
 const id = 'rental';
@@ -1006,10 +1006,10 @@ function live(store, company, at = Date.now()) {
 // ---------- the Sika app -------------------------------------------------------------------------
 const waysOf = (c) => Object.entries(mobileMoneyOf(c)).filter(([, m]) => m.enabled).map(([k]) => k);
 /** Is this company in the app (`shown`: to whoever asks, a test venue only with the test code)? Checked by the Sika team, paid by mobile money, a number to call (it is how a paid rental is cancelled), booking part of its offer. */
-export const inApp = (c, shown = c.appVisible !== false) => hasFeature(c, id) && hasFeature(c, 'reservations') && shown && !!c.rentalVerified && !!c.phone && waysOf(c).length > 0;
+export const inApp = (c, shown = shownInApp(c)) => hasFeature(c, id) && hasFeature(c, 'reservations') && shown && !!c.rentalVerified && !!c.phone && waysOf(c).length > 0;
 const photosOf = (cid, v) => ['photo', 'photo2', 'photo3'].filter((k) => v[k]?.data).map((k, i) => `${pub}/${cid}/image/vehicle/${v.id}.${i + 1}?v=${encodeURIComponent(v.updatedAt || '')}`);
 const withTax = (company, price) => round2(price * (1 + (company.taxRate || 0) / 100));
-const onApp = (store, company, day = today()) => store.list(S('vehicles'), company.id, (v) => v.onApp && inOrder(v, day));
+export const onApp = (store, company, day = today()) => store.list(S('vehicles'), company.id, (v) => v.onApp && inOrder(v, day));
 
 /** One vehicle as the clients see it. The plate is given once it is theirs. */
 function card(store, company, v) {
@@ -1068,17 +1068,19 @@ function publicRoutes(r, rateLimit) {
     if (!c || !(c.modules || []).includes(id)) throw new HttpError(404, 'not_found', 'Établissement introuvable / Not found');
     return c;
   };
+  // Waiting for the Sika team, or refused: its page does not open. Bookings already made still do.
+  const seen = (ctx) => { const c = here(ctx); if (!ctx.approved(c)) throw new HttpError(404, 'not_approved', NOT_APPROVED); return c; };
   const place = (ctx, c) => ({ companyId: c.id, name: c.name, address: c.address || '', phone: c.phone || '', location: onlineOf(c).origin || null, currency: c.currency, logo: c.logo ? `${pub}/${c.id}/image/brand/logo?v=${encodeURIComponent(c.updatedAt || '')}` : null, conditions: rentalOf(c), pays: waysOf(c), bookings: inApp(c, ctx.inApp(c)) });
 
   r.add('GET', `${pub}/:cid/vehicles`, (ctx) => {
-    const c = here(ctx);
+    const c = seen(ctx);
     const q = ctx.query;
     const dates = q.from || q.to ? readDates(q, { company: c }) : null;
     return { ...place(ctx, c), vehicles: search(ctx.store, c, dates, askOf(q), ctx.inApp(c)) };
   }, { public: true });
   // One vehicle, and its exact price on these dates: `offer` is null when it cannot be had, `why` says it.
   r.add('GET', `${pub}/:cid/vehicles/:vid`, (ctx) => {
-    const c = here(ctx);
+    const c = seen(ctx);
     const { store, query } = ctx;
     const v = inApp(c, ctx.inApp(c)) && onApp(store, c).find((x) => x.id === ctx.params.vid);
     if (!v) throw new HttpError(404, 'vehicle_not_found', 'Ce véhicule n’est plus proposé / This vehicle is no longer available');

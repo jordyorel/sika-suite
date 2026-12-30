@@ -6,7 +6,7 @@ import { onlineOf, openState, pointOf, roadKm, deliveryPriced } from './online.j
 import { mobileMoneyOf } from './payments.js';
 import { hasFeature } from './plans.js';
 import { storageKey } from './collections.js';
-import { nightOf, pricesKept, venueProfile, venueType } from './venue.js';
+import { nightOf, pricesKept, shownInApp, venueProfile, venueType } from './venue.js';
 import { hotel, AMENITIES } from './modules/hotel.js';
 import { rental } from './modules/rental.js';
 
@@ -36,9 +36,9 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 /**
  * Venues listed in the app: online ordering on and a fixed address, or a nightclub (nothing to order
  * from afar, but a menu, nights and tables to book). Not the demo, not internal, not hidden by the
- * venue, subscription neither suspended nor expired.
+ * venue, approved by the Sika team, subscription neither suspended nor expired.
  */
-export function listedVenues(store, { enabledModules, blocked, inApp = (c) => c.appVisible !== false }) {
+export function listedVenues(store, { enabledModules, blocked, inApp = shownInApp }) {
   return store.listCompanies().filter((c) => {
     const o = c.online || {};
     if (c.demo || c.internal || !inApp(c) || blocked(c) || !enabledModules(c).length) return false;

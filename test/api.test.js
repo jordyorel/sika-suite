@@ -3,7 +3,7 @@ import { FEATURES, PLANS } from '../src/plans.js';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { testStore } from './pg.js';
+import { approve, testStore } from './pg.js';
 import { createApp } from '../src/app.js';
 import { buildDemo } from '../src/demo.js';
 import { buildNightDemo } from '../src/demo-night.js';
@@ -94,6 +94,7 @@ before(async () => {
   assert.equal(reg.status, 201);
   owner = reg.body.token;
   ids.companyId = reg.body.company.id;
+  approve(store, ids.companyId);
 
   const reg2 = await call('POST', '/api/auth/register', {
     body: { companyName: 'Other Bar', name: 'Other', email: 'other@test.io', password: 'Password123', establishmentType: 'nightclub' },
@@ -2100,7 +2101,7 @@ test('delivery end to end: priced by the server, one order per tap, paid once, o
 test('page files: sent again only when they changed, pictures kept by the phone', async () => {
   const first = await fetch(`${base}/js/app.js`);
   await first.text();
-  assert.equal(first.headers.get('cache-control'), 'no-cache');
+  assert.equal(first.headers.get('cache-control'), 'private, no-cache');
   const again = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': first.headers.get('etag') } });
   assert.deepEqual([again.status, (await again.text()).length], [304, 0]);
   const other = await fetch(`${base}/js/app.js`, { headers: { 'If-None-Match': '"old"' } });

@@ -17,7 +17,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const IMG = path.join(root, 'scripts', 'demo-img');
 const store = openStore();
 const existing = !!store.getUserByEmail('proprietaire@lembongui.test');
-const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public') }));
+const server = http.createServer(createApp({ store, publicDir: path.join(root, 'public'), openSignup: true }));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const B = `http://127.0.0.1:${server.address().port}`;
 const call = async (m, p, body, token) => {
@@ -62,6 +62,7 @@ if (existing) {
 
 const reg = await call('POST', '/api/auth/register', { companyName: 'Le Mbongui', name: 'Hierat (propriétaire)', email: 'proprietaire@lembongui.test', phone: '+242 06 900 10 01', password: PASS, currency: 'XAF', language: 'fr', establishmentType: 'restaurant' });
 const T = reg.token; const cid = reg.company.id; const M = '/api/m/restaurant';
+{ const { appReview, ...ours } = store.getCompany(cid); store.saveCompany(ours); } // ours: nothing to approve
 await call('PUT', '/api/company', {
   phone: '+242 06 000 00 00', address: 'Avenue de la Paix, Moungali, Brazzaville', taxRate: 0,
   description: 'Cuisine congolaise et grillades au feu de bois, dans une ambiance de mbongui.',

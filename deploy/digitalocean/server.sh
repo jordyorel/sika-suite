@@ -25,7 +25,8 @@ if ! docker compose version >/dev/null 2>&1; then
   fi
 fi
 
-mkdir -p "$SIKA_DIR/postgres" "$SIKA_DIR/backups"
+mkdir -p "$SIKA_DIR/postgres" "$SIKA_DIR/backups" "$SIKA_DIR/videos"
+chown 1000:1000 "$SIKA_DIR/videos" # the app runs as "node" in its container
 chmod 700 "$SIKA_DIR/backups"
 [ -f "$ENV" ] || { (umask 077; cp "$SRC/deploy/digitalocean/.env.example" "$ENV"); [ -n "$DOMAIN" ] || { echo "Première fois : ajoutez le domaine à la commande."; rm "$ENV"; exit 1; }; }
 [ -z "$DOMAIN" ] || { grep -v '^DOMAIN=' "$ENV" > "$ENV.new" || true; echo "DOMAIN=$DOMAIN" >> "$ENV.new"; chmod 600 "$ENV.new"; mv "$ENV.new" "$ENV"; }

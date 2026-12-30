@@ -136,6 +136,8 @@ window.addEventListener('message', (e) => {
 });
 // Tells the settings page it can send the theme (one sent before this would be lost on a slow network).
 if (window.parent !== window) window.parent.postMessage({ type: 'sika-preview-ready' }, location.origin);
+// In the venue's own preview, its team sees the page before the Sika team approves it.
+const own = () => (window.parent !== window && state.token ? { Authorization: `Bearer ${state.token}` } : {});
 const currentTheme = (menu) => previewTheme || menu.company.theme || { primary: menu.company.accentColor };
 
 // ---- on site or from home ----------------------------------------------------------------
@@ -210,7 +212,7 @@ export async function renderPublicVenue(root, parts, query, ctl) {
   if (!v) {
     clear(root).append(h('div', { class: 'qr-page' }, loading()));
     try {
-      const res = await fetch(`/api/public/venue/${enc(slug)}`);
+      const res = await fetch(`/api/public/venue/${enc(slug)}`, { headers: own() });
       const body = await res.json();
       if (!res.ok) throw new Error(pickMsg(body?.error?.message) || t('Erreur', 'Error'));
       v = body;
@@ -256,7 +258,7 @@ async function renderGuest(root, route, query, ctl) {
 
   const cacheKey = `${mod}/${cid}/${tableId || 'online'}`;
   const readMenu = async () => {
-    const res = await fetch(`${api}/menu${tableId ? `?table=${enc(tableId)}` : ''}`, pass ? { headers: { 'X-Sika-Visit': pass } } : {});
+    const res = await fetch(`${api}/menu${tableId ? `?table=${enc(tableId)}` : ''}`, { headers: { ...own(), ...(pass ? { 'X-Sika-Visit': pass } : {}) } });
     return { ok: res.ok, body: await res.json() };
   };
   const age = menuCache?.key === cacheKey ? Date.now() - menuCache.at : Infinity;

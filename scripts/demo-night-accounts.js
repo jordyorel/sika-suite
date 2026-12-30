@@ -4,6 +4,7 @@
 // The password is never written here: PASSWORD=… or, without it, one is drawn for each venue and shown once.
 // Each has its team by name, and a manager's account (same password): +242 06 900 20 02, +242 06 900 30 02.
 // Usage: BASE=http://localhost:3000 node scripts/demo-night-accounts.js   (does nothing for a venue already there)
+// Then `node scripts/open-test-venues.js`: they signed up like anyone, and wait for an approval to show in the app.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';

@@ -2,27 +2,17 @@
 title: "Guide de démarrage"
 ---
 
-Objectif : passer de « je viens de m'inscrire » à « mon premier client a commandé par QR et j'ai encaissé », en une heure environ.
+Objectif : passer de « je viens de recevoir mon compte » à « mon premier client a commandé par QR et j'ai encaissé », en une heure environ.
 
 Sur chaque image, les **pastilles violettes numérotées** montrent où appuyer, dans l'ordre. Touchez une image pour l'agrandir.
 
-## Étape 1 — Créer le compte (2 min)
+## Étape 1 — Obtenir votre compte
 
-<div className="guide-shot">
+SIKA Suite n'est pas encore ouvert à tous : l'équipe SIKA crée votre compte avec vous.
 
-[![Page d’accueil de Sika Suite, bouton « Créer un compte » entouré en haut à droite](/img/guide/01-accueil.webp)](/img/guide/01-accueil.webp)
-
-**1** Sur la page d'accueil, appuyez sur **Créer un compte**.
-
-</div>
-
-<div className="guide-shot">
-
-[![Formulaire d’inscription : type d’établissement, champs à remplir et bouton « Créer mon espace »](/img/guide/01-inscription.webp)](/img/guide/01-inscription.webp)
-
-**1** Choisissez le type d'établissement. **2** Remplissez le nom, l'e-mail et le mot de passe. **3** Appuyez sur **Créer mon espace** : vous arrivez sur le tableau de bord.
-
-</div>
+1. Sur la page d'accueil, appuyez sur **Nous contacter sur WhatsApp**.
+2. Complétez le message déjà prêt (nom du lieu, type, ville) et envoyez-le.
+3. Vous recevez un mot de passe provisoire. Connectez-vous avec votre numéro de téléphone, puis choisissez votre propre mot de passe.
 
 ## Étape 2 — Votre identité (5 min)
 

@@ -6,7 +6,7 @@
 // there the till offers to print, to send the receipt by WhatsApp or SMS, or to go without.
 // With the print window, the receipt is laid out in a hidden frame sized to the paper roll, then
 // printed; the main page is never disturbed.
-import { t, lbl, fmtMoney, fmtDateTime, fmtTime, placeOf, METHOD_LABEL } from './core.js';
+import { t, lbl, fmtMoney, fmtDateTime, fmtTime, placeOf, atCounter, METHOD_LABEL } from './core.js';
 import { hasDevice, hasPrinter, printLines, openDrawer, logoForPrinter } from './printer.js';
 import { receiptLines, kitchenLines, stationTitle, receiptText, whatsappNumber } from './ticket-text.js';
 import { cutLabel, ticketLines, ticketCut } from './discount.js';
@@ -32,7 +32,7 @@ export function invoiceReceipt(inv) {
     title: t('Ticket de caisse', 'Receipt'),
     number: inv.number,
     date: inv.issuedAt,
-    place: placeOf(inv),
+    place: placeOf(inv), counter: atCounter(inv),
     order: inv.orderNumber,
     customer: inv.customer?.name || inv.customName || '',
     lines: ticketLines(inv.lines || []), ...ticketCut(inv),
@@ -51,7 +51,7 @@ export function momoReceipt(order, batch) {
     title: t('Reçu de paiement', 'Payment receipt'),
     number: batch.momo.reference,
     date: new Date().toISOString(),
-    place: placeOf(order),
+    place: placeOf(order), counter: atCounter(order),
     order: order.number,
     customer: batch.customerName || '',
     lines: ticketLines(items),
@@ -69,7 +69,7 @@ export function refundReceipt(order) {
     title: t('Remboursement', 'Refund'),
     number: r.reference || order.number,
     date: r.at,
-    place: placeOf(order),
+    place: placeOf(order), counter: atCounter(order),
     order: order.number,
     customer: order.customerName || '',
     lines: why ? [{ name: `${t('Motif', 'Reason')} : ${why}`, qty: 1, total: -r.amount }] : [],
@@ -85,7 +85,7 @@ export function partialReceipt(order, payments, remaining) {
     title: remaining > 0 ? t('Reçu d’acompte', 'Deposit receipt') : t('Reçu de paiement', 'Payment receipt'),
     number: order.number,
     date: new Date().toISOString(),
-    place: placeOf(order),
+    place: placeOf(order), counter: atCounter(order),
     order: order.number,
     lines: [],
     total: payments.reduce((s, p) => s + (Number(p.amount) || 0), 0),
@@ -109,11 +109,11 @@ export function sampleReceipt() {
  * Ticket printed for a payment taken without network. The numbered invoice is issued by the
  * server when the payment is sent; this ticket says so.
  */
-export function offlineReceipt({ key, place, order, lines, total, discount }, payments, change, remaining) {
+export function offlineReceipt({ key, place, counter, order, lines, total, discount }, payments, change, remaining) {
   return {
     title: t('Ticket de caisse', 'Receipt'), offline: true,
     number: `HL-${String(key).slice(0, 6).toUpperCase()}`,
-    date: new Date().toISOString(), place, order: order || '',
+    date: new Date().toISOString(), place, counter, order: order || '',
     lines: (lines || []).map((l) => ({ name: l.name, qty: l.qty, total: l.total ?? l.qty * (l.price ?? l.unitPrice ?? 0), ...(l.off ? { cut: { label: cutLabel(l.discount, l.qty), amount: l.off } } : {}) })),
     ...ticketCut({ discount }),
     total: remaining > 0 ? payments.reduce((s, p) => s + p.amount, 0) : total,
@@ -156,7 +156,7 @@ ${company.phone ? `<div class="sub">${t('Tél.', 'Tel.')} ${esc(company.phone)}<
 ${r.offline ? `<div class="small">${t('Hors ligne : facture émise au retour du réseau', 'Offline: invoice issued when back online')}</div>` : ''}</div>
 ${row(t('N°', 'No.'), `<b>${esc(r.number)}</b>`, 'small')}
 ${row(t('Date', 'Date'), esc(fmtDateTime(r.date)), 'small')}
-${row(t('Table', 'Table'), esc(r.place), 'small')}
+${row(r.counter ? t('Lieu', 'Place') : t('Table', 'Table'), esc(r.place), 'small')}
 ${r.order && r.order !== r.number ? row(t('Commande', 'Order'), esc(r.order), 'small') : ''}
 ${r.customer ? row(t('Client', 'Guest'), esc(r.customer), 'small') : ''}
 ${r.lines.length ? `<hr>${r.lines.map((l) => `<div class="row line"><span><span class="q">${esc(l.qty)}×</span>${esc(l.name)}</span><span>${esc(fmtMoney(l.total))}</span></div>${cut(l)}`).join('')}` : ''}

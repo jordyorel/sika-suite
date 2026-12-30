@@ -9,7 +9,7 @@
 // In the app a room is paid for in full before it is booked: its nights are held for half an hour,
 // the guest sends the money to the hotel's own mobile money account, and the front desk confirms once
 // it is there. Several rooms booked together are as many stays sharing a `group`.
-import { HttpError, RawReply, Reply, decodeImage } from '../http.js';
+import { HttpError, NOT_APPROVED, RawReply, Reply, decodeImage } from '../http.js';
 import { f, storageKey } from '../collections.js';
 import { newId, sha256 } from '../security.js';
 import { readDiscount, readReason, publicDiscount, lineGross } from '../discounts.js';
@@ -1025,6 +1025,7 @@ function publicRoutes(r, rateLimit) {
   // The hotel's page: its rooms, and what is left on the dates asked for.
   r.add('GET', `${pub}/:cid/rooms`, (ctx) => {
     const c = here(ctx);
+    if (!ctx.approved(c)) throw new HttpError(404, 'not_approved', NOT_APPROVED); // bookings already made still open
     const { store, query } = ctx;
     const dated = query.checkin || query.checkout;
     const { from, to } = dated ? readDates(query, { guest: true }) : {};

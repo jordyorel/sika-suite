@@ -6,7 +6,7 @@
 import { HttpError, RawReply, Reply, decodeImage } from './http.js';
 import { MAX_FILE_BYTES } from './collections.js';
 import { tillByPerson } from './people.js';
-import { nightOf } from './venue.js';
+import { atCounter, counterLabel, nightOf } from './venue.js';
 import { workbook } from './xlsx.js';
 import { registerLedger, requireOpenMonth } from './ledger.js';
 
@@ -52,7 +52,7 @@ export function registerAccounting(r, { id, base, S }) {
     if (Date.parse(to) - Date.parse(from) > 370 * 864e5) throw new HttpError(400, 'period_too_long', 'Un an au plus à la fois / One year at most at a time');
     return { from, to, in: (day) => day >= from && day <= to, at: (at) => !!at && nightOf(at) >= from && nightOf(at) <= to };
   }
-  const place = (o) => o.tableName || (o.type === 'delivery' ? 'Livraison' : `À emporter${o.fromTable ? ` · ${o.fromTable}` : ''}`);
+  const place = (o) => o.tableName || (atCounter(o) ? counterLabel(o) : o.type === 'delivery' ? 'Livraison' : `À emporter${o.fromTable ? ` · ${o.fromTable}` : ''}`);
 
   const issued = (i) => i.issuedAt || i.createdAt;
 
@@ -386,7 +386,7 @@ export function registerAccounting(r, { id, base, S }) {
         rows: sales.days.map((d) => [d.date, d.invoices, d.net, d.tax, d.total, d.discounts]),
         total: ['Total', sales.totals.invoices, sales.totals.net, sales.totals.tax, sales.totals.total, sales.totals.discounts] },
       { name: 'Factures', head: ['Date', 'Heure', 'Facture', 'Commande', 'Client', 'Lieu', 'Total HT', 'TVA', 'Total TTC'],
-        rows: invoices.map((i) => [day(issued(i)), hour(issued(i)), i.number, i.orderNumber, i.customName || 'Comptoir', i.tableName || (i.fromTable ? `À emporter · ${i.fromTable}` : ''), round2(i.total - (i.tax || 0)), i.tax || 0, i.total]),
+        rows: invoices.map((i) => [day(issued(i)), hour(issued(i)), i.number, i.orderNumber, i.customName || 'Comptoir', i.tableName || (atCounter(i) ? counterLabel(i) : i.fromTable ? `À emporter · ${i.fromTable}` : ''), round2(i.total - (i.tax || 0)), i.tax || 0, i.total]),
         total: ['Total', '', '', '', '', '', sales.totals.net, sales.totals.tax, sales.totals.total] },
       { name: 'Encaissements', head: ['Date', 'Heure', 'Commande', 'Lieu', 'Moyen', 'Référence', 'Montant', 'Reçu par'],
         rows: pays.rows.map((x) => [day(x.at), hour(x.at), x.order, x.place, PROVIDER[x.provider] || METHOD[x.method] || x.method, x.reference, x.amount, x.by]),

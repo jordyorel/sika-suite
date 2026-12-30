@@ -1,19 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { onlineOf, parseOnline } from './online.js';
 import { createGeo } from './geo.js';
-import { venueProfile, venueType } from './venue.js';
+import { approved, venueProfile, venueType } from './venue.js';
 import { createSandboxes, isSandbox, sandboxEndsAt, DEMO_ROLES, DEMO_KINDS, HISTORY_DAYS, MAX_SANDBOXES } from './sandbox.js';
 import { MOBILE_MONEY, mobileMoneyOf } from './payments.js';
 import { FEATURES, PLANS, PLAN_ORDER, TRIAL_DAYS, planFor, subscriptionOf, hasFeature, isKnown } from './plans.js';
-import { registerPlatformRoutes, createInvoice, invoicesOf } from './platform.js';
+import { registerPlatformRoutes, createInvoice, invoicesOf, tellTeam } from './platform.js';
 import { registerAdRoutes } from './ads.js';
 import { followedOrders } from './guest-push.js';
 import { registerDirectoryRoutes } from './directory.js';
+import { registerVideoRoutes } from './videos.js';
 import { PROVIDERS, PAYMENTS, platformSettings, savePlatformSettings, paymentInstructions, reportPayment, setSubscription, decidePayment, paymentReference } from './billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { HttpError, Reply, RawReply, StreamReply, Router, readJson, sendError, sendJson, sendRaw, decodeImage } from './http.js';
+import { HttpError, NOT_APPROVED, Reply, RawReply, StreamReply, Router, readJson, readRaw, sendError, sendJson, sendRaw, decodeImage } from './http.js';
 import { hashPassword, verifyPassword, newToken, sha256, newId, rateLimiter, SECURITY_HEADERS } from './security.js';
 import { ROLES, permsFor, can } from './roles.js';
 import { vapidKeys, subscribe, unsubscribe, subscriptionsOf, anySubscriber, notify } from './push.js';
@@ -96,6 +97,8 @@ export const publicCompany = (c) => ({
   // Guest page (QR ordering): ordering from the table is on unless explicitly turned off.
   qrOrdering: c.qrOrdering !== false,
   appVisible: c.appVisible !== false,
+  // Waiting for the Sika team, or refused (and why): not in the app. null: nothing in the way.
+  appReview: approved(c) ? null : { status: c.appReview.status, reason: c.appReview.reason || '' },
   remotePrices: c.remotePrices !== false,
   accentColor: c.accentColor || '', description: c.description || '', hours: c.hours || '',
   publicUrl: siteAddress(c.publicUrl), hasLogo: !!c.logo, hasCover: !!c.cover,
@@ -200,7 +203,7 @@ export function clientIp(req) {
  */
 const siteAddress = (v) => String(v || '').trim().replace(/[?#].*$/, '').replace(/\/(r|t)(\/.*)?$/, '').replace(/\/+$/, '');
 
-export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo() }) {
+export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], testCode = '', demo = null, geo = createGeo(), mediaDir = path.resolve('data/videos'), convert, openSignup = false }) {
   const superEmails = new Set(superAdmins.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   // Sika team (platform super-administrators): a flag on the account, or an e-mail listed in SIKA_SUPERADMINS.
   const isSuperAdmin = (u) => !!u && (u.superAdmin === true || superEmails.has(String(u.email).toLowerCase()));
@@ -277,6 +280,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       modules: modulesFor(type),
       counters: {},
       ...(tried ? { testVenue: true } : {}),
+      ...(byTeam ? {} : { appReview: { status: 'pending' } }), // shown in the app once the team approves it
     });
     const user = store.insertUser({
       companyId: company.id, name, ...login, role: 'owner', passwordHash: hashPassword(password), active: true,
@@ -286,10 +290,21 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     return { company, user };
   };
 
+  // Before the launch, only the Sika team opens accounts (its setting, src/billing.js). `openSignup`: our own scripts.
+  const signupOpen = () => openSignup || platformSettings(store).signup === 'open';
+  const ownAccount = (fr, en) => (signupOpen() ? [`Créez votre compte gratuit pour ${fr}.`, `Create your free account to ${en}.`] : [`Contactez l’équipe SIKA pour ${fr}.`, `Contact the SIKA team to ${en}.`]);
+  // Visitors get the WhatsApp numbers of the team and nothing else of its settings.
+  router.add('GET', '/api/public/signup', () => {
+    const { whatsapp, whatsapp2 } = platformSettings(store).contact;
+    return { open: signupOpen(), whatsapp: [...new Set([whatsapp, whatsapp2].map(accountPhone).filter(Boolean))] };
+  }, { public: true });
+
   router.add('POST', '/api/auth/register', (ctx) => {
+    if (!signupOpen()) throw new HttpError(403, 'signup_on_request', 'Les inscriptions se font sur demande : contactez l’équipe SIKA / Sign-ups are on request: contact the SIKA team');
     if (!limits.register(ctx.ip)) throw new HttpError(429, 'rate_limited', 'Trop de tentatives / Too many attempts');
     const b = ctx.body || {};
     const { company, user } = createVenue({ ...b, trialDays: TRIAL_DAYS });
+    tellTeam(store, isSuperAdmin, company);
     return new Reply(201, { token: issueSession(user), user: publicUser(user), company: publicCompany(company) });
   }, { public: true });
 
@@ -496,6 +511,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     const c = store.listCompanies().find((x) => x.online?.slug === slug && x.online?.enabled && (!x.demo || isSandbox(x)));
     const mod = c && enabledModules(c)[0];
     if (!mod) throw new HttpError(404, 'venue_not_found', 'Établissement introuvable ou commande en ligne fermée / Venue not found or online ordering closed');
+    if (!ctx.approved(c)) throw new HttpError(404, 'not_approved', NOT_APPROVED);
     return { module: mod.id, companyId: c.id, slug };
   }, { public: true });
 
@@ -730,7 +746,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const users = store.listUsers(c.id);
       const lastSeen = users.map((u) => u.lastSeenAt || '').sort().pop() || null;
       return {
-        id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null, testVenue: !!c.testVenue,
+        id: c.id, name: c.name, establishmentType: establishmentType(c), createdAt: c.createdAt, groupId: c.groupId || null, testVenue: !!c.testVenue, appReview: approved(c) ? null : c.appReview.status,
         owner: owner ? { name: owner.name, phone: owner.phone || '', email: owner.email || '' } : null, phone: c.phone || '',
         subscription: subscriptionOf(c), reference: paymentReference(c), staff: users.length, lastSeenAt: lastSeen,
         pendingPayments: payments.filter((p) => p.companyId === c.id && p.status === 'reported').length,
@@ -776,6 +792,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   registerAdRoutes(router, { store, needSuper });
   // The venues, their nights and their dishes, as the Sika app for guests (Expo) lists them.
   registerDirectoryRoutes(router, { store, enabledModules, blocked: trialExpired, themeOf, establishmentType });
+  const videos = registerVideoRoutes(router, { store, needSuper, enabledModules, blocked: trialExpired, dir: mediaDir, origin: () => (typeof publicUrl === 'function' ? publicUrl() : publicUrl), ...(convert ? { convert } : {}) });
 
   // A venue's own subscription invoices (owner / admin), for "Mon abonnement".
   router.add('GET', '/api/subscription/invoices', (ctx) => {
@@ -793,7 +810,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
   router.add('PUT', '/api/platform/settings', (ctx) => {
     needSuper(ctx);
     const saved = savePlatformSettings(store, ctx.body);
-    ctx.log = { action: 'platform.settings', detail: 'paiement / tarifs' };
+    ctx.log = { action: 'platform.settings', detail: `paiement / tarifs · inscriptions ${saved.signup === 'open' ? 'ouvertes' : 'sur demande'}` };
     return { ...saved, providers: PROVIDERS };
   });
 
@@ -877,12 +894,14 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       plan: head.plan || 'trial', trialEndsAt: head.trialEndsAt || null, subscription: head.subscription ? { ...head.subscription } : undefined,
       establishmentType: type, modules: modulesFor(type), counters: {}, groupId: head.groupId,
       ...(typeOpen(null, type) ? {} : { testVenue: true }), // still being tried
+      ...(isSuperAdmin(ctx.user) ? {} : { appReview: { status: 'pending' } }), // as at sign-up
       address: String(b.address || '').trim().slice(0, 300) || (ofHotel ? head.address || '' : ''), // Under the same roof: the same place on the map.
       ...(ofHotel ? { hotelId: head.id, ...(onlineOf(head).origin ? { online: { origin: onlineOf(head).origin } } : {}) } : {}),
     });
     const user = store.getUser(ctx.user.id);
     user.siteIds = [...new Set([user.companyId, ...(user.siteIds || []), site.id])];
     store.saveUser(user);
+    if (site.appReview) tellTeam(store, isSuperAdmin, site);
     ctx.log = { action: 'site.created', detail: site.name };
     return new Reply(201, siteView(site, ctx.company.id));
   });
@@ -1250,10 +1269,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     // apart from what would reach the outside world or the Sika team.
     if (isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD') {
       const why = sandboxBlocked(req.method, pathname);
-      if (why) throw new HttpError(403, 'demo_unavailable', `Démo : ${why.fr}. Créez votre compte gratuit pour le faire avec votre établissement. / Demo: ${why.en}. Create your free account to do it with your venue.`);
+      if (why) throw new HttpError(403, 'demo_unavailable', `Démo : ${why.fr}. ${ownAccount('le faire avec votre établissement', 'do it with your venue')[0]} / Demo: ${why.en}. ${ownAccount('le faire avec votre établissement', 'do it with your venue')[1]}`);
     }
     if (ctx.company.demo && !isSandbox(ctx.company) && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/auth/logout') {
-      throw new HttpError(403, 'demo_readonly', 'Mode démo : rien n’est enregistré. Créez votre compte gratuit pour essayer avec votre établissement. / Demo mode: nothing is saved. Create your free account to try with your venue.');
+      throw new HttpError(403, 'demo_readonly', `Mode démo : rien n’est enregistré. ${ownAccount('essayer avec votre établissement', 'try with your venue')[0]} / Demo mode: nothing is saved. ${ownAccount('essayer avec votre établissement', 'try with your venue')[1]}`);
     }
     const allowed = pathname === '/api/auth/logout' || pathname === '/api/auth/password' || pathname.startsWith('/api/subscription') || (pathname.startsWith('/api/platform/') && isSuperAdmin(user));
     if (req.method !== 'GET' && req.method !== 'HEAD' && !allowed && trialExpired(ctx.company)) {
@@ -1300,8 +1319,10 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       }
       // Pictures and libraries are kept a day by the phone. Pages and code are checked each time, and
       // sent again only if they changed (304 otherwise): an update shows at once, at little cost.
+      // "private": without it Cloudflare tells phones to keep them four hours, and an old menu stays
+      // beside new pages ("No screen is open to your role").
       const etag = `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
-      const cache = { 'Cache-Control': /^\/(img|icons|vendor)\//.test(rel) ? 'public, max-age=86400' : 'no-cache', ETag: etag };
+      const cache = { 'Cache-Control': /^\/(img|icons|vendor)\//.test(rel) ? 'public, max-age=86400' : 'private, no-cache', ETag: etag };
       if (String(req.headers['if-none-match'] || '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)) {
         res.writeHead(304, { ...cache, ...SECURITY_HEADERS });
         return res.end();
@@ -1330,6 +1351,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
     for (const c of store.listCompanies()) if (hasFeature(c, 'delivery')) enabledModules(c)[0]?.callRiders?.(store, c);
     watchVenues();
   };
+  handle.videosReady = videos.idle;
   return handle;
   async function handle(req, res) {
     try {
@@ -1340,6 +1362,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         // Short address shared by the venue: /r/le-mbongui opens its public page.
         const short = /^\/r\/([a-z0-9-]{3,40})\/?$/i.exec(pathname);
         if (short) { res.writeHead(302, { Location: `/#/r/${short[1].toLowerCase()}`, ...SECURITY_HEADERS }); return res.end(); }
+        // A video shared from the Sika app (src/videos.js).
+        const video = /^\/v\/([0-9a-f-]{36})\/?$/.exec(pathname);
+        if (video) {
+          const { status, html } = videos.page(video[1], req);
+          res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'private, no-cache', ...SECURITY_HEADERS });
+          return res.end(req.method === 'HEAD' ? undefined : html);
+        }
         // Table QR codes carry a plain path (no "#"): some pages in between (link warnings, scanner
         // apps) drop what follows "#", and the guest would land on the home page instead of the menu.
         const table = /^\/t\/([a-z]+)\/([0-9a-f-]{36})\/([A-Za-z0-9_-]{8,100})\/?$/i.exec(pathname);
@@ -1382,7 +1411,13 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         ip: clientIp(req),
         user: null, company: null, screen: null, staff: null, tokenHash: null, log: null, body: null,
         // Is this venue shown in the Sika app to whoever asks? Hidden test venues are, with the test code.
-        inApp(c) { return c.appVisible !== false || (!!c.testVenue && isTester(req)); },
+        inApp(c) { return (approved(c) && c.appVisible !== false) || (!!c.testVenue && isTester(req)); },
+        // May its page be opened from afar? Its own team looks at it before the Sika team approves it.
+        approved(c) {
+          if (approved(c) || (!!c.testVenue && isTester(req))) return true;
+          const viewer = sessionOf(req)?.user;
+          return !!viewer && viewer.active !== false && (viewer.companyId === c.id || (viewer.siteIds || []).includes(c.id) || isSuperAdmin(viewer));
+        },
         can(p) { return !!this.user && can(permsFor(this.user.role), p); },
         need(p) { if (!this.can(p)) throw new HttpError(403, 'forbidden', 'Accès refusé / Access denied'); },
         // Offer check: the feature must be part of the venue's subscription.
@@ -1394,7 +1429,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
         },
       };
       if (!route.opts.public) authenticate(req, ctx);
-      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') ctx.body = await readJson(req);
+      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') ctx.body = await (route.opts.raw ? readRaw(req, route.opts.raw) : readJson(req));
 
       // Module routes are only reachable when the module is enabled for the company.
       const routeMod = params.mod || (pathname.match(/^\/api\/m\/([^/]+)\//) || [])[1];
@@ -1409,7 +1444,7 @@ export function createApp({ store, publicDir, publicUrl = '', superAdmins = [], 
       const status = result instanceof Reply ? result.status : 200;
       const body = result instanceof Reply ? result.body : result;
 
-      if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public) {
+      if (ctx.user && req.method !== 'GET' && status < 400 && !route.opts.public && !ctx.quiet) {
         store.audit({
           companyId: ctx.user.companyId, userId: (ctx.staff || ctx.user).id, userName: (ctx.staff || ctx.user).name, role: (ctx.staff || ctx.user).role,
           ...(ctx.staff ? { screen: ctx.user.name } : {}),
