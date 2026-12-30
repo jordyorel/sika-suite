@@ -299,6 +299,10 @@ function shell(activeMod, activePage) {
   };
   document.body.classList.remove('menu-open');
   cleanups.push(() => { menuClosed?.(); menuClosed = null; });
+  // Phone turned to landscape or back: the open menu is closed, as its two layouts differ.
+  const onTurn = () => { if (menuClosed) toggleSidebar(false); };
+  wideScreen.addEventListener('change', onTurn);
+  cleanups.push(() => wideScreen.removeEventListener('change', onTurn));
   sidebar.addEventListener('click', (e) => {
     const link = e.target.closest('a[href^="#"]');
     if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
