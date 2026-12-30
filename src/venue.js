@@ -50,6 +50,14 @@ export function stationFor(company, product) {
 }
 
 /**
+ * Where a counter order (or its invoice) stands on every screen and ticket: "Comptoir · Awa", else its
+ * number of the night, "Comptoir · 12". `counter`: { no, name }.
+ */
+export const counterLabel = (o, lang = 'fr') => [lang === 'en' ? 'Counter' : 'Comptoir', o.counter?.name || o.counter?.no].filter(Boolean).join(' · ');
+/** Is it on the counter now? A guest who took a table is at that table. */
+export const atCounter = (o) => o.type === 'counter' && !o.tableName;
+
+/**
  * The day of service an instant belongs to: until 6 a.m. it is still the evening before. The till, the
  * reports and the accounts all count this way, so that a night is never cut in two.
  */

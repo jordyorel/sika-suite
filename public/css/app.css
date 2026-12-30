@@ -5395,3 +5395,38 @@ body:has(.qr-page.qr-dark) .toast, body:has(.qr-page.qr-dark) .toast.err, body:h
 @media (max-width: 700px) { .hero-cta:has(.signup-ways) { flex-direction: column; align-items: center; } }
 /* Six kinds of venues on the home page: two rows of three. */
 @media (min-width: 1000px) { #modules .modules { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Counter orders on the Bar screen (views/counter.js): the open tabs, the last sale, the order page. */
+.ct-home { display: grid; gap: .8rem; }
+.ct-home:not(:empty) { margin-bottom: 1.1rem; }
+.ct-open h3 { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .6rem; }
+.ct-open h3 small { color: var(--muted); font-size: .86rem; font-weight: 550; font-variant-numeric: tabular-nums; }
+.ct-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); gap: .7rem; }
+.ct-tab { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .5rem; min-height: 78px; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ct-tab:active { background: var(--p-50); border-color: var(--p-500); }
+.ct-tab b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ct-tab small { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.ct-tab strong { grid-column: 1 / -1; font-size: 1.15rem; font-weight: 640; font-variant-numeric: tabular-nums; }
+.ct-tab .badge { grid-column: 1 / -1; justify-self: start; }
+.ct-tab.kept { border-style: dashed; border-color: #f59e0b; }
+.ct-last, .ct-ready { display: flex; align-items: center; gap: .8rem; padding: .7rem .9rem; border-radius: 14px; background: var(--ok-bg); color: #065f46; }
+.ct-ready { background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); }
+:is(.ct-last, .ct-ready) > :first-child svg, :is(.ct-last, .ct-ready) > svg { width: 20px; height: 20px; flex: none; }
+.ct-txt { flex: 1; min-width: 0; }
+:is(.ct-last, .ct-ready) :is(b, small) { display: block; overflow-wrap: anywhere; }
+.ct-ready small { color: var(--ink-2); }
+.ct-ready .btn { min-height: 48px; }
+.ct-pick { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 54px; margin-top: .6rem; padding: .45rem .85rem; border: 1.5px solid var(--line); border-radius: 13px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ct-pick.todo { border-color: var(--p-600); }
+.ct-pick svg { width: 20px; height: 20px; flex: none; color: var(--p-700); }
+.ct-pick :is(small, b) { display: block; }
+.ct-pick small { color: var(--muted); font-size: .78rem; }
+.ct-pick b { font-weight: 600; font-size: .93rem; }
+.ct-serve { margin-bottom: .9rem; align-items: center; gap: .75rem; padding: .7rem .85rem; border-radius: 13px; background: var(--p-50); }
+.ct-serve :is(small, b) { display: block; }
+.ct-serve small { color: var(--muted); font-size: .82rem; line-height: 1.35; }
+.ct-pos .ticket .btn-lg { min-height: 54px; }
+.ma-note { display: flex; gap: .6rem; margin: 0; color: var(--ink-2); font-size: .88rem; }
+.ma-note svg { width: 18px; height: 18px; flex: none; color: var(--p-700); }
+.till-unpaid { grid-column: 1 / -1; }
+@media (max-width: 700px) { .ct-new { width: 100%; justify-content: center; } .ct-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

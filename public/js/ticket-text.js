@@ -67,7 +67,7 @@ export function receiptLines(r, company, { width = '80', footer = '', logo = nul
   if (r.offline) out.push(L(t('Hors ligne : facture émise au retour du réseau', 'Offline: invoice issued when back online'), { align: 'center' }));
   rows(t('N°', 'No.'), r.number);
   rows(t('Date', 'Date'), dateTime(r.date));
-  rows(t('Table', 'Table'), r.place);
+  rows(r.counter ? t('Lieu', 'Place') : t('Table', 'Table'), r.place);
   if (r.order && r.order !== r.number) rows(t('Commande', 'Order'), r.order);
   if (r.customer) rows(t('Client', 'Guest'), r.customer);
   if (r.lines?.length) {

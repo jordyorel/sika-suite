@@ -13,6 +13,7 @@ export const FEATURES = {
   // Its venues are only made by the Sika team while it is tried (src/app.js, createVenue).
   rental: { fr: 'Location de véhicules : parc, planning, départs et retours, cautions', en: 'Vehicle rental: fleet, planning, departures and returns, deposits', testing: true },
   videos: { fr: 'Courtes vidéos dans l’appli SIKA', en: 'Short videos in the SIKA app', testing: true },
+  counter_orders: { fr: 'Commandes au comptoir : notes ouvertes, « Servi tout de suite », papier d’une serveuse', en: 'Counter orders: open tabs, “Served right away”, a waiter’s paper', testing: true },
   floor: { fr: 'Tables et QR codes, prise de commande, cuisine, caisse, factures', en: 'Tables and QR codes, order taking, kitchen, till, invoices' },
   daily_sales: { fr: 'Ventes du jour et clôture de caisse', en: 'Daily sales and cash closing' },
   // Pro
@@ -38,7 +39,7 @@ export const FEATURES = {
 export const isKnown = (c, feature) => !FEATURES[feature]?.testing || !!c?.testVenue;
 const known = (c, features) => features.filter((f) => isKnown(c, f));
 
-const ESSENTIEL = ['qr_ordering', 'mobile_money', 'floor', 'daily_sales', 'rental', 'videos'];
+const ESSENTIEL = ['qr_ordering', 'mobile_money', 'floor', 'daily_sales', 'rental', 'videos', 'counter_orders'];
 const PRO = [...ESSENTIEL, 'unlimited_staff', 'stock', 'reports', 'supervision', 'reservations', 'margins', 'delivery', 'customers'];
 const PREMIUM = [...PRO, 'multi_site', 'advanced_charts', 'forecasts', 'monthly_review', 'accounting', 'loyalty', 'priority_support'];
 

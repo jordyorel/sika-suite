@@ -423,6 +423,15 @@ Le carrousel de photos de la page d'accueil peut mettre en avant des établissem
 - **Paiement :** le bouton « Paiement » crée une facture payée au nom de l'établissement. Elle apparaît dans l'onglet Factures.
 - **Suivi :** vues et clics (chacun compté une fois par visiteur et par heure), pour montrer à l'établissement ce qu'il a obtenu.
 
+## Commande au comptoir (à l’essai, établissements de test)
+
+- Fonction `counter_orders` (`src/plans.js`, `testing: true`) : bouton **Nouvelle commande** sur l’écran Bar, avec un compte ou sur l’écran partagé « Bar / caisse » (`public/js/views/counter.js`).
+- Commande `type: 'counter'`, sans table : `counter: { no, name }`, numéro qui repart à 1 chaque nuit. Libellé « Comptoir · Awa » ou « Comptoir · 12 » partout (`counterLabel` dans `src/venue.js`, `placeOf` dans `public/js/core.js`). L’ancienne vente à emporter « Comptoir » reste une vente à emporter.
+- `POST /api/m/<module>/orders` accepte `serve: true` (boissons du bar servies aussitôt), `takerId` (« Prise par ») et `pay: { payments, customer }` avec `clientKey` : commande, service et paiement en une requête, tout ou rien. `POST …/orders/:id/items` accepte aussi `clientKey`, `serve` et `takerId`.
+- L’écran partagé du bar a le droit `order` : au comptoir, à table, à emporter ; jamais une livraison.
+- `GET …/closing` renvoie `tabs` (notes encore dues, sans bloquer) et `GET …/reports` renvoie `byPlace` (tables, comptoir, à emporter, livraison).
+- Tests : `test/counter.test.js`.
+
 ## Commande en ligne et livraison (page publique sans QR)
 
 - Réglages : menu **Clients → Commande en ligne**. On ouvre la page, on choisit son adresse (`/r/le-mbongui`), la vente à emporter (paiement au retrait possible), la livraison (zones avec frais et durée de trajet), le minimum de commande, le temps de préparation et les horaires (une fermeture avant l’ouverture passe minuit).

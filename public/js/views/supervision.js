@@ -18,7 +18,7 @@ const word = (hotel, rental, usual) => (kind() === 'hotel' ? hotel : kind() === 
 const noTables = () => ['hotel', 'rental'].includes(kind());
 const theTable = (name) => (kind() === 'hotel' ? t(`La chambre ${name}`, `Room ${name}`) : kind() === 'rental' ? name : nameIsNumber(name) ? t(`La table ${name.replace(/\D/g, '')}`, `Table ${name.replace(/\D/g, '')}`) : name);
 const plural = (n, one, many) => (n > 1 ? many : one);
-const placeOf = (o) => o.table || [o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'), (o.type !== 'delivery' && o.from) || o.name].filter(Boolean).join(' · ');
+const placeOf = (o) => o.table || [o.type === 'counter' ? t('Comptoir', 'Counter') : o.type === 'delivery' ? t('Livraison', 'Delivery') : t('À emporter', 'Takeaway'), (o.type !== 'delivery' && o.from) || o.name].filter(Boolean).join(' · ');
 
 export async function supervisionPage({ content, ctl, company }) {
   let data = null;
@@ -60,7 +60,7 @@ export async function supervisionPage({ content, ctl, company }) {
   function draw() { drawMoney(); drawWatch(); drawRoom(); drawTeam(); drawMoves(); }
 
   function drawMoney() {
-    const { today, lastWeek, onTables } = data.takings;
+    const { today, lastWeek, onTables, onCounter } = data.takings;
     const at = new Date(data.generatedAt);
     const day = at.toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'long' });
     const time = fmtTime(data.generatedAt);
@@ -75,7 +75,7 @@ export async function supervisionPage({ content, ctl, company }) {
     clear(money).append(hero({
       label: t('Encaissé aujourd’hui', 'Collected today'), value: fmtMoney(today), trend: diff,
       note: lastWeek ? t(`par rapport à ${day} dernier à ${time}`, `against last ${day} at ${time}`) : null,
-      side: [{ label: word(t('Reste à payer sur place', 'Still due in house'), t('Reste à payer', 'Still due'), t('Encore sur les tables', 'Still on the tables')), value: fmtMoney(onTables) }, { label: t('Factures', 'Invoices'), value: count }, { label: t('Panier moyen', 'Average ticket'), value: fmtMoney(count ? Math.round(today / count) : 0) }],
+      side: [{ label: word(t('Reste à payer sur place', 'Still due in house'), t('Reste à payer', 'Still due'), t('Encore sur les tables', 'Still on the tables')), value: fmtMoney(onTables) }, onCounter ? { label: t('Notes au comptoir', 'Counter tabs'), value: fmtMoney(onCounter) } : null, { label: t('Factures', 'Invoices'), value: count }, { label: t('Panier moyen', 'Average ticket'), value: fmtMoney(count ? Math.round(today / count) : 0) }],
       chart: start < 0 ? null : columns(span.map((x) => ({ label: t(`${x.hour} h`, `${x.hour}:00`), title: t(`De ${x.hour} h à ${(x.hour + 1) % 24} h`, `${x.hour}:00 to ${(x.hour + 1) % 24}:00`), value: x.total })), { light: true, height: 130 }),
     }), facts([
       { icon: word('bed', 'car', 'table'), label: word(t('Chambres occupées', 'Rooms taken'), t('Véhicules loués', 'Vehicles out'), t('Tables occupées', 'Tables taken')), value: t(`${taken} sur ${data.tables.length}`, `${taken} of ${data.tables.length}`), share: data.tables.length ? taken / data.tables.length : 0 },
