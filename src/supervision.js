@@ -4,7 +4,7 @@
 import { storageKey } from './collections.js';
 import { onlineOf, openState } from './online.js';
 import { notify, wantsAlert, ALERT_CHOICES } from './push.js';
-import { nightOf } from './venue.js';
+import { atCounter, counterLabel, nightOf } from './venue.js';
 
 /** An order nobody has started after this long is late. */
 export const LATE_MS = 15 * 60e3;
@@ -18,7 +18,7 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const byName = (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true });
 const alive = (o) => o.items.filter((i) => i.status !== 'cancelled');
 const sumOf = (items) => round2(items.reduce((t, i) => t + i.qty * i.unitPrice, 0));
-const placeOf = (o) => ({ type: o.type || 'dine_in', table: o.tableName || '', from: o.fromTable || '', name: o.delivery?.name || o.customerName || '' });
+const placeOf = (o) => ({ type: o.type || 'dine_in', table: o.tableName || '', from: o.fromTable || '', name: o.delivery?.name || (atCounter(o) ? String(o.counter?.name || o.counter?.no || '') : o.customerName) || '' });
 
 /** Sent from the table with the QR code (paid at the till: a payment to check first starts later). */
 const fromGuest = (o, i) => i.source === 'qr' || (i.source === 'online' && !!o.fromTable && !(o.batches || []).some((b) => b.momo));
@@ -112,7 +112,10 @@ export function liveOf(store, company, id, h, now = Date.now()) {
     return { id: tb.id, name: tb.name, vip: !!tb.vip, state, since, waiting: since ? mine.flatMap((o) => o.items).filter((i) => i.status === 'new').reduce((n, i) => n + i.qty, 0) : 0,
       due: open ? due(open) : 0, orders: mine.map(orderView) };
   });
-  // Takeaway and delivery orders nobody has started.
+  // The open tabs of the counter, the oldest first.
+  const tabs = active.filter((o) => o.status === 'open' && atCounter(o)).sort((a, b) => a.openedAt.localeCompare(b.openedAt))
+    .map((o) => ({ ...placeOf(o), due: due(o), order: orderView(o) }));
+  // Counter, takeaway and delivery orders nobody has started.
   const away = active.filter((o) => !o.tableId).map((o) => ({ o, since: lateSince(o, company, h.awaitingPayment, now) })).filter((x) => x.since)
     .sort((a, b) => a.since.localeCompare(b.since)).map(({ o, since }) => ({ ...placeOf(o), since, order: orderView(o) }));
   const momo = active.flatMap((o) => (o.batches || []).filter((b) => b.momo?.status === 'pending')
@@ -126,8 +129,8 @@ export function liveOf(store, company, id, h, now = Date.now()) {
     ...store.listUsers(cid).filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, role: u.role, seenAt: u.lastSeenAt || null })),
   ];
   return {
-    takings: { ...takings(orders, now), onTables: round2(tables.reduce((t, x) => t + x.due, 0)) },
-    tables, away, momo,
+    takings: { ...takings(orders, now), onTables: round2(tables.reduce((t, x) => t + x.due, 0)), onCounter: round2(tabs.reduce((t, x) => t + x.due, 0)) },
+    tables, tabs, away, momo,
     lowStock: store.list(S('stock'), cid, h.isLow).sort(byName).map((s) => ({ id: s.id, name: s.name, qty: s.qty, minQty: s.minQty || 0, unit: s.unit || '' })),
     team: people.filter((p) => p.seenAt && now - Date.parse(p.seenAt) < SEEN_MS).sort((a, b) => b.seenAt.localeCompare(a.seenAt)),
     moves: movesOf(audit, orders, now),
@@ -146,7 +149,7 @@ export function saveAlertChoices(store, user, body) {
 
 const URL = '/#/admin/supervision';
 const francs = (company, n) => `${Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} ${['XAF', 'XOF'].includes(company.currency) ? 'FCFA' : (company.currency || '')}`.trim();
-const where = (o) => o.tableName || (o.type === 'delivery' ? 'Livraison / Delivery' : `À emporter${o.fromTable ? ` (${o.fromTable})` : ''} / Takeaway${o.fromTable ? ` (${o.fromTable})` : ''}`);
+const where = (o) => o.tableName || (atCounter(o) ? `${counterLabel(o)} / ${counterLabel(o, 'en')}` : o.type === 'delivery' ? 'Livraison / Delivery' : `À emporter${o.fromTable ? ` (${o.fromTable})` : ''} / Takeaway${o.fromTable ? ` (${o.fromTable})` : ''}`);
 const part = (text, i) => { const p = text.split(' / '); return p[i] ?? p[0]; };
 
 /**

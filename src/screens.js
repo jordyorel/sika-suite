@@ -13,7 +13,8 @@ import { storageKey } from './collections.js';
 /** What a screen of each mode may do. The names of the perms are those of src/roles.js. */
 export const SCREEN_MODES = {
   floor: { label: { fr: 'Serveurs', en: 'Waiters' }, areas: ['pos', 'serve', 'watch'] },
-  bar: { label: { fr: 'Bar / caisse', en: 'Bar / till' }, areas: ['bar', 'serve', 'cash'] },
+  // `order`: takes orders, and nothing else of what `pos` opens (no delivery, no booking).
+  bar: { label: { fr: 'Bar / caisse', en: 'Bar / till' }, areas: ['bar', 'serve', 'cash', 'order'] },
   kitchen: { label: { fr: 'Cuisine', en: 'Kitchen' }, areas: ['kitchen'] },
   desk: { label: { fr: 'Réception', en: 'Front desk' }, areas: ['desk', 'cash'], module: 'hotel' },
   housekeeping: { label: { fr: 'Ménage', en: 'Housekeeping' }, areas: ['clean'], module: 'hotel' },

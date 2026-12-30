@@ -227,9 +227,9 @@ function tick() {
   const s = onScreen();
   if (!s) return;
   const idle = (state.meta.company.screenIdle || 120) * 1000;
-  if (s.mode === 'floor') {
+  if (s.mode === 'floor' || s.mode === 'bar') {
     const alone = Date.now() - last;
-    const ordering = /^#\/app\/\w+\/pos/.test(location.hash);
+    const ordering = /^#\/app\/\w+\/(pos|counter)/.test(location.hash);
     if (!ordering) dropOldCarts(idle);
     if (alone >= idle && ordering && !warning) {
       if (cartsWaiting()) warn(); else deps.home();

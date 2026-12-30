@@ -1,7 +1,7 @@
 // What only a manager may do on an order already sent: a discount, an offered item, removing an
 // item, handing the order over, cancelling it. Each asks for a reason, then, on a shared screen,
 // for the manager's name and code (server: src/discounts.js).
-import { get, post, patch, t, fmtMoney, fmtDate, fmtTime } from './core.js';
+import { get, post, patch, t, placeOf, atCounter, fmtMoney, fmtDate, fmtTime } from './core.js';
 import { h, icon, clear, openModal, toast, toastError, empty, tile } from './ui.js';
 import { onScreen, signed } from './sign.js';
 import { cutLabel } from './discount.js';
@@ -16,7 +16,7 @@ const REASONS = {
 };
 const reasonLabel = (r) => { const x = Object.values(REASONS).flat().find(([v]) => v === r); return x ? t(x[1], x[2]) : ''; };
 const PLACES = { takeaway: ['À emporter', 'Takeaway'], delivery: ['Livraison', 'Delivery'], dine_in: ['Sur place', 'On site'] };
-const placeName = (o) => o.tableName || (PLACES[o.type] ? t(...PLACES[o.type]) : '');
+const placeName = (o) => o.tableName || (atCounter(o) ? placeOf(o) : '') || (PLACES[o.type] ? t(...PLACES[o.type]) : '');
 const liveItems = (o) => o.items.filter((i) => i.status !== 'cancelled');
 
 /** The reasons to tap, with a few words to write for "Autre". `onChange` when the choice changes. */
@@ -195,6 +195,7 @@ function discountDialog(ctx, order, onDone, offering) {
 /** Everything a manager can do on this order, one tile per action. `onDone(order)` after each. */
 export function managerActions(ctx, order, onDone) {
   const removable = liveItems(order).filter((i) => i.status !== 'served');
+  const served = liveItems(order).some((i) => i.status === 'served');
   const step = (fn) => () => { m.close(); fn(); };
   const action = (ic, label, run) => h('button', { class: 'ma-tile', type: 'button', disabled: !run, onclick: run ? step(run) : null }, icon(ic), h('b', {}, label));
   const pickItem = () => {
@@ -211,6 +212,8 @@ export function managerActions(ctx, order, onDone) {
         action('gift', t('Offrir', 'Offer'), () => discountDialog(ctx, order, onDone, true)),
         action('minus', t('Retirer un article', 'Remove an item'), removable.length ? pickItem : null),
         action('users', t('Changer de serveur', 'Change server'), () => handOver(ctx, order, onDone))),
+      // Where to go when what was served is wrong: it can no longer be taken off line by line.
+      served ? h('p', { class: 'ma-note' }, icon('bell'), h('span', {}, order.paidAmount ? t('Un article déjà servi ne se retire plus : offrez-le pour ne pas le faire payer.', 'An item already served can no longer be removed: offer it so that it is not charged.') : t('Un article déjà servi ne se retire plus : offrez-le pour ne pas le faire payer, ou annulez toute la commande.', 'An item already served can no longer be removed: offer it so that it is not charged, or cancel the whole order.'))) : null,
       order.paidAmount ? null : h('button', { class: 'ma-cancel', type: 'button', onclick: step(() => cancelWhole(ctx, order, onDone)) }, t('Annuler la commande', 'Cancel the order')),
       onScreen() ? h('p', { class: 'muted small center' }, t('Le code du gérant est demandé à la fin.', 'The manager’s code is asked at the end.')) : null),
   });

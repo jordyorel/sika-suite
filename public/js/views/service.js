@@ -43,7 +43,7 @@ export function serviceBoard(modId, { onChange } = {}) {
         toast(t(`${x.place} : servi`, `${x.place}: served`));
         await refresh();
       } catch (err) { btn.disabled = false; toastError(err); }
-    } }, icon('check'), x.type === 'takeaway' ? t('Remis', 'Handed over') : t('Servi', 'Served'));
+    } }, icon('check'), x.type === 'takeaway' || x.type === 'counter' ? t('Remis', 'Handed over') : t('Servi', 'Served'));
     return h('article', { class: 'sv-row' }, head(x, now, now - Date.parse(x.since) >= SLOW_MIN * 60e3),
       h('ul', {}, ...x.items.map((i) => h('li', {}, h('b', {}, `${i.qty} ×`), h('span', {}, i.name, i.note ? h('small', {}, i.note) : null)))), btn);
   }

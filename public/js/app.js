@@ -108,7 +108,7 @@ function screenShell(activeMod, activePage) {
   state.pageIcon = (NAV[m.id] || []).find((x) => x.page === activePage)?.icon || null;
   const list = tabs();
   const tabbar = list.length > 1 ? h('nav', { class: 'tabbar', 'aria-label': t('Raccourcis', 'Shortcuts') }, ...list) : null;
-  const inner = activePage === 'pos';
+  const inner = activePage === 'pos' || activePage === 'counter';
   markDepth(inner);
   const content = h('div', { class: 'content', id: 'content' });
   root.dataset.view = 'app';
@@ -116,7 +116,7 @@ function screenShell(activeMod, activePage) {
   clear(root).append(h('div', { class: `shell screen-shell${tabbar ? ' has-tabbar' : ''}` }, h('div', { class: 'main' },
     h('header', { class: 'topbar' },
       h('div', { class: 'title' },
-        inner ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': t('Retour aux tables', 'Back to the tables'), onclick: goBack }, icon('back')) : null,
+        inner ? h('button', { class: 'icon-btn burger go-back', type: 'button', 'aria-label': activePage === 'pos' ? t('Retour aux tables', 'Back to the tables') : t('Retour au bar', 'Back to the bar'), onclick: goBack }, icon('back')) : null,
         h('h1', {}, labels[activePage] || pageTitle(activeMod, activePage))),
       tabbar ? h('nav', { class: 'screen-tabs', 'aria-label': t('Écrans', 'Screens') }, ...tabs()) : null,
       h('button', { class: 'screen-chip', type: 'button', 'aria-label': t('Réglages de cet écran', 'Settings of this screen'), onclick: () => screenMenu({ rerender, refreshMeta, go }) },
@@ -232,7 +232,7 @@ function shell(activeMod, activePage) {
     for (const item of NAV[m.id] || []) {
       if (item.section) { groups.push(group = { id: `${m.id}:${item.section.fr}`, title: lbl(item.section), icon: item.icon, links: [] }); continue; }
       if (item.need && !canUse(user.perms, item.need)) continue;
-      if (!shownFor(item)) continue;
+      if (item.hidden || !shownFor(item)) continue;
       const key = item.coll || item.page;
       if (item.coll) {
         const def = m.collections[item.coll];
@@ -744,7 +744,7 @@ async function renderModulePage(content, mod, page, query, ctl) {
   if (locked) return lockedPage(content, locked);
   if (mod.id === 'hotel' && HOTEL_PAGES.includes(page)) return hotelPage(ctx);
   if (mod.id === 'rental' && RENTAL_PAGES.includes(page)) return rentalPage(ctx);
-  const hasCustom = ['dashboard', 'plan', 'pos', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
+  const hasCustom = ['dashboard', 'plan', 'pos', 'counter', 'watch', 'kitchen', 'bar', 'cashier', 'qr', 'invoices', 'reports', 'reviews'].includes(page);
   if (hasCustom) return hospitalityPage(ctx);
   if (GROWTH_PAGES.includes(page)) return growthPage(ctx);
   if (page === 'videos') return videosPage(ctx);
